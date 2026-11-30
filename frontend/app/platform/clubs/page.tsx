@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState, useCallback } from "react";
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Header from "@/components/Header";
 import { useDebouncedValue } from "@/lib/useDebouncedValue";
 
@@ -22,16 +23,20 @@ type Pagination = {
   hasPrevPage: boolean;
 };
 
+type ClubsResponse = {
+  items: PlatformClub[];
+  pagination: Pagination;
+};
+
 export default function PlatformClubsPage() {
+  const queryClient = useQueryClient();
+
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [loginError, setLoginError] = useState("");
   const [loadingLogin, setLoadingLogin] = useState(false);
 
-  const [clubs, setClubs] = useState<PlatformClub[]>([]);
-  const [pagination, setPagination] = useState<Pagination | null>(null);
-  const [loadingClubs, setLoadingClubs] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [msg, setMsg] = useState("");
 
@@ -47,75 +52,53 @@ export default function PlatformClubsPage() {
     club: PlatformClub | null;
   }>({ isOpen: false, club: null });
 
-  const activeRef = useRef(true);
-  const loadAbortRef = useRef<AbortController | null>(null);
+  // ── TanStack Query ──────────────────────────────────────────────────────────
 
-  const loadClubs = useCallback(
-    async (targetPage: number, signal?: AbortSignal) => {
-      setLoadingClubs(true);
-      setMsg("");
-      try {
-        const params = new URLSearchParams();
-        params.set("page", String(targetPage));
-        params.set("limit", "15");
-        if (statusFilter !== "all") params.set("status", statusFilter);
-        if (debouncedSearch.trim()) params.set("q", debouncedSearch.trim());
+  const clubsKey = ["platform-clubs", { page, statusFilter, search: debouncedSearch }] as const;
 
-        const res = await fetch(`/api/platform/clubs/all?${params.toString()}`, { signal });
-        if (!activeRef.current || signal?.aborted) return;
-        if (res.status === 401 || res.status === 403) {
-          setIsAuthenticated(false);
-          return;
-        }
-        const data = await res.json();
-        if (!activeRef.current || signal?.aborted) return;
-        if (res.ok) {
-          setIsAuthenticated(true);
-          setClubs(data.items ?? data);
-          if (data.pagination) {
-            setPagination(data.pagination);
-            setPage(data.pagination.page);
-          }
-        } else {
-          setMsg(data.error || "Failed to load clubs");
-        }
-      } catch (err) {
-        if (!activeRef.current || (err instanceof DOMException && err.name === "AbortError")) return;
-        setMsg("Failed to connect to platform admin endpoint");
-      } finally {
-        if (activeRef.current && !signal?.aborted) {
-          setLoadingClubs(false);
-        }
+  const {
+    data,
+    isLoading: loadingClubs,
+    refetch,
+  } = useQuery<ClubsResponse>({
+    queryKey: clubsKey,
+    enabled: isAuthenticated,
+    queryFn: async ({ signal }: { signal: AbortSignal }) => {
+      const params = new URLSearchParams();
+      params.set("page", String(page));
+      params.set("limit", "15");
+      if (statusFilter !== "all") params.set("status", statusFilter);
+      if (debouncedSearch.trim()) params.set("q", debouncedSearch.trim());
+
+      const res = await fetch(`/api/platform/clubs/all?${params.toString()}`, { signal });
+      if (res.status === 401 || res.status === 403) {
+        setIsAuthenticated(false);
+        return { items: [], pagination: { total: 0, page: 1, limit: 15, totalPages: 1, hasNextPage: false, hasPrevPage: false } };
       }
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Failed to load clubs");
+      return { items: json.items ?? json, pagination: json.pagination ?? null };
     },
-    [statusFilter, debouncedSearch],
-  );
+    onError: () => setMsg("Failed to connect to platform admin endpoint"),
+  } as any);
 
-  useEffect(() => {
-    activeRef.current = true;
-    loadAbortRef.current?.abort();
-    const controller = new AbortController();
-    loadAbortRef.current = controller;
+  const clubs: PlatformClub[] = data?.items ?? [];
+  const pagination: Pagination | null = data?.pagination ?? null;
+
+  // Reset to page 1 when filters change
+  function handleStatusChange(s: typeof statusFilter) {
+    setStatusFilter(s);
     setPage(1);
-    loadClubs(1, controller.signal);
-    return () => {
-      activeRef.current = false;
-      controller.abort();
-    };
-  }, [loadClubs]);
+  }
 
-  function reload(targetPage = page) {
-    loadAbortRef.current?.abort();
-    const controller = new AbortController();
-    loadAbortRef.current = controller;
-    loadClubs(targetPage, controller.signal);
+  function invalidateClubs() {
+    queryClient.invalidateQueries({ queryKey: ["platform-clubs"] });
   }
 
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault();
     setLoginError("");
     setLoadingLogin(true);
-
     try {
       const res = await fetch("/api/platform/login", {
         method: "POST",
@@ -123,10 +106,8 @@ export default function PlatformClubsPage() {
         body: JSON.stringify({ password }),
       });
       const data = await res.json();
-
       if (res.ok) {
         setIsAuthenticated(true);
-        reload(1);
       } else {
         setLoginError(data.error || "Invalid password");
       }
@@ -139,12 +120,11 @@ export default function PlatformClubsPage() {
 
   async function handleApprove(id: string) {
     setBusyId(id);
+    setMsg("");
     try {
-      const res = await fetch(`/api/platform/clubs/${id}/approve`, {
-        method: "PATCH",
-      });
+      const res = await fetch(`/api/platform/clubs/${id}/approve`, { method: "PATCH" });
       if (res.ok) {
-        reload();
+        invalidateClubs();
       } else {
         const body = await res.json();
         setMsg(body.error || "Approval failed");
@@ -158,12 +138,10 @@ export default function PlatformClubsPage() {
     if (!rejectModal.club) return;
     setBusyId(rejectModal.club._id);
     try {
-      const res = await fetch(`/api/platform/clubs/${rejectModal.club._id}/reject`, {
-        method: "PATCH",
-      });
+      const res = await fetch(`/api/platform/clubs/${rejectModal.club._id}/reject`, { method: "PATCH" });
       if (res.ok) {
         setRejectModal({ isOpen: false, club: null });
-        reload();
+        invalidateClubs();
       } else {
         const body = await res.json();
         setMsg(body.error || "Rejection failed");
@@ -176,7 +154,7 @@ export default function PlatformClubsPage() {
   function handlePageChange(newPage: number) {
     if (!pagination) return;
     if (newPage < 1 || newPage > pagination.totalPages) return;
-    reload(newPage);
+    setPage(newPage);
   }
 
   if (!isAuthenticated) {
@@ -271,7 +249,7 @@ export default function PlatformClubsPage() {
                 <button
                   key={tab.value}
                   type="button"
-                  onClick={() => setStatusFilter(tab.value)}
+                  onClick={() => handleStatusChange(tab.value)}
                   className={`min-h-10 rounded-lg px-3 py-2 text-xs font-medium transition focus:outline-none focus:ring-2 focus:ring-brand-500/20 ${
                     statusFilter === tab.value
                       ? "bg-zinc-900 text-white shadow-subtle"
@@ -289,7 +267,7 @@ export default function PlatformClubsPage() {
                 type="text"
                 placeholder="Search name, slug, email..."
                 value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
+                onChange={(e) => { setSearchQuery(e.target.value); setPage(1); }}
                 className="field-input text-xs"
               />
             </div>
@@ -300,7 +278,7 @@ export default function PlatformClubsPage() {
               {pagination ? `${pagination.total} Applications` : "Club Registry"}
             </h2>
             <button
-              onClick={() => reload()}
+              onClick={() => refetch()}
               className="min-h-8 self-start text-xs font-medium text-brand-600 hover:underline focus:outline-none focus:ring-2 focus:ring-brand-500/20"
             >
               Refresh Table
@@ -328,17 +306,11 @@ export default function PlatformClubsPage() {
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="break-words font-sans text-sm font-bold text-zinc-900">{c.name}</span>
                         {c.status === "approved" ? (
-                          <span className="badge-approved">
-                            Approved
-                          </span>
+                          <span className="badge-approved">Approved</span>
                         ) : c.status === "rejected" ? (
-                          <span className="badge-rejected">
-                            Rejected
-                          </span>
+                          <span className="badge-rejected">Rejected</span>
                         ) : (
-                          <span className="badge-pending">
-                            Pending Review
-                          </span>
+                          <span className="badge-pending">Pending Review</span>
                         )}
                       </div>
                       <p className="mt-1 break-all font-mono text-[11px] text-zinc-500">

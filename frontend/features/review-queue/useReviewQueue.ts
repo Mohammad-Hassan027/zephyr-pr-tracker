@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { getEvents } from "@/lib/api/events";
 import {
   approveRegistration,
@@ -18,12 +19,11 @@ import type { ReviewModalState } from "./review-queue.types";
 const PAGE_LIMIT = 20;
 
 export function useReviewQueue(code?: string) {
-  const [items, setItems] = useState<PendingRegistration[]>([]);
-  const [events, setEvents] = useState<EventItem[]>([]);
+  const queryClient = useQueryClient();
+
   const [busyId, setBusyId] = useState<string | null>(null);
   const [isBulkBusy, setIsBulkBusy] = useState(false);
   const [zoomed, setZoomed] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
   // Per-row approval error messages (e.g. EVENT_FULL)
   const [approveErrors, setApproveErrors] = useState<Record<string, string>>({});
 
@@ -44,8 +44,6 @@ export function useReviewQueue(code?: string) {
 
   // Pagination state
   const [page, setPage] = useState(1);
-  const [totalPages, setTotalPages] = useState(1);
-  const [total, setTotal] = useState(0);
 
   // Filter state
   const [eventSlug, setEventSlug] = useState("");
@@ -54,8 +52,6 @@ export function useReviewQueue(code?: string) {
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const debouncedCollege = useDebouncedValue(college, 300);
-
-  const fetchAbortRef = useRef<AbortController | null>(null);
 
   // Keyboard accessibility: Escape to close modals
   useEffect(() => {
@@ -72,70 +68,58 @@ export function useReviewQueue(code?: string) {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [dialogModal.isOpen]);
 
-  // Fetch available events on mount
-  useEffect(() => {
-    fetch("/api/admin/events")
-      .then((r) => (r.ok ? r.json() : getEvents()))
-      .then((data) => setEvents(Array.isArray(data) ? data : []))
-      .catch(() => getEvents().then((data) => setEvents(Array.isArray(data) ? data : [])));
-  }, []);
+  // Fetch available events
+  const { data: events = [] } = useQuery<EventItem[]>({
+    queryKey: ["pr-events"],
+    queryFn: () =>
+      fetch("/api/admin/events")
+        .then((r) => (r.ok ? r.json() : getEvents()))
+        .catch(() => getEvents()),
+  });
 
-  const fetchQueue = useCallback(
-    async (targetPage: number, signal: AbortSignal) => {
-      setLoading(true);
-      try {
-        const data = await getPendingQueue(
-          code,
-          {
-            event: eventSlug || undefined,
-            college: debouncedCollege || undefined,
-            status: statusFilter || undefined,
-            from: from || undefined,
-            to: to || undefined,
-            page: targetPage,
-            limit: PAGE_LIMIT,
-          },
-          signal
-        );
-        if (signal.aborted) return;
-        setItems(data.items);
-        setSelectedIds(new Set()); // Reset selection on page reload
-        setTotalPages(data.pagination.totalPages);
-        setTotal(data.pagination.total);
-        setPage(data.pagination.page);
-      } catch (err) {
-        if (signal.aborted || (err instanceof DOMException && err.name === "AbortError")) {
-          return;
-        }
-        console.error("Failed to load queue", err);
-      } finally {
-        if (!signal.aborted) {
-          setLoading(false);
-        }
-      }
-    },
-    [code, eventSlug, debouncedCollege, statusFilter, from, to]
-  );
+  // Fetch queue (auto-refetches when queryKey deps change)
+  const queueKey = ["pr-queue", { page, eventSlug, college: debouncedCollege, statusFilter, from, to, code }] as const;
 
-  // Re-fetch from page 1 whenever filters change
+  const {
+    data: queueData,
+    isLoading: loading,
+    isFetching,
+  } = useQuery({
+    queryKey: queueKey,
+    queryFn: ({ signal }) =>
+      getPendingQueue(
+        code,
+        {
+          event: eventSlug || undefined,
+          college: debouncedCollege || undefined,
+          status: statusFilter || undefined,
+          from: from || undefined,
+          to: to || undefined,
+          page,
+          limit: PAGE_LIMIT,
+        },
+        signal
+      ),
+  });
+
+  const items: PendingRegistration[] = queueData?.items ?? [];
+  const totalPages = queueData?.pagination?.totalPages ?? 1;
+  const total = queueData?.pagination?.total ?? 0;
+
+  // Reset selection when queue refreshes
   useEffect(() => {
-    fetchAbortRef.current?.abort();
-    const controller = new AbortController();
-    fetchAbortRef.current = controller;
+    setSelectedIds(new Set());
+  }, [queueData]);
+
+  // Reset to page 1 when filters change
+  useEffect(() => {
     setPage(1);
-    fetchQueue(1, controller.signal);
-    return () => controller.abort();
-  }, [fetchQueue]);
+  }, [eventSlug, debouncedCollege, statusFilter, from, to, code]);
 
-  const load = useCallback(
-    async (targetPage = page) => {
-      fetchAbortRef.current?.abort();
-      const controller = new AbortController();
-      fetchAbortRef.current = controller;
-      await fetchQueue(targetPage, controller.signal);
-    },
-    [fetchQueue, page]
-  );
+  function invalidateQueue() {
+    queryClient.invalidateQueries({ queryKey: ["pr-queue"] });
+    queryClient.invalidateQueries({ queryKey: ["pr-stats"] });
+  }
 
   function handleToggleSelect(id: string) {
     setSelectedIds((prev) => {
@@ -156,7 +140,6 @@ export function useReviewQueue(code?: string) {
 
   async function handleApprove(id: string) {
     setBusyId(id);
-    // Clear any previous error for this row
     setApproveErrors((prev) => {
       const next = { ...prev };
       delete next[id];
@@ -164,9 +147,8 @@ export function useReviewQueue(code?: string) {
     });
     try {
       await approveRegistration(id, code);
-      await load(page);
+      invalidateQueue();
     } catch (err: any) {
-      // Surface EVENT_FULL (409) and other errors inline per row
       const msg =
         err?.message ||
         (err?.code === "EVENT_FULL"
@@ -180,72 +162,45 @@ export function useReviewQueue(code?: string) {
 
   function openRejectModal(id: string) {
     setNoteText("Payment screenshot could not be verified");
-    setDialogModal({
-      isOpen: true,
-      mode: "reject",
-      isBulk: false,
-      targetId: id,
-    });
+    setDialogModal({ isOpen: true, mode: "reject", isBulk: false, targetId: id });
   }
 
   function openCorrectionModal(id: string) {
     setNoteText("UTR number is unreadable in screenshot. Please re-upload clearer image.");
-    setDialogModal({
-      isOpen: true,
-      mode: "correction",
-      isBulk: false,
-      targetId: id,
-    });
+    setDialogModal({ isOpen: true, mode: "correction", isBulk: false, targetId: id });
   }
 
   function openBulkRejectModal() {
     setNoteText("Payment screenshot could not be verified");
-    setDialogModal({
-      isOpen: true,
-      mode: "reject",
-      isBulk: true,
-      targetId: null,
-    });
+    setDialogModal({ isOpen: true, mode: "reject", isBulk: true, targetId: null });
   }
 
   async function confirmDialog() {
     if (dialogModal.mode === "correction" && dialogModal.targetId) {
       setBusyId(dialogModal.targetId);
       try {
-        await requestCorrection(
-          dialogModal.targetId,
-          noteText || "Correction required",
-          code
-        );
+        await requestCorrection(dialogModal.targetId, noteText || "Correction required", code);
         setDialogModal({ isOpen: false, mode: "reject", isBulk: false, targetId: null });
-        await load(page);
+        invalidateQueue();
       } finally {
         setBusyId(null);
       }
     } else if (dialogModal.isBulk) {
       setIsBulkBusy(true);
       try {
-        await bulkRejectRegistrations(
-          Array.from(selectedIds),
-          noteText || undefined,
-          code
-        );
+        await bulkRejectRegistrations(Array.from(selectedIds), noteText || undefined, code);
         setDialogModal({ isOpen: false, mode: "reject", isBulk: false, targetId: null });
         setSelectedIds(new Set());
-        await load(page);
+        invalidateQueue();
       } finally {
         setIsBulkBusy(false);
       }
     } else if (dialogModal.targetId) {
       setBusyId(dialogModal.targetId);
       try {
-        await rejectRegistration(
-          dialogModal.targetId,
-          code,
-          noteText || undefined
-        );
+        await rejectRegistration(dialogModal.targetId, code, noteText || undefined);
         setDialogModal({ isOpen: false, mode: "reject", isBulk: false, targetId: null });
-        await load(page);
+        invalidateQueue();
       } finally {
         setBusyId(null);
       }
@@ -258,7 +213,7 @@ export function useReviewQueue(code?: string) {
     try {
       await bulkApproveRegistrations(Array.from(selectedIds), code);
       setSelectedIds(new Set());
-      await load(page);
+      invalidateQueue();
     } finally {
       setIsBulkBusy(false);
     }
@@ -266,7 +221,7 @@ export function useReviewQueue(code?: string) {
 
   async function handlePageChange(newPage: number) {
     if (newPage < 1 || newPage > totalPages) return;
-    await load(newPage);
+    setPage(newPage);
   }
 
   const hasActiveFilters = Boolean(eventSlug || college || statusFilter || from || to);
@@ -282,12 +237,12 @@ export function useReviewQueue(code?: string) {
   async function handleResolveDuplicate(
     id: string,
     action: "confirm_duplicate" | "mark_legitimate" | "link" | "ignore",
-    notes?: string,
+    notes?: string
   ) {
     setBusyId(id);
     try {
       await resolveDuplicate(id, { action, notes });
-      await load(page);
+      invalidateQueue();
     } finally {
       setBusyId(null);
     }
@@ -301,7 +256,7 @@ export function useReviewQueue(code?: string) {
     busyId,
     isBulkBusy,
     zoomed,
-    loading,
+    loading: loading || isFetching,
     selectedIds,
     dialogModal,
     noteText,

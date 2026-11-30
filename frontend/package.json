@@ -10,6 +10,7 @@
     "test": "node tests/review-queue.test.js && node tests/check-in.test.js && node tests/api-routing.test.js && node tests/catalog-lifecycle.test.js"
   },
   "dependencies": {
+    "@tanstack/react-query": "^5.108.4",
     "@types/qrcode": "^1.5.6",
     "jsqr": "^1.4.0",
     "lucide-react": "^1.33.0",

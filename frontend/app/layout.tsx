@@ -1,5 +1,6 @@
 import "./globals.css";
 import { Inter, JetBrains_Mono } from "next/font/google";
+import { QueryProvider } from "@/lib/query-client";
 
 const inter = Inter({
   subsets: ["latin"],
@@ -22,7 +23,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en" className={`${inter.variable} ${jetbrainsMono.variable}`}>
       <body className="min-h-screen bg-canvas text-zinc-900 font-sans antialiased selection:bg-brand-500/15 selection:text-brand-900">
-        {children}
+        <QueryProvider>{children}</QueryProvider>
       </body>
     </html>
   );

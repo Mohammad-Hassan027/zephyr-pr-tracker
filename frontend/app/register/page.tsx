@@ -3,6 +3,7 @@
 import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import { useQuery } from "@tanstack/react-query";
 import Header from "@/components/Header";
 import RegisterLoading from "./loading";
 
@@ -35,8 +36,6 @@ function RegisterSelector() {
   const refCode = searchParams.get("ref");
   const eventSlug = searchParams.get("event") || searchParams.get("e");
 
-  const [clubs, setClubs] = useState<ClubDirectoryItem[]>([]);
-  const [loading, setLoading] = useState(true);
   const [selectedClubSlug, setSelectedClubSlug] = useState("");
   const [selectedEventSlug, setSelectedEventSlug] = useState("");
   const [referralInput, setReferralInput] = useState(refCode || "");
@@ -52,22 +51,22 @@ function RegisterSelector() {
     }
   }, [clubSlug, refCode, eventSlug, router]);
 
-  useEffect(() => {
-    if (!clubSlug) {
+  const { data: clubs = [], isLoading: loading } = useQuery<ClubDirectoryItem[]>({
+    queryKey: ["clubs-directory"],
+    queryFn: () =>
       fetch("/api/clubs-directory")
         .then((r) => (r.ok ? r.json() : []))
-        .then((data) => {
-          if (Array.isArray(data)) {
-            setClubs(data);
-            if (data.length > 0) {
-              setSelectedClubSlug(data[0].slug);
-            }
-          }
-        })
-        .catch(() => setClubs([]))
-        .finally(() => setLoading(false));
+        .then((data) => (Array.isArray(data) ? data : [])),
+    enabled: !clubSlug,
+    staleTime: 60_000,
+  });
+
+  // Auto-select the first club once data loads
+  useEffect(() => {
+    if (clubs.length > 0 && !selectedClubSlug) {
+      setSelectedClubSlug(clubs[0].slug);
     }
-  }, [clubSlug]);
+  }, [clubs, selectedClubSlug]);
 
   if (clubSlug) {
     return (

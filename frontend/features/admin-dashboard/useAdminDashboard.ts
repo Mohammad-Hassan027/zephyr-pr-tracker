@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
   ClubInfo,
   EventItem,
@@ -11,10 +12,7 @@ import type {
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000";
 
 export function useAdminDashboard() {
-  const [club, setClub] = useState<ClubInfo | null>(null);
-  const [members, setMembers] = useState<Member[]>([]);
-  const [events, setEvents] = useState<EventItem[]>([]);
-  const [stats, setStats] = useState<Record<string, number>>({});
+  const queryClient = useQueryClient();
 
   const [eventForm, setEventForm] = useState({
     name: "",
@@ -30,9 +28,7 @@ export function useAdminDashboard() {
     code: "",
     password: "",
   });
-  const [newPin, setNewPin] = useState<{ code: string; pin: string } | null>(
-    null
-  );
+  const [newPin, setNewPin] = useState<{ code: string; pin: string } | null>(null);
   const [msg, setMsg] = useState("");
 
   // Edit Event Modal State
@@ -77,55 +73,51 @@ export function useAdminDashboard() {
     text: string;
   } | null>(null);
 
-  const activeRef = useRef(true);
-  const loadAbortRef = useRef<AbortController | null>(null);
+  // ── TanStack Query: data fetching ──────────────────────────────────────────
 
-  async function loadData(signal?: AbortSignal) {
-    try {
-      const [c, m, e, s] = await Promise.all([
-        fetch("/api/admin/club", { signal }).then((r) => (r.ok ? r.json() : null)),
-        fetch("/api/admin/members", { signal }).then((r) => (r.ok ? r.json() : [])),
-        fetch("/api/admin/events", { signal }).then((r) => (r.ok ? r.json() : [])),
-        fetch("/api/admin/registrations/stats/summary", { signal }).then((r) =>
-          r.ok ? r.json() : []
-        ),
-      ]);
-      if (!activeRef.current || signal?.aborted) return;
-      setClub(c);
-      setMembers(Array.isArray(m) ? m : []);
-      setEvents(Array.isArray(e) ? e : []);
-      if (Array.isArray(s)) {
-        const map: Record<string, number> = {};
-        s.forEach((item: EventStat) => {
-          map[item.slug] = item.count;
-          if (item.eventId) map[item.eventId] = item.count;
-        });
-        setStats(map);
-      }
-    } catch (err) {
-      if (!activeRef.current || (err instanceof DOMException && err.name === "AbortError")) return;
-      setMsg("Error loading club admin data");
-    }
+  const { data: club = null } = useQuery<ClubInfo | null>({
+    queryKey: ["admin-club"],
+    queryFn: ({ signal }) =>
+      fetch("/api/admin/club", { signal }).then((r) => (r.ok ? r.json() : null)),
+  });
+
+  const { data: members = [] } = useQuery<Member[]>({
+    queryKey: ["admin-members"],
+    queryFn: ({ signal }) =>
+      fetch("/api/admin/members", { signal }).then((r) => (r.ok ? r.json() : [])),
+  });
+
+  const { data: events = [] } = useQuery<EventItem[]>({
+    queryKey: ["admin-events"],
+    queryFn: ({ signal }) =>
+      fetch("/api/admin/events", { signal }).then((r) => (r.ok ? r.json() : [])),
+  });
+
+  const { data: stats = {} } = useQuery<Record<string, number>>({
+    queryKey: ["admin-stats"],
+    queryFn: ({ signal }) =>
+      fetch("/api/admin/registrations/stats/summary", { signal })
+        .then((r) => (r.ok ? r.json() : []))
+        .then((s: EventStat[]) => {
+          const map: Record<string, number> = {};
+          if (Array.isArray(s)) {
+            s.forEach((item) => {
+              map[item.slug] = item.count;
+              if (item.eventId) map[item.eventId] = item.count;
+            });
+          }
+          return map;
+        }),
+  });
+
+  function invalidateAll() {
+    queryClient.invalidateQueries({ queryKey: ["admin-club"] });
+    queryClient.invalidateQueries({ queryKey: ["admin-members"] });
+    queryClient.invalidateQueries({ queryKey: ["admin-events"] });
+    queryClient.invalidateQueries({ queryKey: ["admin-stats"] });
   }
 
-  useEffect(() => {
-    activeRef.current = true;
-    loadAbortRef.current?.abort();
-    const controller = new AbortController();
-    loadAbortRef.current = controller;
-    loadData(controller.signal);
-    return () => {
-      activeRef.current = false;
-      controller.abort();
-    };
-  }, []);
-
-  function reload() {
-    loadAbortRef.current?.abort();
-    const controller = new AbortController();
-    loadAbortRef.current = controller;
-    loadData(controller.signal);
-  }
+  // ── Mutations ──────────────────────────────────────────────────────────────
 
   async function createEvent(e: React.FormEvent) {
     e.preventDefault();
@@ -140,16 +132,9 @@ export function useAdminDashboard() {
       }),
     });
     if (res.ok) {
-      setEventForm({
-        name: "",
-        slug: "",
-        description: "",
-        venue: "",
-        fee: "",
-        date: "",
-        capacity: "",
-      });
-      reload();
+      setEventForm({ name: "", slug: "", description: "", venue: "", fee: "", date: "", capacity: "" });
+      queryClient.invalidateQueries({ queryKey: ["admin-events"] });
+      queryClient.invalidateQueries({ queryKey: ["admin-stats"] });
     } else {
       const body = await res.json();
       setMsg(body.error || "Failed to create event");
@@ -182,7 +167,7 @@ export function useAdminDashboard() {
     });
     if (res.ok) {
       setEditEventModal({ isOpen: false, event: null });
-      reload();
+      queryClient.invalidateQueries({ queryKey: ["admin-events"] });
     } else {
       const body = await res.json();
       alert(body.error || "Failed to update event");
@@ -194,7 +179,8 @@ export function useAdminDashboard() {
     if (!confirm(`Are you sure you want to delete "${name}"?`)) return;
     const res = await fetch(`/api/admin/events/${id}`, { method: "DELETE" });
     if (res.ok) {
-      reload();
+      queryClient.invalidateQueries({ queryKey: ["admin-events"] });
+      queryClient.invalidateQueries({ queryKey: ["admin-stats"] });
     } else {
       const body = await res.json();
       alert(body.error || "Failed to delete event");
@@ -214,7 +200,7 @@ export function useAdminDashboard() {
     if (res.ok) {
       setMemberForm({ name: "", code: "", password: "" });
       setNewPin({ code: body.code, pin: body.pin });
-      reload();
+      queryClient.invalidateQueries({ queryKey: ["admin-members"] });
     } else {
       setMsg(body.error || "Failed to create member");
     }
@@ -235,7 +221,7 @@ export function useAdminDashboard() {
     });
     if (res.ok) {
       setEditMemberModal({ isOpen: false, member: null });
-      reload();
+      queryClient.invalidateQueries({ queryKey: ["admin-members"] });
     } else {
       const body = await res.json();
       alert(body.error || "Failed to update member");
@@ -245,9 +231,7 @@ export function useAdminDashboard() {
   async function handleResetPin(m: Member) {
     if (!m._id) return;
     if (!confirm(`Generate a new PIN for ${m.name} (${m.code})?`)) return;
-    const res = await fetch(`/api/admin/members/${m._id}/reset-pin`, {
-      method: "POST",
-    });
+    const res = await fetch(`/api/admin/members/${m._id}/reset-pin`, { method: "POST" });
     const body = await res.json();
     if (res.ok) {
       setResetPinResult({ name: m.name, code: m.code, pin: body.pin });
@@ -258,11 +242,10 @@ export function useAdminDashboard() {
 
   async function handleDeleteMember(m: Member) {
     if (!m._id) return;
-    if (!confirm(`Are you sure you want to remove ${m.name} (${m.code}) from PR members?`))
-      return;
+    if (!confirm(`Are you sure you want to remove ${m.name} (${m.code}) from PR members?`)) return;
     const res = await fetch(`/api/admin/members/${m._id}`, { method: "DELETE" });
     if (res.ok) {
-      reload();
+      queryClient.invalidateQueries({ queryKey: ["admin-members"] });
     } else {
       const body = await res.json();
       alert(body.error || "Failed to delete member");
@@ -284,10 +267,7 @@ export function useAdminDashboard() {
     setSettingsMsg(null);
 
     if (settingsForm.newPassword && !settingsForm.currentPassword) {
-      setSettingsMsg({
-        type: "error",
-        text: "Current password is required to set a new password.",
-      });
+      setSettingsMsg({ type: "error", text: "Current password is required to set a new password." });
       return;
     }
 
@@ -308,7 +288,7 @@ export function useAdminDashboard() {
       const body = await res.json();
       if (res.ok) {
         setSettingsMsg({ type: "success", text: "Profile updated successfully." });
-        reload();
+        queryClient.invalidateQueries({ queryKey: ["admin-club"] });
         setTimeout(() => setShowSettingsModal(false), 1500);
       } else {
         setSettingsMsg({ type: "error", text: body.error || "Failed to save changes." });

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useCallback } from "react";
+import { useMutation } from "@tanstack/react-query";
 import { useQrScanner } from "./useQrScanner";
 import {
   verifyCheckIn,
@@ -28,7 +29,17 @@ export function CheckInConsole({ events, clubName }: CheckInConsoleProps) {
   // ─── Lookup ────────────────────────────────────────────────────────────────
   const [searchQuery, setSearchQuery] = useState("");
   const [lookupResults, setLookupResults] = useState<AttendeeLookupItem[]>([]);
-  const [isSearching, setIsSearching] = useState(false);
+
+  const searchMutation = useMutation({
+    mutationFn: (q: string) =>
+      lookupAttendees({ search: q, event: selectedEventSlug || undefined, limit: 20 }),
+    retry: 2,
+    onSuccess: (res) => setLookupResults(res.items || []),
+    onError: (err: unknown) =>
+      setVerifyError(err instanceof Error ? err.message : "Failed to search attendees"),
+  });
+
+  const isSearching = searchMutation.isPending;
 
   // ─── Verification & confirmation ──────────────────────────────────────────
   const [isVerifying, setIsVerifying] = useState(false);
@@ -130,19 +141,7 @@ export function CheckInConsole({ events, clubName }: CheckInConsoleProps) {
 
   async function handleSearchAttendees() {
     if (!searchQuery.trim()) return;
-    setIsSearching(true);
-    try {
-      const res = await lookupAttendees({
-        search: searchQuery.trim(),
-        event: selectedEventSlug || undefined,
-        limit: 20,
-      });
-      setLookupResults(res.items || []);
-    } catch (err: unknown) {
-      setVerifyError(err instanceof Error ? err.message : "Failed to search attendees");
-    } finally {
-      setIsSearching(false);
-    }
+    searchMutation.mutate(searchQuery.trim());
   }
 
   async function handleConfirmCheckIn(override = false) {

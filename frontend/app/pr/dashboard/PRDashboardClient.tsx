@@ -1,19 +1,26 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import PRHeader from "@/components/PRHeader";
 import PRQueue from "@/components/PRQueue";
 import { Download } from "@/lib/icons";
 import { getPRMemberStats } from "@/lib/api/members";
-import type { PRMemberStats } from "@/lib/api/members";
 import { downloadExport } from "@/lib/api/export";
 import { useChangePRPin } from "@/features/pr-dashboard/useChangePRPin";
 
 export default function PRDashboardClient({ code }: { code: string }) {
-  const [stats, setStats] = useState<PRMemberStats | null>(null);
-  const [loadingStats, setLoadingStats] = useState(true);
   const [activeTab, setActiveTab] = useState<"queue" | "referrals">("queue");
   const [exporting, setExporting] = useState(false);
+
+  const {
+    data: stats,
+    isLoading: loadingStats,
+    refetch: refetchStats,
+  } = useQuery({
+    queryKey: ["pr-stats"],
+    queryFn: getPRMemberStats,
+  });
 
   const {
     pinModalOpen,
@@ -32,22 +39,6 @@ export default function PRDashboardClient({ code }: { code: string }) {
     setShowNewPin,
     handlePinChange,
   } = useChangePRPin();
-
-  async function loadStats() {
-    try {
-      setLoadingStats(true);
-      const data = await getPRMemberStats();
-      setStats(data);
-    } catch (err) {
-      console.error("Failed to load PR stats", err);
-    } finally {
-      setLoadingStats(false);
-    }
-  }
-
-  useEffect(() => {
-    loadStats();
-  }, []);
 
   async function handleExportReferrals() {
     setExporting(true);
@@ -153,7 +144,7 @@ export default function PRDashboardClient({ code }: { code: string }) {
             type="button"
             onClick={() => {
               setActiveTab("referrals");
-              loadStats();
+              refetchStats();
             }}
             className={`min-h-10 rounded-lg px-3.5 py-2 text-xs font-medium transition focus:outline-none focus:ring-2 focus:ring-brand-500/20 ${
               activeTab === "referrals"
@@ -189,7 +180,7 @@ export default function PRDashboardClient({ code }: { code: string }) {
                 </button>
                 <button
                   type="button"
-                  onClick={loadStats}
+                  onClick={() => refetchStats()}
                   className="min-h-8 self-start text-xs font-medium text-brand-600 hover:underline focus:outline-none focus:ring-2 focus:ring-brand-500/20"
                 >
                   Refresh Log
