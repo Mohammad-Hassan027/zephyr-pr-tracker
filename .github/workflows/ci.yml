@@ -79,3 +79,9 @@ jobs:
 
       - name: Frontend Production Build
         run: npm --prefix frontend run build
+        env:
+          NODE_ENV: "production"
+          BACKEND_API_URL: "https://zephyr-backend.onrender.com/api"
+          NEXT_PUBLIC_API_URL: "/api"
+          NEXT_PUBLIC_SITE_URL: "https://zephyr-frontend.vercel.app"
+

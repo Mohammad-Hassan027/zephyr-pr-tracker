@@ -10,6 +10,11 @@
     "test:integration": "node --import ./tests/test-env-setup.js tests/health.routes.test.js && node --import ./tests/test-env-setup.js tests/phase0.remediation.test.js && node --import ./tests/test-env-setup.js tests/registration.routes.test.js && node --import ./tests/test-env-setup.js tests/auth.routes.test.js && node --import ./tests/test-env-setup.js tests/pr.login.test.js && node --import ./tests/test-env-setup.js tests/sec03.identity.test.js && node --import ./tests/test-env-setup.js tests/sec02.pin.change.test.js && node --import ./tests/test-env-setup.js tests/export.routes.test.js && node --import ./tests/test-env-setup.js --test tests/email.integration.test.js && node --import ./tests/test-env-setup.js tests/check-in.integration.test.js && node --import ./tests/test-env-setup.js tests/duplicate-detection.integration.test.js && node --import ./tests/test-env-setup.js --test tests/seed-presentation.test.js && node --import ./tests/test-env-setup.js --test tests/event.lifecycle.test.js",
     "seed": "node scripts/seed-presentation.js"
   },
+  "config": {
+    "mongodbMemoryServer": {
+      "arch": "x64"
+    }
+  },
   "dependencies": {
     "bcryptjs": "^2.4.3",
     "cloudinary": "^2.5.1",

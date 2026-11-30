@@ -1,4 +1,10 @@
-/** @type {import('next').NextConfig} */
+const { validateProductionEnv } = require("./lib/validate-env.js");
+
+// Enforce production environment validation during production builds
+if (process.env.NODE_ENV === "production") {
+  validateProductionEnv(process.env);
+}
+
 const isDev = process.env.NODE_ENV === "development";
 const seoCacheControl =
   "public, max-age=0, s-maxage=60, stale-while-revalidate=300";

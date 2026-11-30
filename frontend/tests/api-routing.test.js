@@ -281,6 +281,74 @@ async function runTests() {
     assertCondition(readyDataFail.ok === false, "Does not hide backend readiness failures behind 200");
   }
 
+  // 8. Production Environment Variable Validation
+  console.log("\n[Test 8] Production environment variable validation in next.config.js & lib/validate-env.js");
+  {
+    const { validateProductionEnv: validate } = require("../lib/validate-env.js");
+
+    assertCondition(typeof validate === "function", "validateProductionEnv is exported by lib/validate-env.js");
+
+    // 8a. Valid production BACKEND_API_URL passes
+    const validProd = validate(
+      {
+        NODE_ENV: "production",
+        BACKEND_API_URL: "https://zephyr-backend.onrender.com/api",
+        NEXT_PUBLIC_SITE_URL: "https://zephyr-frontend.vercel.app",
+      },
+      { exitOnError: false, silent: true }
+    );
+    assertCondition(validProd.valid === true, "Valid HTTPS BACKEND_API_URL passes production validation");
+
+    // 8b. Missing BACKEND_API_URL in production fails
+    const missingBackend = validate(
+      {
+        NODE_ENV: "production",
+        BACKEND_API_URL: "",
+      },
+      { exitOnError: false, silent: true }
+    );
+    assertCondition(
+      missingBackend.valid === false && missingBackend.errors.some((e) => e.includes("BACKEND_API_URL is required")),
+      "Missing BACKEND_API_URL fails production validation"
+    );
+
+    // 8c. Invalid URL protocol in production fails
+    const invalidProto = validate(
+      {
+        NODE_ENV: "production",
+        BACKEND_API_URL: "ftp://invalid-server/api",
+      },
+      { exitOnError: false, silent: true }
+    );
+    assertCondition(
+      invalidProto.valid === false && invalidProto.errors.some((e) => e.includes("must use http: or https:")),
+      "Non-HTTP/HTTPS BACKEND_API_URL protocol fails production validation"
+    );
+
+    // 8d. Malformed string in production fails
+    const malformedUrl = validate(
+      {
+        NODE_ENV: "production",
+        BACKEND_API_URL: "not-a-valid-url",
+      },
+      { exitOnError: false, silent: true }
+    );
+    assertCondition(
+      malformedUrl.valid === false && malformedUrl.errors.some((e) => e.includes("not a valid absolute URL")),
+      "Malformed BACKEND_API_URL fails production validation"
+    );
+
+    // 8e. Development mode does not block missing BACKEND_API_URL
+    const devMode = validate(
+      {
+        NODE_ENV: "development",
+      },
+      { exitOnError: false, silent: true }
+    );
+    assertCondition(devMode.valid === true, "Development mode allows default localhost fallback");
+  }
+
+
   console.log(`\n${"=".repeat(56)}`);
   if (failed === 0) {
     console.log(`✅ ALL ${passed} API ROUTING & PROXY TESTS PASSED`);

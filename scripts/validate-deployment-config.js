@@ -245,6 +245,41 @@ async function runAudit() {
     "backend/package.json 'start' script is 'node server.js'"
   );
 
+  // 6. Audit Frontend Production Environment Variable Validation
+  console.log("\n[6] Validating Frontend Production Build-Time Variable Validation");
+  const nextConfigPath = path.join(ROOT_DIR, "frontend", "next.config.js");
+  const validateEnvPath = path.join(ROOT_DIR, "frontend", "lib", "validate-env.js");
+  assertCondition(fs.existsSync(nextConfigPath), "frontend/next.config.js exists");
+  assertCondition(fs.existsSync(validateEnvPath), "frontend/lib/validate-env.js exists");
+
+  const nextConfigContent = fs.readFileSync(nextConfigPath, "utf-8");
+  const validateEnvContent = fs.readFileSync(validateEnvPath, "utf-8");
+
+  assertCondition(
+    nextConfigContent.includes("validateProductionEnv"),
+    "frontend/next.config.js invokes validateProductionEnv"
+  );
+  assertCondition(
+    validateEnvContent.includes("BACKEND_API_URL is required in production builds"),
+    "frontend/lib/validate-env.js enforces required BACKEND_API_URL in production"
+  );
+
+
+  // 7. Audit CI Workflow Production Environment Configuration
+  console.log("\n[7] Validating CI Workflow Production Build Environment Configuration");
+  const ciWorkflowPath = path.join(ROOT_DIR, ".github", "workflows", "ci.yml");
+  assertCondition(fs.existsSync(ciWorkflowPath), ".github/workflows/ci.yml exists");
+  const ciWorkflowContent = fs.readFileSync(ciWorkflowPath, "utf-8");
+  assertCondition(
+    ciWorkflowContent.includes("BACKEND_API_URL: \"https://zephyr-backend.onrender.com/api\"") ||
+      ciWorkflowContent.includes("BACKEND_API_URL:"),
+    "CI frontend build step defines BACKEND_API_URL"
+  );
+  assertCondition(
+    ciWorkflowContent.includes("NODE_ENV: \"production\"") || ciWorkflowContent.includes("NODE_ENV: production"),
+    "CI frontend build step defines NODE_ENV: production"
+  );
+
   console.log("\n================================================================================");
   if (failed === 0) {
     console.log(`✅ ALL ${passed} DEPLOYMENT CONFIGURATION CHECKS PASSED`);
