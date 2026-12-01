@@ -1,17 +1,28 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import PRHeader from "@/components/PRHeader";
 import PRQueue from "@/components/PRQueue";
-import { Download } from "@/lib/icons";
+import { Check, Copy, Download } from "@/lib/icons";
 import { getPRMemberStats } from "@/lib/api/members";
 import { downloadExport } from "@/lib/api/export";
 import { useChangePRPin } from "@/features/pr-dashboard/useChangePRPin";
 
+const DEFAULT_SITE_URL =
+  process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000";
+
 export default function PRDashboardClient({ code }: { code: string }) {
   const [activeTab, setActiveTab] = useState<"queue" | "referrals">("queue");
   const [exporting, setExporting] = useState(false);
+  const [origin, setOrigin] = useState(DEFAULT_SITE_URL);
+  const [copiedLink, setCopiedLink] = useState(false);
+
+  useEffect(() => {
+    if (typeof window !== "undefined" && window.location.origin) {
+      setOrigin(window.location.origin);
+    }
+  }, []);
 
   const {
     data: stats,
@@ -55,6 +66,33 @@ export default function PRDashboardClient({ code }: { code: string }) {
     ? stats.totalApproved + stats.totalPending + stats.totalRejected
     : 0;
 
+  const referralPath = stats?.clubSlug
+    ? `/register/${encodeURIComponent(stats.clubSlug)}?ref=${encodeURIComponent(code)}`
+    : `/register?ref=${encodeURIComponent(code)}`;
+  const referralLink = `${origin.replace(/\/$/, "")}${referralPath}`;
+
+  async function handleCopyReferralLink() {
+    try {
+      if (navigator?.clipboard?.writeText) {
+        await navigator.clipboard.writeText(referralLink);
+      } else {
+        const el = document.createElement("textarea");
+        el.value = referralLink;
+        el.setAttribute("readonly", "");
+        el.style.position = "absolute";
+        el.style.left = "-9999px";
+        document.body.appendChild(el);
+        el.select();
+        document.execCommand("copy");
+        document.body.removeChild(el);
+      }
+      setCopiedLink(true);
+      setTimeout(() => setCopiedLink(false), 2500);
+    } catch (err) {
+      console.error("Failed to copy referral link:", err);
+    }
+  }
+
   return (
     <>
       <PRHeader code={code} />
@@ -65,6 +103,11 @@ export default function PRDashboardClient({ code }: { code: string }) {
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="pill-chip">PR Operations</span>
+                {stats?.clubName && (
+                  <span className="min-w-0 break-words rounded border border-zinc-200 bg-zinc-100 px-1.5 py-0.5 font-sans text-xs font-medium text-zinc-700">
+                    {stats.clubName}
+                  </span>
+                )}
                 <span className="min-w-0 break-all rounded border border-brand-200/60 bg-brand-50 px-1.5 py-0.5 font-mono text-xs font-bold text-brand-700">
                   {code}
                 </span>
@@ -80,6 +123,39 @@ export default function PRDashboardClient({ code }: { code: string }) {
               className="btn-secondary w-full shrink-0 px-3.5 py-2 text-xs sm:w-auto"
             >
               Update PIN
+            </button>
+          </div>
+
+          {/* Shareable Referral Link Bar */}
+          <div className="mt-4 flex flex-col gap-2 rounded-lg border border-zinc-200 bg-zinc-50/70 px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0">
+              <span className="block font-mono text-[10px] uppercase tracking-wider text-zinc-400">
+                Your Direct Referral Link
+              </span>
+              <span className="mt-0.5 block break-all font-mono text-xs text-zinc-700">
+                {referralLink}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={handleCopyReferralLink}
+              className={`inline-flex min-h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border px-3 py-1.5 font-mono text-xs font-semibold transition focus:outline-none focus:ring-2 focus:ring-brand-500/20 ${
+                copiedLink
+                  ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                  : "border-zinc-200 bg-white text-zinc-800 hover:bg-zinc-100"
+              }`}
+            >
+              {copiedLink ? (
+                <>
+                  <Check size={13} className="shrink-0 text-emerald-600" aria-hidden="true" />
+                  <span>Copied!</span>
+                </>
+              ) : (
+                <>
+                  <Copy size={13} className="shrink-0" aria-hidden="true" />
+                  <span>Copy My Referral Link</span>
+                </>
+              )}
             </button>
           </div>
 

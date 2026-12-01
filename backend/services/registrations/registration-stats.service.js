@@ -157,8 +157,9 @@ export const registrationStatsService = {
       filter.club = auth.clubId;
     }
 
-    const [totalApproved, totalPending, totalRejected, revenueAgg, referrals] =
+    const [club, totalApproved, totalPending, totalRejected, revenueAgg, referrals] =
       await Promise.all([
+        auth.clubId ? registrationRepository.findClubById(auth.clubId) : Promise.resolve(null),
         registrationRepository.countDocuments({ ...filter, status: "approved" }),
         registrationRepository.countDocuments({ ...filter, status: "pending" }),
         registrationRepository.countDocuments({ ...filter, status: "rejected" }),
@@ -177,6 +178,8 @@ export const registrationStatsService = {
 
     return {
       code,
+      clubSlug: club?.slug || null,
+      clubName: club?.name || null,
       totalApproved,
       totalPending,
       totalRejected,

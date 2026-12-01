@@ -325,6 +325,8 @@ export type PRMemberReferral = {
 
 export type PRMemberStats = {
   code: string;
+  clubSlug?: string | null;
+  clubName?: string | null;
   totalApproved: number;
   totalPending: number;
   totalRejected: number;
