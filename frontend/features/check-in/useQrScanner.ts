@@ -40,8 +40,27 @@ interface UseQrScannerReturn {
   canvasRef: React.RefObject<HTMLCanvasElement>;
   isScanning: boolean;
   error: string | null;
+  isInsecureContext: boolean;
+  isMediaUnavailable: boolean;
   start: () => Promise<void>;
   stop: () => void;
+}
+
+function formatCameraError(err: unknown): string {
+  if (err instanceof DOMException || err instanceof Error) {
+    const name = err.name;
+    if (name === "NotAllowedError" || name === "PermissionDeniedError") {
+      return "Camera permission was denied. Allow camera access in browser settings or switch to Manual Token / Search.";
+    }
+    if (name === "NotFoundError" || name === "DevicesNotFoundError") {
+      return "No camera hardware was found on this device. Use Manual Token or Attendee Search instead.";
+    }
+    if (name === "NotReadableError" || name === "TrackStartError") {
+      return "Camera is currently in use by another application. Close it or use Manual Token / Search.";
+    }
+    if (err.message) return err.message;
+  }
+  return "Could not access camera. Check permissions or use manual input.";
 }
 
 export function useQrScanner({
@@ -61,6 +80,19 @@ export function useQrScanner({
 
   const [isScanning, setIsScanning] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [isInsecureContext, setIsInsecureContext] = useState(false);
+  const [isMediaUnavailable, setIsMediaUnavailable] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (!window.isSecureContext) {
+      setIsInsecureContext(true);
+      setIsMediaUnavailable(false);
+    } else if (!navigator?.mediaDevices?.getUserMedia) {
+      setIsInsecureContext(false);
+      setIsMediaUnavailable(true);
+    }
+  }, []);
 
   const frameIntervalMs = 1000 / fps;
   const lastFrameTimeRef = useRef(0);
@@ -133,6 +165,24 @@ export function useQrScanner({
     if (isRunningRef.current) return;
     setError(null);
 
+    if (typeof window === "undefined") return;
+
+    if (!window.isSecureContext) {
+      setIsInsecureContext(true);
+      setError(
+        "Camera scanning requires a secure HTTPS connection (or localhost). Use Manual Token / ID or Search Attendees instead.",
+      );
+      return;
+    }
+
+    if (!navigator?.mediaDevices?.getUserMedia) {
+      setIsMediaUnavailable(true);
+      setError(
+        "Camera access is unavailable in this browser. Use Manual Token / ID or Search Attendees instead.",
+      );
+      return;
+    }
+
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: { ideal: "environment" } },
@@ -154,11 +204,7 @@ export function useQrScanner({
       lastFrameTimeRef.current = 0;
       animFrameRef.current = requestAnimationFrame(tick);
     } catch (err: unknown) {
-      const msg =
-        err instanceof Error
-          ? err.message
-          : "Could not access camera. Check permissions or use manual input.";
-      setError(msg);
+      setError(formatCameraError(err));
       setIsScanning(false);
     }
   }, [tick]);
@@ -181,5 +227,14 @@ export function useQrScanner({
     };
   }, []); // intentionally empty — runs once on mount/unmount only
 
-  return { videoRef, canvasRef, isScanning, error, start, stop };
+  return {
+    videoRef,
+    canvasRef,
+    isScanning,
+    error,
+    isInsecureContext,
+    isMediaUnavailable,
+    start,
+    stop,
+  };
 }

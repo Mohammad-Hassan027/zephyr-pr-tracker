@@ -75,8 +75,16 @@ export function CheckInConsole({ events, clubName }: CheckInConsoleProps) {
     [selectedEventSlug]
   );
 
-  const { videoRef, canvasRef, isScanning, error: scannerError, start: startScanner, stop: stopScanner } =
-    useQrScanner({ onScan: handleTokenScanned });
+  const {
+    videoRef,
+    canvasRef,
+    isScanning,
+    error: scannerError,
+    isInsecureContext,
+    isMediaUnavailable,
+    start: startScanner,
+    stop: stopScanner,
+  } = useQrScanner({ onScan: handleTokenScanned });
 
   // ─── Tab switching ─────────────────────────────────────────────────────────
   async function switchTab(tab: "scanner" | "manual" | "lookup") {
@@ -293,10 +301,48 @@ export function CheckInConsole({ events, clubName }: CheckInConsoleProps) {
               />
               {!isScanning && (
                 <p className="p-4 text-xs text-zinc-400 font-mono">
-                  Camera is stopped. Click Start Scanner below.
+                  {isInsecureContext
+                    ? "Camera unavailable over non-HTTPS HTTP."
+                    : isMediaUnavailable
+                      ? "Camera API unavailable in this browser."
+                      : "Camera is stopped. Click Start Scanner below."}
                 </p>
               )}
             </div>
+
+            {(isInsecureContext || isMediaUnavailable) && (
+              <div
+                role="alert"
+                className="rounded-lg border border-amber-300 bg-amber-50/90 p-3 text-left text-xs text-amber-900 space-y-2"
+              >
+                <p className="font-semibold text-amber-950">
+                  {isInsecureContext
+                    ? "Secure HTTPS Required for Camera Scanner"
+                    : "Camera Scanner Unavailable"}
+                </p>
+                <p className="text-[11px] leading-relaxed text-amber-800">
+                  {isInsecureContext
+                    ? "Browsers block camera access on plain HTTP URLs (such as local network IPs). Open this console over HTTPS (or localhost) to scan QR codes, or switch to manual entry below."
+                    : "This browser or device does not expose the camera MediaDevices API. Use manual token/Reg No entry or attendee search instead."}
+                </p>
+                <div className="flex flex-wrap gap-2 pt-0.5">
+                  <button
+                    type="button"
+                    onClick={() => switchTab("manual")}
+                    className="btn-secondary px-2.5 py-1.5 text-[11px] font-semibold"
+                  >
+                    Use Manual Token / ID
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => switchTab("lookup")}
+                    className="btn-secondary px-2.5 py-1.5 text-[11px] font-semibold"
+                  >
+                    Search Attendees
+                  </button>
+                </div>
+              </div>
+            )}
 
             {scannerError && (
               <div className="rounded-md bg-rose-50 p-2.5 text-xs text-rose-700">
@@ -309,7 +355,8 @@ export function CheckInConsole({ events, clubName }: CheckInConsoleProps) {
                 <button
                   type="button"
                   onClick={startScanner}
-                  className="btn-primary py-2 text-xs font-semibold"
+                  disabled={isInsecureContext || isMediaUnavailable}
+                  className="btn-primary py-2 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   Start Camera Scanner
                 </button>

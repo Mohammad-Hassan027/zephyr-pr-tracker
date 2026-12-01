@@ -324,6 +324,33 @@ async function runTests() {
     console.log("  ✔ Cross-event scan rejection surfaced to user interface");
   }
 
+  // Test 6: Insecure context & missing camera API guard in scanner files
+  {
+    console.log("\n[Test 6] Camera scanner insecure context & MediaDevices guard:");
+    const fs = require("fs");
+    const path = require("path");
+    const scannerSrc = fs.readFileSync(
+      path.resolve(__dirname, "../features/check-in/useQrScanner.ts"),
+      "utf8",
+    );
+    const consoleSrc = fs.readFileSync(
+      path.resolve(__dirname, "../features/check-in/CheckInConsole.tsx"),
+      "utf8",
+    );
+
+    assert.ok(
+      scannerSrc.includes("window.isSecureContext") &&
+        scannerSrc.includes("navigator?.mediaDevices?.getUserMedia"),
+      "useQrScanner guards against insecure context and missing mediaDevices",
+    );
+    assert.ok(
+      consoleSrc.includes("isInsecureContext") &&
+        consoleSrc.includes("Secure HTTPS Required for Camera Scanner"),
+      "CheckInConsole surfaces actionable insecure-context warning with fallback actions",
+    );
+    console.log("  ✔ Insecure context diagnostic guard and fallback UI verified");
+  }
+
   console.log("\n========================================================");
   console.log("✅ ALL FRONTEND CHECK-IN & ENTRY PASS TESTS PASSED\n");
 }
