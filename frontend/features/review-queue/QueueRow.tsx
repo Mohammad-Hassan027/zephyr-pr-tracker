@@ -10,6 +10,7 @@ import {
   Users,
 } from "@/lib/icons";
 import StatusIcon from "@/components/icons/StatusIcon";
+import RegistrationTimeline from "@/components/RegistrationTimeline";
 import type { PendingRegistration } from "./review-queue.types";
 
 interface QueueRowProps {
@@ -275,33 +276,8 @@ export function QueueRow({
                 </button>
 
                 {showHistory && (
-                  <div className="mt-2 rounded-lg border border-zinc-200 bg-zinc-50/70 p-3 space-y-2 text-xs font-mono">
-                    <div className="font-bold uppercase tracking-wider text-[10px] text-zinc-500">
-                      Audit & Correction Timeline
-                    </div>
-                    {r.history.map((h, idx) => (
-                      <div
-                        key={idx}
-                        className="border-l-2 border-brand-400 pl-2.5 py-1 space-y-0.5"
-                      >
-                        <div className="flex flex-col gap-0.5 text-zinc-700 font-semibold sm:flex-row sm:justify-between">
-                          <span className="capitalize">{h.action.replace("_", " ")}</span>
-                          <span className="text-[10px] text-zinc-400">
-                            {new Date(h.timestamp).toLocaleString()}
-                          </span>
-                        </div>
-                        {h.performedBy && (
-                          <div className="text-[11px] text-zinc-500">
-                            Actor: {h.performedBy}
-                          </div>
-                        )}
-                        {h.note && (
-                          <div className="text-[11px] text-zinc-600 font-sans font-medium bg-white p-1 rounded border border-zinc-200 mt-1">
-                            &quot;{h.note}&quot;
-                          </div>
-                        )}
-                      </div>
-                    ))}
+                  <div className="mt-2">
+                    <RegistrationTimeline history={r.history} />
                   </div>
                 )}
               </div>

@@ -1,12 +1,18 @@
 "use client";
 
-import { useEffect, useMemo, useState, useCallback, useRef } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Image from "next/image";
+import { useQuery } from "@tanstack/react-query";
 import Header from "@/components/Header";
+import RegistrationTimeline, {
+  buildFallbackHistory,
+  hasCorrectionHistory,
+} from "@/components/RegistrationTimeline";
 import { useDebouncedValue } from "@/lib/useDebouncedValue";
-import { SlidersHorizontal, Download, ChevronLeft, ChevronRight, Eye } from "@/lib/icons";
+import { Download, ChevronLeft, ChevronRight, Eye } from "@/lib/icons";
 import StatusIcon from "@/components/icons/StatusIcon";
 import { downloadExport } from "@/lib/api/export";
+import type { HistoryItem } from "@/lib/api/types";
 
 type AuditRegistration = {
   _id: string;
@@ -28,6 +34,10 @@ type AuditRegistration = {
   status: "approved" | "rejected";
   reviewedBy: string | null;
   rejectionReason: string | null;
+  correctionNote?: string | null;
+  lastCorrectionRequestedAt?: string | null;
+  resubmittedAt?: string | null;
+  history?: HistoryItem[];
   createdAt?: string;
   updatedAt: string;
 };
@@ -41,13 +51,14 @@ type Pagination = {
   hasPrevPage: boolean;
 };
 
+type AuditResponse = {
+  items: AuditRegistration[];
+  pagination: Pagination | null;
+};
+
 const PAGE_LIMIT = 20;
 
 export default function AuditPage() {
-  const [registrations, setRegistrations] = useState<AuditRegistration[]>([]);
-  const [pagination, setPagination] = useState<Pagination | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "approved" | "rejected">("all");
   const [reviewerFilter, setReviewerFilter] = useState("");
   const [fromDate, setFromDate] = useState("");
@@ -58,70 +69,75 @@ export default function AuditPage() {
   const debouncedReviewerFilter = useDebouncedValue(reviewerFilter, 300);
   const [page, setPage] = useState(1);
 
-  const fetchAbortRef = useRef<AbortController | null>(null);
-
-  const fetchAudit = useCallback(
-    async (targetPage: number, signal: AbortSignal) => {
-      setLoading(true);
-      setError("");
-      try {
-        const params = new URLSearchParams();
-        params.set("page", String(targetPage));
-        params.set("limit", String(PAGE_LIMIT));
-        if (statusFilter !== "all") params.set("status", statusFilter);
-        if (debouncedReviewerFilter.trim()) {
-          params.set("reviewer", debouncedReviewerFilter.trim());
-        }
-        if (fromDate) params.set("from", fromDate);
-        if (toDate) params.set("to", toDate);
-
-        const res = await fetch(
-          `/api/admin/registrations/audit?${params.toString()}`,
-          { cache: "no-store", signal },
-        );
-        if (signal.aborted) return;
-        if (!res.ok) {
-          const body = await res.json().catch(() => ({}));
-          throw new Error(body.error || "Failed to load audit trail");
-        }
-        const data = await res.json();
-        if (signal.aborted) return;
-        setRegistrations(data.items ?? data);
-        if (data.pagination) {
-          setPagination(data.pagination);
-          setPage(data.pagination.page);
-        }
-      } catch (err) {
-        if (signal.aborted || (err instanceof DOMException && err.name === "AbortError")) {
-          return;
-        }
-        setError(err instanceof Error ? err.message : "Error loading audit trail");
-      } finally {
-        if (!signal.aborted) {
-          setLoading(false);
-        }
-      }
-    },
-    [statusFilter, debouncedReviewerFilter, fromDate, toDate],
-  );
-
-  // Re-fetch from page 1 when filters change
+  // Reset to page 1 when filters change
   useEffect(() => {
-    fetchAbortRef.current?.abort();
-    const controller = new AbortController();
-    fetchAbortRef.current = controller;
     setPage(1);
-    fetchAudit(1, controller.signal);
-    return () => controller.abort();
-  }, [fetchAudit]);
+  }, [statusFilter, debouncedReviewerFilter, fromDate, toDate]);
+
+  // Keyboard accessibility: Escape to close detail modal
+  useEffect(() => {
+    if (!selectedRecord) return;
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        setSelectedRecord(null);
+      }
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [selectedRecord]);
+
+  const {
+    data,
+    isLoading,
+    isFetching,
+    error: queryError,
+  } = useQuery<AuditResponse>({
+    queryKey: [
+      "admin-audit",
+      {
+        page,
+        statusFilter,
+        reviewer: debouncedReviewerFilter.trim(),
+        fromDate,
+        toDate,
+      },
+    ],
+    queryFn: async ({ signal }) => {
+      const params = new URLSearchParams();
+      params.set("page", String(page));
+      params.set("limit", String(PAGE_LIMIT));
+      if (statusFilter !== "all") params.set("status", statusFilter);
+      if (debouncedReviewerFilter.trim()) {
+        params.set("reviewer", debouncedReviewerFilter.trim());
+      }
+      if (fromDate) params.set("from", fromDate);
+      if (toDate) params.set("to", toDate);
+
+      const res = await fetch(
+        `/api/admin/registrations/audit?${params.toString()}`,
+        { cache: "no-store", signal },
+      );
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error || "Failed to load audit trail");
+      }
+      const json = await res.json();
+      return {
+        items: Array.isArray(json.items) ? json.items : Array.isArray(json) ? json : [],
+        pagination: json.pagination ?? null,
+      };
+    },
+  });
+
+  const registrations = data?.items ?? [];
+  const pagination = data?.pagination ?? null;
+  const loading = isLoading || isFetching;
+  const error = queryError instanceof Error ? queryError.message : "";
 
   function handlePageChange(newPage: number) {
     if (!pagination) return;
     if (newPage < 1 || newPage > pagination.totalPages) return;
-    fetchAbortRef.current?.abort();
-    const controller = new AbortController();
-    fetchAbortRef.current = controller;
-    fetchAudit(newPage, controller.signal);
+    setPage(newPage);
   }
 
   // Extract unique reviewer codes seen in current page for datalist
@@ -158,6 +174,14 @@ export default function AuditPage() {
   const hasActiveFilters = Boolean(
     statusFilter !== "all" || reviewerFilter || fromDate || toDate,
   );
+
+  const selectedTimelineHistory = useMemo(() => {
+    if (!selectedRecord) return [];
+    if (Array.isArray(selectedRecord.history) && selectedRecord.history.length > 0) {
+      return selectedRecord.history;
+    }
+    return buildFallbackHistory(selectedRecord);
+  }, [selectedRecord]);
 
   return (
     <>
@@ -289,65 +313,77 @@ export default function AuditPage() {
           ) : (
             <>
               <div className="mt-5 space-y-3 md:hidden">
-                {registrations.map((item) => (
-                  <button
-                    key={item._id}
-                    type="button"
-                    onClick={() => setSelectedRecord(item)}
-                    className="surface-card block w-full p-4 text-left transition hover:border-zinc-300 focus:outline-none focus:ring-2 focus:ring-brand-500/20"
-                    aria-label={`View audit details for ${item.studentName}`}
-                  >
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <p className="break-words font-sans text-sm font-semibold text-zinc-900">
-                          {item.studentName}
-                        </p>
-                        <p className="mt-0.5 break-words text-xs font-medium text-zinc-700">
-                          {item.event?.name || "—"}
-                        </p>
-                        <p className="mt-1 break-words font-mono text-[11px] text-zinc-400">
-                          {item.college || item.studentEmail || "No institution recorded"}
-                        </p>
-                      </div>
-                      <StatusIcon status={item.status} size={12} />
-                    </div>
+                {registrations.map((item) => {
+                  const hadCorrection =
+                    hasCorrectionHistory(item.history) || Boolean(item.resubmittedAt);
 
-                    <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
-                      <div className="rounded-lg border border-zinc-200 bg-zinc-50/70 p-2">
-                        <span className="block font-mono text-[10px] uppercase tracking-wider text-zinc-400">
-                          Reg No
-                        </span>
-                        <span className="mt-0.5 block break-all font-mono font-bold text-zinc-900">
-                          {item.regNo || "—"}
-                        </span>
+                  return (
+                    <button
+                      key={item._id}
+                      type="button"
+                      onClick={() => setSelectedRecord(item)}
+                      className="surface-card block w-full p-4 text-left transition hover:border-zinc-300 focus:outline-none focus:ring-2 focus:ring-brand-500/20"
+                      aria-label={`View audit details for ${item.studentName}`}
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <p className="break-words font-sans text-sm font-semibold text-zinc-900">
+                              {item.studentName}
+                            </p>
+                            {hadCorrection && (
+                              <span className="rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 font-mono text-[10px] font-medium text-amber-800">
+                                Correction cycle
+                              </span>
+                            )}
+                          </div>
+                          <p className="mt-0.5 break-words text-xs font-medium text-zinc-700">
+                            {item.event?.name || "—"}
+                          </p>
+                          <p className="mt-1 break-words font-mono text-[11px] text-zinc-400">
+                            {item.college || item.studentEmail || "No institution recorded"}
+                          </p>
+                        </div>
+                        <StatusIcon status={item.status} size={12} />
                       </div>
-                      <div className="rounded-lg border border-zinc-200 bg-zinc-50/70 p-2">
-                        <span className="block font-mono text-[10px] uppercase tracking-wider text-zinc-400">
-                          Amount
-                        </span>
-                        <span className="mt-0.5 block font-mono font-bold text-zinc-900">
-                          ₹{item.amount ?? 0}
-                        </span>
+
+                      <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
+                        <div className="rounded-lg border border-zinc-200 bg-zinc-50/70 p-2">
+                          <span className="block font-mono text-[10px] uppercase tracking-wider text-zinc-400">
+                            Reg No
+                          </span>
+                          <span className="mt-0.5 block break-all font-mono font-bold text-zinc-900">
+                            {item.regNo || "—"}
+                          </span>
+                        </div>
+                        <div className="rounded-lg border border-zinc-200 bg-zinc-50/70 p-2">
+                          <span className="block font-mono text-[10px] uppercase tracking-wider text-zinc-400">
+                            Amount
+                          </span>
+                          <span className="mt-0.5 block font-mono font-bold text-zinc-900">
+                            ₹{item.amount ?? 0}
+                          </span>
+                        </div>
+                        <div className="rounded-lg border border-zinc-200 bg-zinc-50/70 p-2">
+                          <span className="block font-mono text-[10px] uppercase tracking-wider text-zinc-400">
+                            Reviewer
+                          </span>
+                          <span className="mt-0.5 block break-all font-mono font-semibold text-zinc-700">
+                            {item.reviewedBy || "—"}
+                          </span>
+                        </div>
+                        <div className="rounded-lg border border-zinc-200 bg-zinc-50/70 p-2">
+                          <span className="block font-mono text-[10px] uppercase tracking-wider text-zinc-400">
+                            Reviewed
+                          </span>
+                          <span className="mt-0.5 block font-mono text-zinc-700">
+                            {item.updatedAt ? new Date(item.updatedAt).toLocaleDateString() : "—"}
+                          </span>
+                        </div>
                       </div>
-                      <div className="rounded-lg border border-zinc-200 bg-zinc-50/70 p-2">
-                        <span className="block font-mono text-[10px] uppercase tracking-wider text-zinc-400">
-                          Reviewer
-                        </span>
-                        <span className="mt-0.5 block break-all font-mono font-semibold text-zinc-700">
-                          {item.reviewedBy || "—"}
-                        </span>
-                      </div>
-                      <div className="rounded-lg border border-zinc-200 bg-zinc-50/70 p-2">
-                        <span className="block font-mono text-[10px] uppercase tracking-wider text-zinc-400">
-                          Reviewed
-                        </span>
-                        <span className="mt-0.5 block font-mono text-zinc-700">
-                          {item.updatedAt ? new Date(item.updatedAt).toLocaleDateString() : "—"}
-                        </span>
-                      </div>
-                    </div>
-                  </button>
-                ))}
+                    </button>
+                  );
+                })}
               </div>
 
               <div
@@ -356,60 +392,72 @@ export default function AuditPage() {
                 aria-label="Audit records table. Scroll horizontally if needed."
               >
                 <table className="w-full min-w-[860px] text-left text-xs text-zinc-600">
-                <thead className="border-b border-zinc-200 bg-zinc-50/80 text-[10px] font-mono uppercase tracking-wider text-zinc-400">
-                  <tr>
-                    <th className="px-3.5 py-2.5">Reg No</th>
-                    <th className="px-3.5 py-2.5">Student</th>
-                    <th className="px-3.5 py-2.5">Event</th>
-                    <th className="px-3.5 py-2.5">Amount</th>
-                    <th className="px-3.5 py-2.5">Status</th>
-                    <th className="px-3.5 py-2.5">Reviewer</th>
-                    <th className="px-3.5 py-2.5">Reviewed Date</th>
-                    <th className="px-3.5 py-2.5 text-right">Details</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-zinc-100 bg-white">
-                  {registrations.map((item) => (
-                    <tr
-                      key={item._id}
-                      onClick={() => setSelectedRecord(item)}
-                      className="cursor-pointer transition hover:bg-zinc-50/80"
-                    >
-                      <td className="whitespace-nowrap px-3.5 py-2.5 font-mono font-bold text-zinc-900">
-                        {item.regNo || "—"}
-                      </td>
-                      <td className="px-3.5 py-2.5">
-                        <p className="font-medium text-zinc-900 font-sans">{item.studentName}</p>
-                        <p className="text-[11px] text-zinc-400 font-mono">{item.college || item.studentEmail}</p>
-                      </td>
-                      <td className="px-3.5 py-2.5 font-medium text-zinc-800">{item.event?.name || "—"}</td>
-                      <td className="whitespace-nowrap px-3.5 py-2.5 font-mono font-bold text-zinc-900">
-                        ₹{item.amount ?? 0}
-                      </td>
-                      <td className="whitespace-nowrap px-3.5 py-2.5">
-                        <StatusIcon status={item.status} size={12} />
-                      </td>
-                      <td className="whitespace-nowrap px-3.5 py-2.5 font-mono text-zinc-700">
-                        {item.reviewedBy ? (
-                          <span className="bg-zinc-100 border border-zinc-200/80 rounded px-1.5 py-0.5">
-                            {item.reviewedBy}
-                          </span>
-                        ) : (
-                          "—"
-                        )}
-                      </td>
-                      <td className="whitespace-nowrap px-3.5 py-2.5 font-mono text-[11px] text-zinc-500">
-                        {item.updatedAt ? new Date(item.updatedAt).toLocaleDateString() : "—"}
-                      </td>
-                      <td className="whitespace-nowrap px-3.5 py-2.5 text-right font-medium text-brand-600 hover:underline">
-                        <span className="inline-flex items-center justify-end gap-1">
-                          <span>View</span>
-                          <Eye size={12} className="shrink-0" aria-hidden="true" />
-                        </span>
-                      </td>
+                  <thead className="border-b border-zinc-200 bg-zinc-50/80 text-[10px] font-mono uppercase tracking-wider text-zinc-400">
+                    <tr>
+                      <th className="px-3.5 py-2.5">Reg No</th>
+                      <th className="px-3.5 py-2.5">Student</th>
+                      <th className="px-3.5 py-2.5">Event</th>
+                      <th className="px-3.5 py-2.5">Amount</th>
+                      <th className="px-3.5 py-2.5">Status</th>
+                      <th className="px-3.5 py-2.5">Reviewer</th>
+                      <th className="px-3.5 py-2.5">Reviewed Date</th>
+                      <th className="px-3.5 py-2.5 text-right">Details</th>
                     </tr>
-                  ))}
-                </tbody>
+                  </thead>
+                  <tbody className="divide-y divide-zinc-100 bg-white">
+                    {registrations.map((item) => {
+                      const hadCorrection =
+                        hasCorrectionHistory(item.history) || Boolean(item.resubmittedAt);
+
+                      return (
+                        <tr
+                          key={item._id}
+                          onClick={() => setSelectedRecord(item)}
+                          className="cursor-pointer transition hover:bg-zinc-50/80"
+                        >
+                          <td className="whitespace-nowrap px-3.5 py-2.5 font-mono font-bold text-zinc-900">
+                            {item.regNo || "—"}
+                          </td>
+                          <td className="px-3.5 py-2.5">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <p className="font-medium text-zinc-900 font-sans">{item.studentName}</p>
+                              {hadCorrection && (
+                                <span className="rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 font-mono text-[10px] font-medium text-amber-800">
+                                  Corrected
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-[11px] text-zinc-400 font-mono">{item.college || item.studentEmail}</p>
+                          </td>
+                          <td className="px-3.5 py-2.5 font-medium text-zinc-800">{item.event?.name || "—"}</td>
+                          <td className="whitespace-nowrap px-3.5 py-2.5 font-mono font-bold text-zinc-900">
+                            ₹{item.amount ?? 0}
+                          </td>
+                          <td className="whitespace-nowrap px-3.5 py-2.5">
+                            <StatusIcon status={item.status} size={12} />
+                          </td>
+                          <td className="whitespace-nowrap px-3.5 py-2.5 font-mono text-zinc-700">
+                            {item.reviewedBy ? (
+                              <span className="bg-zinc-100 border border-zinc-200/80 rounded px-1.5 py-0.5">
+                                {item.reviewedBy}
+                              </span>
+                            ) : (
+                              "—"
+                            )}
+                          </td>
+                          <td className="whitespace-nowrap px-3.5 py-2.5 font-mono text-[11px] text-zinc-500">
+                            {item.updatedAt ? new Date(item.updatedAt).toLocaleDateString() : "—"}
+                          </td>
+                          <td className="whitespace-nowrap px-3.5 py-2.5 text-right font-medium text-brand-600 hover:underline">
+                            <span className="inline-flex items-center justify-end gap-1">
+                              <span>View</span>
+                              <Eye size={12} className="shrink-0" aria-hidden="true" />
+                            </span>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
                 </table>
               </div>
             </>
@@ -520,11 +568,25 @@ export default function AuditPage() {
                 </div>
               </div>
 
+              {selectedRecord.correctionNote && (
+                <div className="break-words rounded-lg border border-amber-200 bg-amber-50/80 p-3 text-xs text-amber-900">
+                  <span className="font-bold uppercase tracking-wider text-[10px]">Last Correction Note:</span>{" "}
+                  {selectedRecord.correctionNote}
+                </div>
+              )}
+
               {selectedRecord.rejectionReason && (
                 <div className="break-words rounded-lg border border-rose-200 bg-rose-50/80 p-3 text-xs text-rose-800">
                   <span className="font-bold uppercase tracking-wider text-[10px]">Rejection Reason:</span>{" "}
                   {selectedRecord.rejectionReason}
                 </div>
+              )}
+
+              {selectedTimelineHistory.length > 0 && (
+                <RegistrationTimeline
+                  history={selectedTimelineHistory}
+                  title="Lifecycle & Correction Timeline"
+                />
               )}
 
               {selectedRecord.paymentScreenshot && (
