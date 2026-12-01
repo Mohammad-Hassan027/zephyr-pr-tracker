@@ -12,6 +12,6 @@ export async function PATCH(
   return proxyBackendRequest(
     `/registrations/${encodeURIComponent(id)}/approve`,
     await getSessionToken(ADMIN_SESSION_COOKIE),
-    { method: "PATCH" },
+    { method: "PATCH", revalidateCatalog: true },
   );
 }

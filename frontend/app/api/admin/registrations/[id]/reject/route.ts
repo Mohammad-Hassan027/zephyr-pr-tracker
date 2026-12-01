@@ -18,6 +18,7 @@ export async function PATCH(
       method: "PATCH",
       headers: { "Content-Type": req.headers.get("content-type") || "application/json" },
       body,
+      revalidateCatalog: true,
     },
   );
 }

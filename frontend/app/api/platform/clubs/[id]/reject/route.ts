@@ -12,5 +12,6 @@ export async function PATCH(
   const token = (await cookies()).get(PLATFORM_SESSION_COOKIE)?.value;
   return proxyBackendRequest(`/clubs/${id}/reject`, token, {
     method: "PATCH",
+    revalidateCatalog: true,
   });
 }

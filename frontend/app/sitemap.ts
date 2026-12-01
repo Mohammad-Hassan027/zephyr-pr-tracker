@@ -1,6 +1,7 @@
 import type { MetadataRoute } from "next";
 import { backendUrl } from "@/lib/server-auth";
 import { absoluteSiteUrl } from "@/lib/site-url";
+import { PUBLIC_CATALOG_TAG } from "@/lib/cache-revalidation";
 
 export const revalidate = 60;
 
@@ -31,7 +32,7 @@ function validClubSlug(club: ClubSummary) {
 async function getPublicClubSlugs() {
   try {
     const res = await fetch(backendUrl("/clubs"), {
-      next: { revalidate: 60 },
+      next: { revalidate: 60, tags: [PUBLIC_CATALOG_TAG] },
     });
 
     if (!res.ok) {

@@ -1,5 +1,6 @@
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
+import { revalidatePublicCatalog } from "./cache-revalidation";
 
 export const ADMIN_SESSION_COOKIE = "pr_admin_session";
 export const PR_SESSION_COOKIE = "pr_member_session";
@@ -67,6 +68,10 @@ function proxiedResponseHeaders(response: Response) {
   return headers;
 }
 
+export interface ProxyBackendOptions extends RequestInit {
+  revalidateCatalog?: boolean | string;
+}
+
 /**
  * Proxy an authenticated request to the backend and stream the response body
  * directly without buffering it in memory. Eliminates the double-handling
@@ -75,16 +80,17 @@ function proxiedResponseHeaders(response: Response) {
 export async function proxyBackendRequest(
   path: string,
   token: string | undefined,
-  init: RequestInit = {},
+  init: ProxyBackendOptions = {},
 ) {
   if (!token) return unauthorized();
 
-  const headers = new Headers(init.headers);
+  const { revalidateCatalog, ...fetchInit } = init;
+  const headers = new Headers(fetchInit.headers);
   headers.set("Authorization", `Bearer ${token}`);
 
   try {
     const backendRes = await fetch(backendUrl(path), {
-      ...init,
+      ...fetchInit,
       headers,
       cache: "no-store",
     });
@@ -94,11 +100,19 @@ export async function proxyBackendRequest(
         ? null
         : backendRes.body;
 
-    return new NextResponse(body, {
+    const response = new NextResponse(body, {
       status: backendRes.status,
       statusText: backendRes.statusText,
       headers: proxiedResponseHeaders(backendRes),
     });
+
+    if (backendRes.ok && revalidateCatalog) {
+      revalidatePublicCatalog(
+        typeof revalidateCatalog === "string" ? revalidateCatalog : undefined,
+      );
+    }
+
+    return response;
   } catch (_err) {
     return NextResponse.json(
       { error: "Backend request failed" },

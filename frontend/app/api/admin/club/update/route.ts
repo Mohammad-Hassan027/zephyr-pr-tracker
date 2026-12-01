@@ -12,5 +12,6 @@ export async function PATCH(req: NextRequest) {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
     body,
+    revalidateCatalog: true,
   });
 }

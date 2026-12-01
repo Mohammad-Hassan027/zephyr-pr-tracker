@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { backendUrl } from "@/lib/server-auth";
 import { isEventPubliclyVisible } from "@/lib/event-lifecycle";
+import { clubCatalogTag, PUBLIC_CATALOG_TAG } from "@/lib/cache-revalidation";
 
 export const revalidate = 60;
 
@@ -36,7 +37,7 @@ export type ClubDirectoryEntry = {
 export async function GET() {
   try {
     const clubsRes = await fetch(backendUrl("/clubs"), {
-      next: { revalidate: 60 },
+      next: { revalidate: 60, tags: [PUBLIC_CATALOG_TAG] },
     });
     if (!clubsRes.ok) {
       return NextResponse.json(
@@ -60,7 +61,12 @@ export async function GET() {
       validClubs.map(async (club) => {
         const eventsRes = await fetch(
           backendUrl(`/events?club=${encodeURIComponent(club.slug)}`),
-          { next: { revalidate: 60 } },
+          {
+            next: {
+              revalidate: 60,
+              tags: [PUBLIC_CATALOG_TAG, clubCatalogTag(club.slug)],
+            },
+          },
         );
         const rawEvents = eventsRes.ok
           ? ((await eventsRes.json()) as BackendEvent[])

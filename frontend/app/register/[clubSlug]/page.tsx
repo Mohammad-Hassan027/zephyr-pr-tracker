@@ -4,6 +4,7 @@ import type { EventItem } from "@/lib/api";
 import RegisterForm from "./RegisterForm";
 
 import { isEventPubliclyVisible } from "@/lib/event-lifecycle";
+import { clubCatalogTag, PUBLIC_CATALOG_TAG } from "@/lib/cache-revalidation";
 
 export const revalidate = 60;
 
@@ -27,12 +28,13 @@ export default async function ClubRegisterPage({
   const [{ clubSlug }, query] = await Promise.all([params, searchParams]);
 
   try {
+    const catalogTags = [PUBLIC_CATALOG_TAG, clubCatalogTag(clubSlug)];
     const [clubRes, eventsRes] = await Promise.all([
       fetch(backendUrl(`/clubs/public/${encodeURIComponent(clubSlug)}`), {
-        next: { revalidate: 60 },
+        next: { revalidate: 60, tags: catalogTags },
       }),
       fetch(backendUrl(`/events?club=${encodeURIComponent(clubSlug)}`), {
-        next: { revalidate: 60 },
+        next: { revalidate: 60, tags: catalogTags },
       }),
     ]);
 

@@ -15,5 +15,6 @@ export async function POST(req: NextRequest) {
     method: "POST",
     headers: { "Content-Type": req.headers.get("content-type") || "application/json" },
     body,
+    revalidateCatalog: true,
   });
 }

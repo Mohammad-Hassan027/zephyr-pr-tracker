@@ -93,6 +93,8 @@ export default function PlatformClubsPage() {
 
   function invalidateClubs() {
     queryClient.invalidateQueries({ queryKey: ["platform-clubs"] });
+    queryClient.invalidateQueries({ queryKey: ["clubs-directory"] });
+    queryClient.invalidateQueries({ queryKey: ["club-events"] });
   }
 
   async function handleLogin(e: React.FormEvent) {

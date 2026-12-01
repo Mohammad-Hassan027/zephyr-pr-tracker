@@ -135,6 +135,8 @@ export function useAdminDashboard() {
       setEventForm({ name: "", slug: "", description: "", venue: "", fee: "", date: "", capacity: "" });
       queryClient.invalidateQueries({ queryKey: ["admin-events"] });
       queryClient.invalidateQueries({ queryKey: ["admin-stats"] });
+      queryClient.invalidateQueries({ queryKey: ["clubs-directory"] });
+      queryClient.invalidateQueries({ queryKey: ["club-events"] });
     } else {
       const body = await res.json();
       setMsg(body.error || "Failed to create event");
@@ -168,6 +170,8 @@ export function useAdminDashboard() {
     if (res.ok) {
       setEditEventModal({ isOpen: false, event: null });
       queryClient.invalidateQueries({ queryKey: ["admin-events"] });
+      queryClient.invalidateQueries({ queryKey: ["clubs-directory"] });
+      queryClient.invalidateQueries({ queryKey: ["club-events"] });
     } else {
       const body = await res.json();
       alert(body.error || "Failed to update event");
@@ -181,6 +185,8 @@ export function useAdminDashboard() {
     if (res.ok) {
       queryClient.invalidateQueries({ queryKey: ["admin-events"] });
       queryClient.invalidateQueries({ queryKey: ["admin-stats"] });
+      queryClient.invalidateQueries({ queryKey: ["clubs-directory"] });
+      queryClient.invalidateQueries({ queryKey: ["club-events"] });
     } else {
       const body = await res.json();
       alert(body.error || "Failed to delete event");
@@ -289,6 +295,7 @@ export function useAdminDashboard() {
       if (res.ok) {
         setSettingsMsg({ type: "success", text: "Profile updated successfully." });
         queryClient.invalidateQueries({ queryKey: ["admin-club"] });
+        queryClient.invalidateQueries({ queryKey: ["clubs-directory"] });
         setTimeout(() => setShowSettingsModal(false), 1500);
       } else {
         setSettingsMsg({ type: "error", text: body.error || "Failed to save changes." });

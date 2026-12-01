@@ -4,13 +4,17 @@ import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useQuery } from "@tanstack/react-query";
 import {
   checkDuplicateRegistration,
   submitRegistration,
   uploadPaymentScreenshot,
 } from "@/lib/api/registrations";
 import { saveRegistrationToken } from "@/lib/registration-token";
-import { isEventRegistrationOpen } from "@/lib/event-lifecycle";
+import {
+  isEventPubliclyVisible,
+  isEventRegistrationOpen,
+} from "@/lib/event-lifecycle";
 import type { EventItem } from "@/lib/api/events";
 
 type ClubDetails = {
@@ -20,7 +24,7 @@ type ClubDetails = {
 
 export default function RegisterForm({
   club,
-  events,
+  events: initialEvents,
   clubSlug,
   initialReferralCode = "",
   initialEventSlug = "",
@@ -36,6 +40,25 @@ export default function RegisterForm({
   initialName?: string;
 }) {
   const router = useRouter();
+
+  const { data: events = initialEvents } = useQuery<EventItem[]>({
+    queryKey: ["club-events", clubSlug],
+    queryFn: async () => {
+      const res = await fetch(
+        `/api/events?club=${encodeURIComponent(clubSlug)}`,
+        { cache: "no-store" },
+      );
+      if (!res.ok) return initialEvents;
+      const raw = await res.json();
+      return (Array.isArray(raw) ? raw : []).filter((ev) =>
+        isEventPubliclyVisible(ev),
+      );
+    },
+    initialData: initialEvents,
+    initialDataUpdatedAt: 0,
+    staleTime: 10_000,
+    refetchOnWindowFocus: true,
+  });
 
   const [form, setForm] = useState({
     studentName: initialName,

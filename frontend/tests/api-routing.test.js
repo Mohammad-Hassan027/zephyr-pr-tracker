@@ -348,6 +348,49 @@ async function runTests() {
     assertCondition(devMode.valid === true, "Development mode allows default localhost fallback");
   }
 
+  // 9. Public Catalog Cache Tagging & On-Demand Revalidation Wiring
+  console.log("\n[Test 9] Public catalog cache tags & on-demand revalidation wiring");
+  {
+    const fs = require("fs");
+    const path = require("path");
+    const rootDir = path.resolve(__dirname, "..");
+
+    const helperSrc = fs.readFileSync(path.join(rootDir, "lib/cache-revalidation.ts"), "utf8");
+    assertCondition(
+      helperSrc.includes("PUBLIC_CATALOG_TAG") &&
+        helperSrc.includes("revalidateTag") &&
+        helperSrc.includes("revalidatePath"),
+      "cache-revalidation.ts exports PUBLIC_CATALOG_TAG and invokes revalidateTag/revalidatePath",
+    );
+
+    for (const relPath of [
+      "app/register/[clubSlug]/page.tsx",
+      "app/clubs/page.tsx",
+      "app/api/clubs-directory/route.ts",
+      "app/sitemap.ts",
+    ]) {
+      const src = fs.readFileSync(path.join(rootDir, relPath), "utf8");
+      assertCondition(
+        src.includes("PUBLIC_CATALOG_TAG"),
+        `${relPath} tags public catalog fetches with PUBLIC_CATALOG_TAG`,
+      );
+    }
+
+    for (const relPath of [
+      "app/api/admin/events/route.ts",
+      "app/api/admin/events/[id]/route.ts",
+      "app/api/admin/club/update/route.ts",
+      "app/api/platform/clubs/[id]/approve/route.ts",
+      "app/api/platform/clubs/[id]/reject/route.ts",
+    ]) {
+      const src = fs.readFileSync(path.join(rootDir, relPath), "utf8");
+      assertCondition(
+        src.includes("revalidateCatalog: true"),
+        `${relPath} triggers catalog revalidation on successful mutation`,
+      );
+    }
+  }
+
 
   console.log(`\n${"=".repeat(56)}`);
   if (failed === 0) {

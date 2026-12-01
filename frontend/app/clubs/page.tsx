@@ -4,6 +4,7 @@ import type { ClubDirectoryEntry } from "@/app/api/clubs-directory/route";
 import ClubsSearch from "./ClubsSearch";
 
 import { isEventPubliclyVisible } from "@/lib/event-lifecycle";
+import { clubCatalogTag, PUBLIC_CATALOG_TAG } from "@/lib/cache-revalidation";
 
 export const revalidate = 60;
 
@@ -26,7 +27,7 @@ type BackendEvent = {
 async function getClubsDirectory(): Promise<ClubDirectoryEntry[]> {
   try {
     const clubsRes = await fetch(backendUrl("/clubs"), {
-      next: { revalidate: 60 },
+      next: { revalidate: 60, tags: [PUBLIC_CATALOG_TAG] },
     });
     if (!clubsRes.ok) {
       return [];
@@ -44,7 +45,12 @@ async function getClubsDirectory(): Promise<ClubDirectoryEntry[]> {
         try {
           const eventsRes = await fetch(
             backendUrl(`/events?club=${encodeURIComponent(club.slug)}`),
-            { next: { revalidate: 60 } },
+            {
+              next: {
+                revalidate: 60,
+                tags: [PUBLIC_CATALOG_TAG, clubCatalogTag(club.slug)],
+              },
+            },
           );
           const rawEvents = eventsRes.ok
             ? ((await eventsRes.json()) as BackendEvent[])

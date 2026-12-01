@@ -17,6 +17,7 @@ export async function PUT(
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body,
+    revalidateCatalog: true,
   });
 }
 
@@ -29,5 +30,6 @@ export async function DELETE(
 
   return proxyBackendRequest(`/events/${encodeURIComponent(id)}`, token, {
     method: "DELETE",
+    revalidateCatalog: true,
   });
 }
