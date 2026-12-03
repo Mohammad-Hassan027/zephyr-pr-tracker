@@ -279,6 +279,18 @@ async function runAudit() {
     ciWorkflowContent.includes("NODE_ENV: \"production\"") || ciWorkflowContent.includes("NODE_ENV: production"),
     "CI frontend build step defines NODE_ENV: production"
   );
+  assertCondition(
+    ciWorkflowContent.includes("scripts/dependency-audit.js --workspace backend"),
+    "CI backend job enforces actionable dependency audit"
+  );
+  assertCondition(
+    ciWorkflowContent.includes("scripts/dependency-audit.js --workspace frontend"),
+    "CI frontend job enforces actionable dependency audit"
+  );
+  assertCondition(
+    !ciWorkflowContent.includes("continue-on-error: true"),
+    "CI workflow does not bypass checks with continue-on-error: true"
+  );
 
   console.log("\n================================================================================");
   if (failed === 0) {

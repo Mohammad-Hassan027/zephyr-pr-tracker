@@ -42,8 +42,7 @@ jobs:
         run: npm --prefix backend ci
 
       - name: Backend Security & Dependency Audit
-        run: npm --prefix backend audit --audit-level=high
-        continue-on-error: true
+        run: node scripts/dependency-audit.js --workspace backend --audit-level high
 
       - name: Run Backend Hermetic Test Suite
         run: npm --prefix backend test
@@ -71,8 +70,7 @@ jobs:
         run: npm --prefix frontend ci
 
       - name: Frontend Security & Dependency Audit
-        run: npm --prefix frontend audit --audit-level=high
-        continue-on-error: true
+        run: node scripts/dependency-audit.js --workspace frontend --audit-level high
 
       - name: Frontend Type-Check
         run: npm --prefix frontend run type-check

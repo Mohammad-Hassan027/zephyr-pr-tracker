@@ -232,6 +232,16 @@ npm run check:deployment
 
 This verifies that `render.yaml` specifies all runtime variables expected by the backend, ensures `Procfile` remains aligned with canonical startup commands, and enforces template consistency across environments.
 
+### Dependency Security Audits
+
+CI enforces independent `high`/`critical` vulnerability gates for `backend` and `frontend` using `scripts/dependency-audit.js`:
+
+```bash
+npm run audit:all
+```
+
+Unresolved `high` or `critical` advisories fail CI by default. Any temporary exception must be explicitly recorded with an owner, rationale, and expiry date in `security/audit-exceptions.json` (see [docs/SECURITY_AUDIT.md](docs/SECURITY_AUDIT.md)).
+
 ---
 
 ## SEO & Cache Freshness
