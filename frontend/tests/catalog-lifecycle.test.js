@@ -19,8 +19,10 @@ import {
   isEventPubliclyVisible,
 } from "../../backend/utils/event-lifecycle.js";
 import registerFormStateHelper from "../lib/register-form-state.js";
+import eventDetailStateHelper from "../lib/event-detail-state.js";
 
 const { getRegistrationFormState } = registerFormStateHelper;
+const { getEventDetailState } = eventDetailStateHelper;
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 let passed = 0;
@@ -230,6 +232,135 @@ async function runTests() {
       registerFormSrc.includes("No open events available right now.") &&
       registerFormSrc.includes("Referral code preserved:"),
     "RegisterForm.tsx gates the <form> behind hasOpenEvents, renders empty state, and displays preserved referral code",
+  );
+
+  // 7. Public Event Detail (/events/[slug]) state & UI contracts
+  console.log("\n[Test 7] Public Event Detail (/events/[slug]) state & CTA contracts");
+  const openDetail = getEventDetailState({
+    event: {
+      _id: "ev1",
+      name: "Alpha Hackathon 2026",
+      slug: "alpha-hackathon",
+      date: futureDate,
+      venue: "Main Auditorium",
+      fee: 150,
+      capacity: 50,
+      approvedCount: 8,
+      description: "24-hour coding marathon.",
+      status: "open",
+      club: { name: "Alpha Tech Club", slug: "alpha-tech" },
+    },
+    now,
+  });
+  assertCondition(
+    openDetail.found === true &&
+      openDetail.name === "Alpha Hackathon 2026" &&
+      openDetail.venueLabel === "Main Auditorium" &&
+      openDetail.feeLabel === "₹150" &&
+      openDetail.capacityLabel === "42 of 50 spots remaining" &&
+      openDetail.descriptionText === "24-hour coding marathon." &&
+      openDetail.registrationStatus === "open" &&
+      openDetail.registrationStatusLabel === "Registration Open" &&
+      openDetail.canRegister === true &&
+      openDetail.ctaLabel === "Register now" &&
+      openDetail.registerHref === "/register/alpha-tech?event=alpha-hackathon",
+    "Open capped event resolves all required detail fields and active 'Register now' CTA href",
+  );
+
+  const freeUnlimitedDetail = getEventDetailState({
+    event: {
+      _id: "ev2",
+      name: "Open Tech Talk",
+      slug: "open-tech-talk",
+      date: futureDate,
+      venue: "",
+      fee: 0,
+      capacity: null,
+      approvedCount: 12,
+      description: "",
+      status: "open",
+      club: { name: "Alpha Tech Club", slug: "alpha-tech" },
+    },
+    referralCode: " alex101 ",
+    now,
+  });
+  assertCondition(
+    freeUnlimitedDetail.feeLabel === "Free" &&
+      freeUnlimitedDetail.capacityLabel === "Unlimited" &&
+      freeUnlimitedDetail.venueLabel === "Venue to be announced" &&
+      freeUnlimitedDetail.preservedReferralCode === "ALEX101" &&
+      freeUnlimitedDetail.registerHref ===
+        "/register/alpha-tech?event=open-tech-talk&ref=ALEX101",
+    "Free unlimited event preserves referral code and handles optional fields gracefully",
+  );
+
+  const fullDetail = getEventDetailState({
+    event: {
+      _id: "ev3",
+      name: "Full Summit",
+      slug: "full-summit",
+      date: futureDate,
+      venue: "Hall B",
+      fee: 200,
+      capacity: 25,
+      approvedCount: 25,
+      description: "Sold out summit.",
+      status: "open",
+      club: { name: "Alpha Tech Club", slug: "alpha-tech" },
+    },
+    now,
+  });
+  assertCondition(
+    fullDetail.registrationStatus === "full" &&
+      fullDetail.registrationStatusLabel === "Capacity Full" &&
+      fullDetail.capacityLabel === "25 / 25 spots filled (Full)" &&
+      fullDetail.canRegister === false &&
+      fullDetail.ctaLabel === "Registration Full",
+    "Full capacity event disables registration CTA and reports Capacity Full",
+  );
+
+  const closedDetail = getEventDetailState({
+    event: {
+      _id: "ev4",
+      name: "Closed Workshop",
+      slug: "closed-workshop",
+      date: futureDate,
+      fee: 100,
+      capacity: 30,
+      approvedCount: 5,
+      status: "closed",
+      club: { name: "Alpha Tech Club", slug: "alpha-tech" },
+    },
+    now,
+  });
+  assertCondition(
+    closedDetail.registrationStatus === "closed" &&
+      closedDetail.canRegister === false &&
+      closedDetail.ctaLabel === "Registration Closed",
+    "Closed event disables registration CTA and reports Registration Closed",
+  );
+
+  const eventDetailPageSrc = fs.readFileSync(
+    path.resolve(__dirname, "../app/events/[slug]/page.tsx"),
+    "utf-8",
+  );
+  const eventDetailViewSrc = fs.readFileSync(
+    path.resolve(__dirname, "../app/events/[slug]/EventDetailView.tsx"),
+    "utf-8",
+  );
+  const clubsSearchSrc = fs.readFileSync(
+    path.resolve(__dirname, "../app/clubs/ClubsSearch.tsx"),
+    "utf-8",
+  );
+
+  assertCondition(
+    eventDetailPageSrc.includes("notFound()") &&
+      eventDetailPageSrc.includes("generateMetadata") &&
+      eventDetailViewSrc.includes("getEventDetailState") &&
+      eventDetailViewSrc.includes("Registration Status") &&
+      eventDetailViewSrc.includes("Event Description") &&
+      clubsSearchSrc.includes("/events/${encodeURIComponent(event.slug)}"),
+    "/events/[slug] page, EventDetailView, and ClubsSearch directory links are wired cleanly",
   );
 
   console.log(`\n${"=".repeat(56)}`);

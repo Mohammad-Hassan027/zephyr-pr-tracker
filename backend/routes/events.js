@@ -13,9 +13,28 @@ import {
   isEventPubliclyVisible,
   isEventRegistrationOpen,
   isEventExpired,
+  getEventRegistrationStatus,
 } from "../utils/event-lifecycle.js";
 
 const router = Router();
+
+function formatEventResponse(eventDoc) {
+  const obj = typeof eventDoc.toObject === "function" ? eventDoc.toObject() : { ...eventDoc };
+  if (obj.club && typeof obj.club === "object" && obj.club._id) {
+    obj.club = {
+      _id: obj.club._id,
+      name: obj.club.name,
+      slug: obj.club.slug,
+    };
+  }
+  const { registrationStatus, remainingCapacity, isFull } = getEventRegistrationStatus(obj);
+  return {
+    ...obj,
+    registrationStatus,
+    remainingCapacity,
+    isFull,
+  };
+}
 
 // GET /api/events - list events
 // Public requests: strictly open, non-expired, dated, non-demo events.
@@ -58,8 +77,17 @@ router.get("/", optionalAuthenticate, async (req, res, next) => {
       }
     }
 
-    const events = await Event.find(filter).sort({ date: 1 });
-    res.json(events);
+    const events = await Event.find(filter)
+      .populate("club", "name slug status")
+      .sort({ date: 1 });
+
+    const visibleEvents = !isAuthenticated
+      ? events.filter(
+          (ev) => ev.club && ev.club.status === "approved" && isEventPubliclyVisible(ev, now),
+        )
+      : events;
+
+    res.json(visibleEvents.map(formatEventResponse));
   } catch (err) {
     next(err);
   }
@@ -84,17 +112,20 @@ router.get("/:slug", optionalAuthenticate, async (req, res, next) => {
       filter.club = req.auth.clubId;
     }
 
-    const event = await Event.findOne(filter);
+    const candidates = await Event.find(filter)
+      .populate("club", "name slug status")
+      .sort({ date: 1 });
+
+    const now = new Date();
+    const event = isAuthenticated
+      ? candidates[0]
+      : candidates.find(
+          (ev) => ev.club && ev.club.status === "approved" && isEventPubliclyVisible(ev, now),
+        );
+
     if (!event) throw new NotFoundError("Event not found");
 
-    if (!isAuthenticated) {
-      // Public visibility check: reject draft, closed, completed, or expired events
-      if (!isEventPubliclyVisible(event)) {
-        throw new NotFoundError("Event not found");
-      }
-    }
-
-    res.json(event);
+    res.json(formatEventResponse(event));
   } catch (err) {
     next(err);
   }

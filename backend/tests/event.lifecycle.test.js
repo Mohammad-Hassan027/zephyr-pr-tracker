@@ -432,8 +432,7 @@ describe("Event Lifecycle & Expiration Suite", () => {
     assert.equal(patchedDoc.status, "completed");
 
     // Reset back to open for future assertions
-    futureOpenEvent.status = "open";
-    await futureOpenEvent.save();
+    await Event.findByIdAndUpdate(futureOpenEvent._id, { status: "open" });
   });
 
   it("10. Empty club (zero events) cannot accept registrations without a valid open event", async () => {
@@ -482,5 +481,59 @@ describe("Event Lifecycle & Expiration Suite", () => {
 
     const persistedCount = await Registration.countDocuments({ club: clubB._id });
     assert.equal(persistedCount, 0, "Zero registrations may exist for an empty club");
+  });
+
+  it("11. Public GET /api/events/:slug populates club metadata, capacity status, and hides unapproved clubs", async () => {
+    // 1. Direct lookup without ?club= populates club { name, slug } and capacity metadata
+    const directRes = await fetch(`${baseUrl}/events/alpha-hackathon`);
+    assert.equal(directRes.status, 200);
+    const directData = await directRes.json();
+    assert.equal(directData.slug, "alpha-hackathon");
+    assert.equal(directData.club?.name, "Alpha Tech Club");
+    assert.equal(directData.club?.slug, "alpha-tech");
+    assert.equal(directData.club?.status, undefined);
+    assert.equal(directData.registrationStatus, "open");
+    assert.equal(directData.capacity, 50);
+    assert.equal(directData.approvedCount, 0);
+    assert.equal(directData.remainingCapacity, 50);
+    assert.equal(directData.isFull, false);
+
+    // 2. Full capacity open event reports registrationStatus: "full" and remainingCapacity: 0
+    const futureDate = new Date(Date.now() + 20 * 24 * 60 * 60 * 1000);
+    await Event.create({
+      name: "Alpha Full Summit",
+      slug: "alpha-full-summit",
+      date: futureDate,
+      fee: 250,
+      capacity: 10,
+      approvedCount: 10,
+      status: "open",
+      club: clubA._id,
+    });
+    const fullRes = await fetch(`${baseUrl}/events/alpha-full-summit`);
+    assert.equal(fullRes.status, 200);
+    const fullData = await fullRes.json();
+    assert.equal(fullData.registrationStatus, "full");
+    assert.equal(fullData.remainingCapacity, 0);
+    assert.equal(fullData.isFull, true);
+
+    // 3. Unapproved (pending) club's open future event is hidden publicly (404)
+    const pendingClub = await Club.create({
+      name: "Pending Club",
+      slug: "pending-club",
+      email: "pending@example.com",
+      passwordHash: "hash123",
+      status: "pending",
+    });
+    await Event.create({
+      name: "Pending Club Event",
+      slug: "pending-club-event",
+      date: futureDate,
+      fee: 0,
+      status: "open",
+      club: pendingClub._id,
+    });
+    const pendingRes = await fetch(`${baseUrl}/events/pending-club-event`);
+    assert.equal(pendingRes.status, 404);
   });
 });

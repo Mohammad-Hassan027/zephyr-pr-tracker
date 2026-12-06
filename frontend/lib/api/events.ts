@@ -17,3 +17,15 @@ export async function getEvents(
   const endpoint = query ? `/events?${query}` : "/events";
   return apiFetch<EventItem[]>(endpoint, REVALIDATE_60);
 }
+
+export async function getEventBySlug(
+  slug: string,
+  clubSlug?: string,
+): Promise<EventItem> {
+  const params = new URLSearchParams();
+  if (clubSlug) params.set("club", clubSlug);
+  const query = params.toString();
+  const basePath = `/events/${encodeURIComponent(slug)}`;
+  const endpoint = query ? `${basePath}?${query}` : basePath;
+  return apiFetch<EventItem>(endpoint, REVALIDATE_60);
+}

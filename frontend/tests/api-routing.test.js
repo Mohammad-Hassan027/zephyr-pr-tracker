@@ -359,11 +359,13 @@ async function runTests() {
     assertCondition(
       helperSrc.includes("PUBLIC_CATALOG_TAG") &&
         helperSrc.includes("revalidateTag") &&
-        helperSrc.includes("revalidatePath"),
-      "cache-revalidation.ts exports PUBLIC_CATALOG_TAG and invokes revalidateTag/revalidatePath",
+        helperSrc.includes("revalidatePath") &&
+        helperSrc.includes("/events/[slug]"),
+      "cache-revalidation.ts exports PUBLIC_CATALOG_TAG and invokes revalidateTag/revalidatePath including /events/[slug]",
     );
 
     for (const relPath of [
+      "app/events/[slug]/page.tsx",
       "app/register/[clubSlug]/page.tsx",
       "app/clubs/page.tsx",
       "app/api/clubs-directory/route.ts",

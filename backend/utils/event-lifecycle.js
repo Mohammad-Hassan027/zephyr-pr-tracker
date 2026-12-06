@@ -119,9 +119,71 @@ export function getEventRegistrationRejectionReason(event, now = new Date()) {
   return null;
 }
 
+/**
+ * Computes capacity and registration availability metadata for an event.
+ *
+ * @param {Object} event
+ * @param {Date|string|number} [now=new Date()]
+ * @returns {{
+ *   registrationStatus: "open" | "full" | "closed" | "completed" | "expired" | "draft",
+ *   capacity: number | null,
+ *   approvedCount: number,
+ *   remainingCapacity: number | null,
+ *   isFull: boolean,
+ * }}
+ */
+export function getEventRegistrationStatus(event, now = new Date()) {
+  const hasCapacity = event?.capacity !== null && event?.capacity !== undefined;
+  const capacity = hasCapacity ? Number(event.capacity) : null;
+  const approvedCount = Math.max(0, Number(event?.approvedCount ?? 0));
+  const remainingCapacity =
+    hasCapacity && Number.isFinite(capacity)
+      ? Math.max(0, capacity - approvedCount)
+      : null;
+  const isFull = Boolean(
+    hasCapacity && Number.isFinite(capacity) && approvedCount >= capacity,
+  );
+
+  if (!event) {
+    return {
+      registrationStatus: "closed",
+      capacity: null,
+      approvedCount: 0,
+      remainingCapacity: null,
+      isFull: false,
+    };
+  }
+
+  const lifecycleStatus = event.status || "open";
+  let registrationStatus;
+
+  if (lifecycleStatus === "draft") {
+    registrationStatus = "draft";
+  } else if (lifecycleStatus === "closed") {
+    registrationStatus = "closed";
+  } else if (lifecycleStatus === "completed") {
+    registrationStatus = "completed";
+  } else if (isEventExpired(event, now)) {
+    registrationStatus = "expired";
+  } else if (isFull) {
+    registrationStatus = "full";
+  } else {
+    registrationStatus = "open";
+  }
+
+  return {
+    registrationStatus,
+    capacity: hasCapacity && Number.isFinite(capacity) ? capacity : null,
+    approvedCount,
+    remainingCapacity,
+    isFull,
+  };
+}
+
 export default {
   isEventExpired,
   isEventRegistrationOpen,
   isEventPubliclyVisible,
   getEventRegistrationRejectionReason,
+  getEventRegistrationStatus,
 };

@@ -16,6 +16,10 @@ type ClubSummary = {
   slug?: unknown;
 };
 
+type PublicEventSummary = {
+  slug?: unknown;
+};
+
 function validClubSlug(club: ClubSummary) {
   if (typeof club.slug !== "string") {
     return null;
@@ -52,6 +56,33 @@ async function getPublicClubSlugs() {
   }
 }
 
+async function getPublicEventSlugs() {
+  try {
+    const res = await fetch(backendUrl("/events"), {
+      next: { revalidate: 60, tags: [PUBLIC_CATALOG_TAG] },
+    });
+
+    if (!res.ok) {
+      return [];
+    }
+
+    const events = (await res.json()) as PublicEventSummary[];
+    if (!Array.isArray(events)) {
+      return [];
+    }
+
+    const unique = new Set<string>();
+    for (const ev of events) {
+      if (typeof ev?.slug === "string" && ev.slug.trim()) {
+        unique.add(ev.slug.trim());
+      }
+    }
+    return Array.from(unique);
+  } catch (_err) {
+    return [];
+  }
+}
+
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const generatedAt = new Date();
   const staticUrls: MetadataRoute.Sitemap = STATIC_PUBLIC_ROUTES.map((route) => ({
@@ -61,12 +92,24 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     priority: route.priority,
   }));
 
-  const clubUrls: MetadataRoute.Sitemap = (await getPublicClubSlugs()).map((slug) => ({
+  const [clubSlugs, eventSlugs] = await Promise.all([
+    getPublicClubSlugs(),
+    getPublicEventSlugs(),
+  ]);
+
+  const clubUrls: MetadataRoute.Sitemap = clubSlugs.map((slug) => ({
     url: absoluteSiteUrl(`/register/${encodeURIComponent(slug)}`),
     lastModified: generatedAt,
     changeFrequency: "daily",
     priority: 0.7,
   }));
 
-  return [...staticUrls, ...clubUrls];
+  const eventUrls: MetadataRoute.Sitemap = eventSlugs.map((slug) => ({
+    url: absoluteSiteUrl(`/events/${encodeURIComponent(slug)}`),
+    lastModified: generatedAt,
+    changeFrequency: "daily",
+    priority: 0.8,
+  }));
+
+  return [...staticUrls, ...clubUrls, ...eventUrls];
 }

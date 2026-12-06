@@ -16,6 +16,20 @@ export type PaginatedResponse<T> = {
 /**
  * Event Domain Types
  */
+export type EventRegistrationStatus =
+  | "open"
+  | "full"
+  | "closed"
+  | "completed"
+  | "expired"
+  | "draft";
+
+export type EventClubSummary = {
+  _id?: string;
+  name: string;
+  slug: string;
+};
+
 export type EventItem = {
   _id: string;
   name: string;
@@ -23,10 +37,14 @@ export type EventItem = {
   description?: string;
   venue?: string;
   fee?: number;
-  date?: string;
+  date?: string | null;
   capacity: number | null;
   approvedCount?: number;
   status?: "draft" | "open" | "closed" | "completed";
+  club?: EventClubSummary | string;
+  registrationStatus?: EventRegistrationStatus;
+  remainingCapacity?: number | null;
+  isFull?: boolean;
 };
 
 export type EventCapacityInfo = {

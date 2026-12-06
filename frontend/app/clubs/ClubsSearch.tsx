@@ -151,12 +151,13 @@ export default function ClubsSearch({
                         {club.events.map((event) => {
                           const formattedDate = formatEventDate(event.date);
                           return (
-                            <div
+                            <Link
                               key={event.slug}
-                              className="group min-w-0 rounded-lg border border-zinc-200/80 bg-zinc-50/70 p-3 text-xs transition hover:bg-white hover:border-zinc-300"
+                              href={`/events/${encodeURIComponent(event.slug)}?club=${encodeURIComponent(club.slug)}`}
+                              className="group block min-w-0 rounded-lg border border-zinc-200/80 bg-zinc-50/70 p-3 text-xs transition hover:border-zinc-300 hover:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20"
                             >
                               <div className="flex justify-between items-start gap-2">
-                                <span className="min-w-0 break-words font-medium text-zinc-900">
+                                <span className="min-w-0 break-words font-medium text-zinc-900 group-hover:text-brand-700 transition">
                                   {event.title}
                                 </span>
                                 <span className="shrink-0 rounded border border-brand-200/60 bg-brand-50 px-1.5 py-0.5 font-mono font-semibold text-brand-700">
@@ -184,7 +185,11 @@ export default function ClubsSearch({
                                   {event.description}
                                 </p>
                               )}
-                            </div>
+
+                              <span className="mt-2 inline-flex items-center font-mono text-[11px] font-medium text-brand-600 group-hover:underline">
+                                View event details →
+                              </span>
+                            </Link>
                           );
                         })}
                       </div>
