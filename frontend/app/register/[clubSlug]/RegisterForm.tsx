@@ -15,6 +15,7 @@ import {
   isEventPubliclyVisible,
   isEventRegistrationOpen,
 } from "@/lib/event-lifecycle";
+import { getRegistrationFormState } from "@/lib/register-form-state";
 import type { EventItem } from "@/lib/api/events";
 
 type ClubDetails = {
@@ -92,10 +93,22 @@ export default function RegisterForm({
     exists: false,
   });
 
-  const selectedEvent = events.find((ev) => ev.slug === form.eventSlug);
-  const requestedEventWasClosed = Boolean(
-    initialEventSlug && !events.some((ev) => ev.slug === initialEventSlug)
-  );
+  const {
+    registerableEvents,
+    hasOpenEvents,
+    selectedEvent,
+    requestedEventWasClosed,
+    preservedReferralCode,
+    clubDirectoryHref,
+    clubSelectorHref,
+    canSubmit,
+  } = getRegistrationFormState({
+    events,
+    selectedEventSlug: form.eventSlug,
+    referralCode: form.referralCode,
+    initialEventSlug,
+    isEventOpen: (ev) => isEventRegistrationOpen(ev),
+  });
 
   // Auto-fill amount or update fee hint when event changes
   useEffect(() => {
@@ -209,9 +222,12 @@ export default function RegisterForm({
       return;
     }
 
-    const isRegisterable = Boolean(selectedEvent && isEventRegistrationOpen(selectedEvent));
-    if (!isRegisterable) {
-      setErrorMsg("Registration for this event is closed.");
+    if (!hasOpenEvents || !canSubmit || !selectedEvent) {
+      setErrorMsg(
+        !hasOpenEvents
+          ? "No open events are accepting registrations for this club."
+          : "Registration for this event is closed.",
+      );
       setStatus("error");
       return;
     }
@@ -266,10 +282,57 @@ export default function RegisterForm({
           </div>
           <h1 className="page-title mt-2">Event Registration</h1>
           <p className="page-subtitle">
-            Fill in your participation details, verify the entry fee, and upload your UPI transfer receipt for instant PR verification.
+            {hasOpenEvents
+              ? "Fill in your participation details, verify the entry fee, and upload your UPI transfer receipt for instant PR verification."
+              : `No open events are currently accepting registrations for ${club.name}.`}
           </p>
         </div>
 
+        {!hasOpenEvents ? (
+          <section className="surface-card space-y-4 p-5 sm:p-7">
+            {requestedEventWasClosed && (
+              <div className="rounded-lg border border-amber-300 bg-amber-50/90 p-4 text-xs text-amber-900 space-y-1.5">
+                <p className="font-semibold text-amber-950">
+                  Registration for this event is closed.
+                </p>
+                <p className="text-[11px] text-amber-800">
+                  The requested event is no longer accepting registrations or its date has passed.
+                </p>
+              </div>
+            )}
+
+            <div className="rounded-lg border border-dashed border-zinc-200 bg-zinc-50 p-6 text-center text-xs text-zinc-500 space-y-2.5">
+              <p className="text-sm font-semibold text-zinc-900">
+                No open events available right now.
+              </p>
+              <p>
+                {club.name} has no open events accepting registrations at this moment.
+              </p>
+              {preservedReferralCode && (
+                <div className="pt-1">
+                  <span className="inline-flex items-center rounded-md border border-brand-200 bg-brand-50 px-2.5 py-1 font-mono text-[11px] font-medium text-brand-700">
+                    Referral code preserved: {preservedReferralCode}
+                  </span>
+                </div>
+              )}
+            </div>
+
+            <div className="flex flex-col gap-2.5 sm:flex-row">
+              <Link
+                href={clubDirectoryHref}
+                className="btn-primary flex-1 py-2.5 text-center text-xs font-semibold"
+              >
+                ← Return to Clubs Directory
+              </Link>
+              <Link
+                href={clubSelectorHref}
+                className="btn-secondary flex-1 py-2.5 text-center text-xs font-semibold"
+              >
+                {preservedReferralCode ? "Use Referral with Another Club →" : "Choose Another Club →"}
+              </Link>
+            </div>
+          </section>
+        ) : (
         <form
           onSubmit={handleSubmit}
           className="surface-card space-y-6 p-5 sm:p-7"
@@ -343,19 +406,6 @@ export default function RegisterForm({
               </div>
             )}
 
-            {events.length === 0 ? (
-              <div className="rounded-lg border border-dashed border-zinc-200 bg-zinc-50 p-6 text-center text-xs text-zinc-500 space-y-2">
-                <p className="font-semibold text-zinc-800">No open events available right now.</p>
-                <p>
-                  {club.name} has no open events accepting registrations at this moment.
-                </p>
-                <div className="pt-2">
-                  <Link href="/clubs" className="btn-secondary text-xs px-4 py-2 inline-block">
-                    ← Browse All Clubs
-                  </Link>
-                </div>
-              </div>
-            ) : (
               <div>
                 <label className="block text-xs font-medium text-zinc-500 mb-1">
                   Event Selection
@@ -367,14 +417,13 @@ export default function RegisterForm({
                   className="field-input text-sm"
                 >
                   <option value="">Choose an event</option>
-                  {events.map((ev) => (
+                  {registerableEvents.map((ev) => (
                     <option key={ev.slug} value={ev.slug}>
                       {ev.name} {ev.fee ? `(₹${ev.fee})` : "(Free entry)"}
                     </option>
                   ))}
                 </select>
               </div>
-            )}
 
             {selectedEvent && (
               <div className="rounded-lg border border-zinc-200/90 bg-zinc-50/70 p-3.5 text-xs text-zinc-600 space-y-1.5 font-sans">
@@ -530,17 +579,9 @@ export default function RegisterForm({
             </div>
           )}
 
-          {events.length === 0 ? (
-            <Link
-              href="/clubs"
-              className="btn-secondary w-full py-2.5 text-xs font-semibold text-center block"
-            >
-              ← Return to Clubs Directory
-            </Link>
-          ) : (
             <button
               type="submit"
-              disabled={isSubmitting || !selectedEvent || !isEventRegistrationOpen(selectedEvent)}
+              disabled={isSubmitting || !canSubmit}
               className="btn-primary w-full py-2.5 text-xs font-semibold disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {status === "uploading"
@@ -555,8 +596,8 @@ export default function RegisterForm({
                         ? "Registration Closed for this Event"
                         : "Submit Registration for Verification →"}
             </button>
-          )}
         </form>
+        )}
       </div>
     </main>
   );

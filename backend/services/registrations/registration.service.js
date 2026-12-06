@@ -62,8 +62,13 @@ export const registrationService = {
       throw new NotFoundError("Club not found");
     }
 
+    const normalizedEventSlug = toTrimmedString(eventSlug);
+    if (!normalizedEventSlug) {
+      throw new AppError("Event selection is required", 400, "EVENT_REQUIRED");
+    }
+
     const event = await registrationRepository.findEventBySlugAndClub(
-      eventSlug,
+      normalizedEventSlug,
       club._id,
     );
     if (!event) {

@@ -10,11 +10,18 @@
  */
 
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   isEventExpired,
   isEventRegistrationOpen,
   isEventPubliclyVisible,
 } from "../../backend/utils/event-lifecycle.js";
+import registerFormStateHelper from "../lib/register-form-state.js";
+
+const { getRegistrationFormState } = registerFormStateHelper;
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 let passed = 0;
 let failed = 0;
@@ -156,6 +163,74 @@ async function runTests() {
 
   const emptyClubState = getFormSubmitState("", []);
   assertCondition(emptyClubState.canSubmit === false && emptyClubState.hasOpenEvents === false, "Empty club disables submission completely");
+
+  // 6. Hardened empty-club registration state & referral preservation
+  console.log("\n[Test 6] Hardened empty-club registration state & RegisterForm contract");
+  const emptyWithRef = getRegistrationFormState({
+    events: [],
+    selectedEventSlug: "",
+    referralCode: "  aman126 ",
+    initialEventSlug: "",
+    isEventOpen: (ev) => isEventRegistrationOpen(ev, now),
+  });
+  assertCondition(
+    emptyWithRef.hasOpenEvents === false && emptyWithRef.canSubmit === false,
+    "Empty club reports hasOpenEvents=false and canSubmit=false",
+  );
+  assertCondition(
+    emptyWithRef.preservedReferralCode === "AMAN126" &&
+      emptyWithRef.clubSelectorHref === "/register?ref=AMAN126",
+    "Empty club preserves normalized referral code and carries ?ref= to club selector",
+  );
+  assertCondition(
+    emptyWithRef.clubDirectoryHref === "/clubs",
+    "Empty club provides return link to /clubs",
+  );
+
+  const onlyClosedOrExpired = getRegistrationFormState({
+    events: [
+      { slug: "past-ev", name: "Past", status: "open", date: pastDate },
+      { slug: "closed-ev", name: "Closed", status: "closed", date: futureDate },
+      { slug: "draft-ev", name: "Draft", status: "draft", date: futureDate },
+    ],
+    selectedEventSlug: "closed-ev",
+    referralCode: "",
+    initialEventSlug: "closed-ev",
+    isEventOpen: (ev) => isEventRegistrationOpen(ev, now),
+  });
+  assertCondition(
+    onlyClosedOrExpired.hasOpenEvents === false &&
+      onlyClosedOrExpired.canSubmit === false &&
+      onlyClosedOrExpired.requestedEventWasClosed === true,
+    "Club with only past/closed/draft events resolves to empty registerable state and flags requestedEventWasClosed",
+  );
+
+  const openClubWithRef = getRegistrationFormState({
+    events: testClubEvents,
+    selectedEventSlug: "open-coding",
+    referralCode: "aman126",
+    initialEventSlug: "open-coding",
+    isEventOpen: (ev) => isEventRegistrationOpen(ev, now),
+  });
+  assertCondition(
+    openClubWithRef.hasOpenEvents === true &&
+      openClubWithRef.canSubmit === true &&
+      openClubWithRef.selectedEvent?.slug === "open-coding" &&
+      openClubWithRef.preservedReferralCode === "AMAN126",
+    "Club with an open future event retains normal submission flow and referral code",
+  );
+
+  const registerFormSrc = fs.readFileSync(
+    path.resolve(__dirname, "../app/register/[clubSlug]/RegisterForm.tsx"),
+    "utf-8",
+  );
+  assertCondition(
+    registerFormSrc.includes("getRegistrationFormState") &&
+      registerFormSrc.includes("{!hasOpenEvents ? (") &&
+      registerFormSrc.includes("No open events available right now.") &&
+      registerFormSrc.includes("Referral code preserved:"),
+    "RegisterForm.tsx gates the <form> behind hasOpenEvents, renders empty state, and displays preserved referral code",
+  );
 
   console.log(`\n${"=".repeat(56)}`);
   if (failed === 0) {

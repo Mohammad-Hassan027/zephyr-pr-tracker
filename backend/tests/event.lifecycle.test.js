@@ -435,4 +435,52 @@ describe("Event Lifecycle & Expiration Suite", () => {
     futureOpenEvent.status = "open";
     await futureOpenEvent.save();
   });
+
+  it("10. Empty club (zero events) cannot accept registrations without a valid open event", async () => {
+    const eventsRes = await fetch(`${baseUrl}/events?club=beta-soc`);
+    assert.equal(eventsRes.status, 200);
+    const betaEvents = await eventsRes.json();
+    assert.deepEqual(betaEvents, [], "Empty club must return zero public events");
+
+    const basePayload = {
+      studentName: "Empty Club Tester",
+      studentEmail: "empty.club@example.com",
+      studentPhone: "9876543219",
+      college: "Test Institute",
+      amount: 100,
+      clubSlug: "beta-soc",
+      paymentScreenshot:
+        "https://res.cloudinary.com/demo/image/upload/v1/zephyr-payments/proof-empty.png",
+      paymentScreenshotPublicId: "zephyr-payments/proof-empty",
+    };
+
+    // Missing/empty eventSlug rejected with 400 EVENT_REQUIRED
+    const missingEventRes = await fetch(`${baseUrl}/registrations`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...basePayload, eventSlug: "" }),
+    });
+    assert.equal(missingEventRes.status, 400);
+    const missingBody = await missingEventRes.json();
+    assert.equal(missingBody.code, "EVENT_REQUIRED");
+
+    // Nonexistent eventSlug rejected with 404
+    const unknownEventRes = await fetch(`${baseUrl}/registrations`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...basePayload, eventSlug: "nonexistent-event" }),
+    });
+    assert.equal(unknownEventRes.status, 404);
+
+    // Another club's valid open eventSlug rejected with 404 (strict club isolation)
+    const crossClubRes = await fetch(`${baseUrl}/registrations`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...basePayload, eventSlug: "alpha-hackathon" }),
+    });
+    assert.equal(crossClubRes.status, 404);
+
+    const persistedCount = await Registration.countDocuments({ club: clubB._id });
+    assert.equal(persistedCount, 0, "Zero registrations may exist for an empty club");
+  });
 });
