@@ -43,6 +43,14 @@ export const checkInService = {
       );
     }
 
+    if (["refunded", "disputed"].includes(reg.paymentState)) {
+      throw new AppError(
+        `Entry pass is suspended because the payment is ${reg.paymentState}`,
+        400,
+        "PAYMENT_INVALID_FOR_PASS",
+      );
+    }
+
     const token = issueEntryPassToken({
       registration: reg,
       event: reg.event,
@@ -176,6 +184,15 @@ export const checkInService = {
       };
     }
 
+    if (["refunded", "disputed"].includes(reg.paymentState)) {
+      return {
+        eligible: false,
+        reason: "PAYMENT_INVALID",
+        message: `Check-in blocked: payment state is '${reg.paymentState}'.`,
+        data: responsePayload,
+      };
+    }
+
     if (isCheckedIn) {
       return {
         eligible: false,
@@ -270,6 +287,14 @@ export const checkInService = {
         throw new AppError(
           `Cannot check in: registration is in '${reg.status}' status (must be approved)`,
           400
+        );
+      }
+
+      if (["refunded", "disputed"].includes(reg.paymentState)) {
+        throw new AppError(
+          `Cannot check in: registration payment state is '${reg.paymentState}'`,
+          400,
+          "PAYMENT_INVALID_FOR_CHECKIN",
         );
       }
 

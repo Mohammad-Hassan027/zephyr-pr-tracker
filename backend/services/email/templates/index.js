@@ -451,6 +451,103 @@ export function buildRegistrationCancelledOrRefundedTemplate({ registration, eve
   };
 }
 
+/**
+ * 11. Online Payment Captured (Separate from Organizer Approval)
+ */
+export function buildPaymentCapturedTemplate({ registration, event, club, statusUrl, payment }) {
+  const clubName = club?.name || "Event Organizers";
+  const eventName = event?.name || "Event";
+  const amountMajor = payment?.amountMinor
+    ? Number(payment.amountMinor) / 100
+    : registration?.amount;
+  const title = `Payment Received for ${eventName}`;
+
+  const contentHtml = `
+    <p>Hi <strong>${registration.studentName || "Participant"}</strong>,</p>
+    <p>We have confirmed your payment of <strong>${formatAmount(amountMajor)}</strong> for <strong>${eventName}</strong> (${clubName}).</p>
+
+    <div style="background-color: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 6px; padding: 16px; margin: 20px 0;">
+      <table role="presentation" border="0" cellpadding="4" cellspacing="0" width="100%" style="font-size: 14px;">
+        <tr><td style="color: #065f46; width: 40%;">Registration ID:</td><td style="font-weight: 600; font-family: monospace;">${registration._id || registration.id}</td></tr>
+        <tr><td style="color: #065f46;">Amount Paid:</td><td style="font-weight: 700;">${formatAmount(amountMajor)} (${payment?.currency || "INR"})</td></tr>
+        ${payment?.providerPaymentId ? `<tr><td style="color: #065f46;">Payment Reference:</td><td style="font-family: monospace;">${payment.providerPaymentId}</td></tr>` : ""}
+        <tr><td style="color: #065f46;">Payment Status:</td><td><strong>Paid (Verified)</strong></td></tr>
+        <tr><td style="color: #065f46;">Registration Review:</td><td><strong>${registration.status === "approved" ? "Approved" : "Pending Organizer Approval"}</strong></td></tr>
+      </table>
+    </div>
+
+    <p>Your registration remains subject to organizer review unless already approved. You can track live updates on your status page.</p>
+  `;
+
+  const html = renderEmailTemplate({
+    title,
+    contentHtml,
+    statusBadge: "Payment Verified",
+    statusType: "approved",
+    actionUrl: statusUrl,
+    actionText: "View Registration Status",
+    clubName,
+    eventName,
+  });
+
+  return {
+    subject: `[${clubName}] Payment Confirmed: ${eventName}`,
+    html,
+    text: htmlToPlainText(html),
+  };
+}
+
+/**
+ * 12. Payment Refunded / Disputed Notice
+ */
+export function buildPaymentRefundedTemplate({ registration, event, club, statusUrl, payment, reason }) {
+  const clubName = club?.name || "Event Organizers";
+  const eventName = event?.name || "Event";
+  const isDisputed = payment?.status === "disputed";
+  const amountMajor = payment?.refundAmountMinor
+    ? Number(payment.refundAmountMinor) / 100
+    : payment?.amountMinor
+      ? Number(payment.amountMinor) / 100
+      : registration?.amount;
+  const title = isDisputed
+    ? `Payment Dispute Update for ${eventName}`
+    : `Payment Refund Notice for ${eventName}`;
+
+  const contentHtml = `
+    <p>Hi <strong>${registration.studentName || "Participant"}</strong>,</p>
+    <p>${
+      isDisputed
+        ? `A payment dispute has been recorded for your registration in <strong>${eventName}</strong>.`
+        : `A refund of <strong>${formatAmount(amountMajor)}</strong> has been initiated for your registration in <strong>${eventName}</strong>.`
+    }</p>
+    <div style="background-color: #f9fafb; border: 1px solid #e5e7eb; border-radius: 6px; padding: 16px; margin: 20px 0;">
+      <table role="presentation" border="0" cellpadding="4" cellspacing="0" width="100%" style="font-size: 14px;">
+        <tr><td style="color: #6b7280; width: 40%;">Registration ID:</td><td style="font-family: monospace;">${registration._id || registration.id}</td></tr>
+        ${payment?.providerPaymentId ? `<tr><td style="color: #6b7280;">Payment ID:</td><td style="font-family: monospace;">${payment.providerPaymentId}</td></tr>` : ""}
+        <tr><td style="color: #6b7280;">Payment Status:</td><td><strong>${isDisputed ? "Disputed" : "Refunded"}</strong></td></tr>
+        ${reason ? `<tr><td style="color: #6b7280;">Note:</td><td>${reason}</td></tr>` : ""}
+      </table>
+    </div>
+  `;
+
+  const html = renderEmailTemplate({
+    title,
+    contentHtml,
+    statusBadge: isDisputed ? "Disputed" : "Refunded",
+    statusType: "rejected",
+    actionUrl: statusUrl,
+    actionText: "View Status Details",
+    clubName,
+    eventName,
+  });
+
+  return {
+    subject: `[${clubName}] ${isDisputed ? "Payment Dispute Notice" : "Refund Notice"}: ${eventName}`,
+    html,
+    text: htmlToPlainText(html),
+  };
+}
+
 export default {
   buildRegistrationSubmittedTemplate,
   buildPaymentProofUploadedTemplate,
@@ -462,4 +559,6 @@ export default {
   buildWaitlistPromotionTemplate,
   buildQrEntryPassGeneratedTemplate,
   buildRegistrationCancelledOrRefundedTemplate,
+  buildPaymentCapturedTemplate,
+  buildPaymentRefundedTemplate,
 };

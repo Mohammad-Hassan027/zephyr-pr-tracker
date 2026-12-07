@@ -10,6 +10,19 @@ import {
   submitRegistration,
   uploadPaymentScreenshot,
 } from "@/lib/api/registrations";
+import {
+  confirmPaymentAttempt,
+  createPaymentOrder,
+  getPublicPaymentConfig,
+  getRegistrationPaymentStatus,
+} from "@/lib/api/payments";
+import { openRazorpayCheckoutModal } from "@/lib/razorpay-checkout";
+import {
+  createInitialPaymentUiState,
+  getCheckoutMode,
+  reducePaymentUiState,
+  sanitizeClientPaymentError,
+} from "@/lib/payment-flow";
 import { saveRegistrationToken } from "@/lib/registration-token";
 import {
   isEventPubliclyVisible,
@@ -86,6 +99,16 @@ export default function RegisterForm({
   >("idle");
   const [errorMsg, setErrorMsg] = useState("");
   const [conflictRegId, setConflictRegId] = useState<string | null>(null);
+
+  const [preferredPaymentMode, setPreferredPaymentMode] = useState<"razorpay" | "manual">("razorpay");
+  const [paymentUi, setPaymentUi] = useState(createInitialPaymentUiState);
+  const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const { data: gatewayConfig = null } = useQuery({
+    queryKey: ["public-payment-config"],
+    queryFn: () => getPublicPaymentConfig().catch(() => null),
+    staleTime: 60_000,
+  });
 
   const [duplicateCheck, setDuplicateCheck] = useState<{
     checking: boolean;
@@ -166,10 +189,20 @@ export default function RegisterForm({
     };
   }, [form.studentEmail, form.eventSlug, clubSlug]);
 
+  const checkoutMode = getCheckoutMode({
+    eventFee: selectedEvent?.fee ?? 0,
+    isWaitlist: isSelectedEventWaitlist,
+    gatewayConfig,
+    preferredMode: preferredPaymentMode,
+  });
+
   useEffect(() => {
     return () => {
       if (previewUrlRef.current) {
         URL.revokeObjectURL(previewUrlRef.current);
+      }
+      if (pollTimerRef.current) {
+        clearTimeout(pollTimerRef.current);
       }
     };
   }, []);
@@ -219,6 +252,150 @@ export default function RegisterForm({
     setPreview(nextUrl);
   }
 
+  async function startRazorpayPaymentFlow(registrationId: string, accessToken: string) {
+    setPaymentUi((prev) => reducePaymentUiState(prev, { type: "ORDER_CREATING" }));
+
+    try {
+      const orderRes = await createPaymentOrder(registrationId, accessToken);
+      setPaymentUi((prev) =>
+        reducePaymentUiState(prev, {
+          type: "ORDER_CREATED",
+          registrationId,
+          accessToken,
+          paymentId: orderRes.paymentId,
+          orderId: orderRes.orderId,
+          amountMinor: orderRes.amountMinor,
+          currency: orderRes.currency,
+        }),
+      );
+
+      let settledFromModal = false;
+      const opened = await openRazorpayCheckoutModal(
+        {
+          key: orderRes.keyId,
+          amount: orderRes.amountMinor,
+          currency: orderRes.currency,
+          name: orderRes.checkout.name,
+          description: orderRes.checkout.description,
+          order_id: orderRes.orderId,
+          prefill: orderRes.checkout.prefill,
+          notes: orderRes.checkout.notes,
+          handler: async (rzpResponse) => {
+            settledFromModal = true;
+            setPaymentUi((prev) =>
+              reducePaymentUiState(prev, { type: "CALLBACK_VERIFYING" }),
+            );
+            try {
+              const confirmRes = await confirmPaymentAttempt(
+                registrationId,
+                rzpResponse,
+                accessToken,
+              );
+              if (confirmRes.paymentState === "paid") {
+                setPaymentUi((prev) =>
+                  reducePaymentUiState(prev, { type: "PAYMENT_PAID" }),
+                );
+                router.push(`/status/${registrationId}?submitted=1#token=${accessToken}`);
+                return;
+              }
+
+              setPaymentUi((prev) =>
+                reducePaymentUiState(prev, { type: "WEBHOOK_PENDING" }),
+              );
+
+              let attempts = 0;
+              const pollStatus = async () => {
+                attempts++;
+                try {
+                  const st = await getRegistrationPaymentStatus(
+                    registrationId,
+                    accessToken,
+                  );
+                  if (st.paymentState === "paid") {
+                    setPaymentUi((prev) =>
+                      reducePaymentUiState(prev, { type: "PAYMENT_PAID" }),
+                    );
+                    router.push(`/status/${registrationId}?submitted=1#token=${accessToken}`);
+                    return;
+                  }
+                  if (st.paymentState === "failed") {
+                    setPaymentUi((prev) =>
+                      reducePaymentUiState(prev, {
+                        type: "PAYMENT_FAILED",
+                        error:
+                          st.payment?.failureMessageSafe ||
+                          "Payment failed. Please retry.",
+                      }),
+                    );
+                    isSubmittingRef.current = false;
+                    return;
+                  }
+                } catch {
+                  // Ignore transient polling errors
+                }
+
+                if (attempts < 4) {
+                  pollTimerRef.current = setTimeout(pollStatus, 2000);
+                } else {
+                  router.push(`/status/${registrationId}?submitted=1#token=${accessToken}`);
+                }
+              };
+              pollTimerRef.current = setTimeout(pollStatus, 1500);
+            } catch (cbErr) {
+              isSubmittingRef.current = false;
+              setPaymentUi((prev) =>
+                reducePaymentUiState(prev, {
+                  type: "PAYMENT_FAILED",
+                  error: cbErr,
+                }),
+              );
+            }
+          },
+          modal: {
+            ondismiss: () => {
+              if (!settledFromModal) {
+                isSubmittingRef.current = false;
+                setPaymentUi((prev) =>
+                  reducePaymentUiState(prev, { type: "CHECKOUT_CANCELLED" }),
+                );
+              }
+            },
+          },
+        },
+        (failureReason) => {
+          settledFromModal = true;
+          isSubmittingRef.current = false;
+          setPaymentUi((prev) =>
+            reducePaymentUiState(prev, {
+              type: "PAYMENT_FAILED",
+              error: failureReason,
+            }),
+          );
+        },
+      );
+
+      if (!opened) {
+        isSubmittingRef.current = false;
+        setPaymentUi((prev) =>
+          reducePaymentUiState(prev, {
+            type: "PAYMENT_FAILED",
+            error: "Unable to load Razorpay Checkout script. Please check your connection and retry.",
+          }),
+        );
+      }
+    } catch (err) {
+      isSubmittingRef.current = false;
+      setPaymentUi((prev) =>
+        reducePaymentUiState(prev, {
+          type: "PAYMENT_FAILED",
+          registrationId,
+          accessToken,
+          error: err,
+        }),
+      );
+    }
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (isSubmittingRef.current) return;
@@ -238,7 +415,52 @@ export default function RegisterForm({
       return;
     }
 
-    if (!screenshot && !isSelectedEventWaitlist) {
+    if (checkoutMode === "razorpay") {
+      isSubmittingRef.current = true;
+      setErrorMsg("");
+      setConflictRegId(null);
+
+      try {
+        let regId = paymentUi.registrationId;
+        let regToken = paymentUi.accessToken;
+
+        if (!regId || !regToken) {
+          setStatus("submitting");
+          const res = await submitRegistration({
+            ...form,
+            amount: String(selectedEvent.fee || 0),
+            clubSlug,
+            joinWaitlist: false,
+            paymentMethod: "razorpay",
+          });
+          regId = res.id;
+          regToken = res.accessToken;
+          if (regToken) {
+            saveRegistrationToken(regId, regToken);
+          }
+          setPaymentUi((prev) => ({
+            ...prev,
+            registrationId: regId,
+            accessToken: regToken,
+          }));
+        }
+
+        setStatus("idle");
+        await startRazorpayPaymentFlow(regId, regToken || "");
+      } catch (err: any) {
+        isSubmittingRef.current = false;
+        setStatus("error");
+        setErrorMsg(
+          sanitizeClientPaymentError(
+            err,
+            "Registration could not be started. Please verify fields and try again.",
+          ),
+        );
+      }
+      return;
+    }
+
+    if (checkoutMode === "manual" && !screenshot) {
       setErrorMsg("Please attach your UPI payment screenshot proof");
       setStatus("error");
       return;
@@ -258,6 +480,7 @@ export default function RegisterForm({
         ...form,
         clubSlug,
         joinWaitlist: isSelectedEventWaitlist,
+        paymentMethod: "manual",
         ...upload,
       });
 
@@ -518,15 +741,48 @@ export default function RegisterForm({
             )}
           </div>
 
-          {/* Section 3: Referral & Payment Proof */}
+          {/* Section 3: Referral & Payment */}
           <div className="space-y-3.5">
-            <div className="flex items-start gap-2 border-b border-zinc-100 pb-2">
-              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded bg-zinc-900 text-[10px] font-mono font-bold text-white">
-                3
-              </span>
-              <h2 className="min-w-0 break-words text-xs font-semibold uppercase tracking-wider text-zinc-600">
-                Payment Verification &amp; Referral
-              </h2>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-100 pb-2">
+              <div className="flex items-start gap-2">
+                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded bg-zinc-900 text-[10px] font-mono font-bold text-white">
+                  3
+                </span>
+                <h2 className="min-w-0 break-words text-xs font-semibold uppercase tracking-wider text-zinc-600">
+                  Payment &amp; Referral
+                </h2>
+              </div>
+
+              {selectedEvent &&
+                Number(selectedEvent.fee || 0) > 0 &&
+                !isSelectedEventWaitlist &&
+                gatewayConfig?.configured &&
+                gatewayConfig?.manualFallbackEnabled && (
+                  <div className="flex items-center gap-1 rounded-lg border border-zinc-200 bg-zinc-50 p-0.5 text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => setPreferredPaymentMode("razorpay")}
+                      className={`rounded-md px-2.5 py-1 font-medium transition ${
+                        checkoutMode === "razorpay"
+                          ? "bg-zinc-900 text-white"
+                          : "text-zinc-600 hover:text-zinc-900"
+                      }`}
+                    >
+                      Razorpay
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPreferredPaymentMode("manual")}
+                      className={`rounded-md px-2.5 py-1 font-medium transition ${
+                        checkoutMode === "manual"
+                          ? "bg-zinc-900 text-white"
+                          : "text-zinc-600 hover:text-zinc-900"
+                      }`}
+                    >
+                      Manual UPI
+                    </button>
+                  </div>
+                )}
             </div>
 
             <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
@@ -543,78 +799,151 @@ export default function RegisterForm({
                 />
               </div>
 
-              <div>
-                <label className="block text-xs font-medium text-zinc-500 mb-1">
-                  UPI Ref / UTR / Txn ID (Optional)
-                </label>
-                <input
-                  type="text"
-                  placeholder="12-digit UTR number"
-                  value={form.utr || ""}
-                  onChange={(e) => setForm({ ...form, utr: e.target.value })}
-                  className="field-input text-sm font-mono"
-                />
-              </div>
+              {checkoutMode === "manual" && (
+                <div>
+                  <label className="block text-xs font-medium text-zinc-500 mb-1">
+                    UPI Ref / UTR / Txn ID (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="12-digit UTR number"
+                    value={form.utr || ""}
+                    onChange={(e) => setForm({ ...form, utr: e.target.value })}
+                    className="field-input text-sm font-mono"
+                  />
+                </div>
+              )}
             </div>
 
-            <div>
-              <div className="mb-1 flex flex-col gap-1 min-[420px]:flex-row min-[420px]:items-center min-[420px]:justify-between">
-                <label className="block text-xs font-medium text-zinc-500">
-                  Amount Transferred (₹)
-                </label>
-                {selectedEvent && selectedEvent.fee !== undefined && (
-                  <span className="font-mono text-xs font-medium text-brand-600">
-                    Required: ₹{selectedEvent.fee}
+            {checkoutMode === "razorpay" && selectedEvent && (
+              <div className="rounded-lg border border-zinc-200 bg-zinc-50/80 p-4 space-y-2.5 text-xs">
+                <div className="flex items-center justify-between font-semibold text-zinc-900">
+                  <span>Order Summary (Server-Verified Fee)</span>
+                  <span className="font-mono text-sm text-brand-700">
+                    ₹{selectedEvent.fee} INR
                   </span>
-                )}
-              </div>
-              <input
-                type="number"
-                required
-                value={form.amount}
-                onChange={(e) => setForm({ ...form, amount: e.target.value })}
-                className="field-input text-sm font-mono"
-              />
-            </div>
+                </div>
+                <dl className="grid grid-cols-1 gap-1.5 border-t border-zinc-200/70 pt-2 text-[11px] sm:grid-cols-2">
+                  <div>
+                    <dt className="text-zinc-400 font-mono uppercase text-[10px]">Event</dt>
+                    <dd className="font-medium text-zinc-800">{selectedEvent.name}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-zinc-400 font-mono uppercase text-[10px]">Participant</dt>
+                    <dd className="font-medium text-zinc-800">
+                      {form.studentName || "—"} ({form.studentEmail || "—"})
+                    </dd>
+                  </div>
+                </dl>
+                <p className="text-[11px] text-zinc-500">
+                  Clicking pay opens Razorpay Checkout. Final confirmation is granted strictly by verified server webhook.
+                </p>
 
-            <div>
-              <label className="block text-xs font-medium text-zinc-500 mb-1">
-                UPI Payment Screenshot {isSelectedEventWaitlist ? "(Optional on waitlist)" : ""}
-              </label>
-              <div className="rounded-lg border border-dashed border-zinc-300 bg-zinc-50/50 p-3 text-center sm:p-4">
-                <input
-                  ref={fileInputRef}
-                  required={!isSelectedEventWaitlist}
-                  type="file"
-                  accept="image/*"
-                  onChange={(e) => handleFile(e.target.files?.[0] || null)}
-                  className="field-input max-w-full overflow-hidden text-xs file:mr-2 file:rounded file:border-0 file:bg-zinc-900 file:px-2 file:py-1 file:text-xs file:font-medium file:text-white"
-                />
-                {preview && (
-                  <div className="mt-3 flex flex-col items-center">
-                    <div className="relative aspect-[3/2] w-full max-w-48 overflow-hidden rounded-lg border border-zinc-200 bg-zinc-900 shadow-subtle">
-                      <Image
-                        src={preview}
-                        alt="Screenshot preview"
-                        fill
-                        unoptimized
-                        className="object-contain"
-                      />
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        handleFile(null);
-                        if (fileInputRef.current) fileInputRef.current.value = "";
-                      }}
-                      className="mt-1.5 inline-flex min-h-8 items-center text-xs text-rose-600 hover:underline focus:outline-none focus:ring-2 focus:ring-rose-500/20"
-                    >
-                      Remove file
-                    </button>
+                {paymentUi.phase !== "idle" && (
+                  <div
+                    className={`rounded-md border px-3 py-2 text-xs space-y-2 ${
+                      paymentUi.phase === "failed"
+                        ? "border-rose-200 bg-rose-50 text-rose-700"
+                        : paymentUi.phase === "pending_webhook" ||
+                            paymentUi.phase === "verifying_callback" ||
+                            paymentUi.phase === "creating_order" ||
+                            paymentUi.phase === "checkout_open"
+                          ? "border-amber-200 bg-amber-50 text-amber-900"
+                          : "border-zinc-200 bg-white text-zinc-700"
+                    }`}
+                  >
+                    <p className="font-medium">
+                      {paymentUi.error || paymentUi.message}
+                    </p>
+                    {paymentUi.registrationId && paymentUi.canRetry && (
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            startRazorpayPaymentFlow(
+                              paymentUi.registrationId!,
+                              paymentUi.accessToken || "",
+                            )
+                          }
+                          className="btn-primary px-3 py-1.5 text-[11px]"
+                        >
+                          Retry Payment →
+                        </button>
+                        <Link
+                          href={`/status/${paymentUi.registrationId}${paymentUi.accessToken ? `#token=${paymentUi.accessToken}` : ""}`}
+                          className="btn-secondary px-3 py-1.5 text-[11px]"
+                        >
+                          View Status Page →
+                        </Link>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
-            </div>
+            )}
+
+            {(checkoutMode === "manual" || (checkoutMode === "waitlist" && Number(selectedEvent?.fee || 0) > 0)) && (
+              <>
+                <div>
+                  <div className="mb-1 flex flex-col gap-1 min-[420px]:flex-row min-[420px]:items-center min-[420px]:justify-between">
+                    <label className="block text-xs font-medium text-zinc-500">
+                      Amount Transferred (₹)
+                    </label>
+                    {selectedEvent && selectedEvent.fee !== undefined && (
+                      <span className="font-mono text-xs font-medium text-brand-600">
+                        Required: ₹{selectedEvent.fee}
+                      </span>
+                    )}
+                  </div>
+                  <input
+                    type="number"
+                    required={checkoutMode === "manual"}
+                    value={form.amount}
+                    onChange={(e) => setForm({ ...form, amount: e.target.value })}
+                    className="field-input text-sm font-mono"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-zinc-500 mb-1">
+                    UPI Payment Screenshot {isSelectedEventWaitlist ? "(Optional on waitlist)" : ""}
+                  </label>
+                  <div className="rounded-lg border border-dashed border-zinc-300 bg-zinc-50/50 p-3 text-center sm:p-4">
+                    <input
+                      ref={fileInputRef}
+                      required={checkoutMode === "manual"}
+                      type="file"
+                      accept="image/*"
+                      onChange={(e) => handleFile(e.target.files?.[0] || null)}
+                      className="field-input max-w-full overflow-hidden text-xs file:mr-2 file:rounded file:border-0 file:bg-zinc-900 file:px-2 file:py-1 file:text-xs file:font-medium file:text-white"
+                    />
+                    {preview && (
+                      <div className="mt-3 flex flex-col items-center">
+                        <div className="relative aspect-[3/2] w-full max-w-48 overflow-hidden rounded-lg border border-zinc-200 bg-zinc-900 shadow-subtle">
+                          <Image
+                            src={preview}
+                            alt="Screenshot preview"
+                            fill
+                            unoptimized
+                            className="object-contain"
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            handleFile(null);
+                            if (fileInputRef.current) fileInputRef.current.value = "";
+                          }}
+                          className="mt-1.5 inline-flex min-h-8 items-center text-xs text-rose-600 hover:underline focus:outline-none focus:ring-2 focus:ring-rose-500/20"
+                        >
+                          Remove file
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </>
+            )}
           </div>
 
           {status === "error" && (
@@ -633,22 +962,28 @@ export default function RegisterForm({
 
             <button
               type="submit"
-              disabled={isSubmitting || !canSubmit}
+              disabled={isSubmitting || paymentUi.phase === "creating_order" || paymentUi.phase === "verifying_callback" || !canSubmit}
               className="btn-primary w-full py-2.5 text-xs font-semibold disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {status === "uploading"
                 ? "Uploading receipt..."
                 : status === "submitting"
                   ? "Recording registration..."
-                  : duplicateCheck.exists
-                    ? "View Existing Status →"
-                    : !selectedEvent
-                      ? "Select an Event to Continue"
-                      : !isEventRegistrationOpen(selectedEvent)
-                        ? "Registration Closed for this Event"
-                        : isSelectedEventWaitlist
-                          ? "Join Waitlist →"
-                          : "Submit Registration for Verification →"}
+                  : paymentUi.phase === "creating_order"
+                    ? "Initializing Razorpay order..."
+                    : paymentUi.phase === "verifying_callback"
+                      ? "Verifying payment callback..."
+                      : duplicateCheck.exists
+                        ? "View Existing Status →"
+                        : !selectedEvent
+                          ? "Select an Event to Continue"
+                          : !isEventRegistrationOpen(selectedEvent)
+                            ? "Registration Closed for this Event"
+                            : isSelectedEventWaitlist
+                              ? "Join Waitlist →"
+                              : checkoutMode === "razorpay"
+                                ? `Pay ₹${selectedEvent.fee} with Razorpay →`
+                                : "Submit Registration for Verification →"}
             </button>
         </form>
         )}

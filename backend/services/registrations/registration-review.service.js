@@ -55,6 +55,9 @@ function buildStatusPayload(reg, extra = {}) {
     amount: reg.amount,
     utr: reg.utr || "",
     paymentScreenshot: reg.paymentScreenshot,
+    paymentState: reg.paymentState || "pending",
+    paymentId: reg.paymentId || null,
+    paidAt: reg.paidAt || null,
     createdAt: reg.createdAt,
     event: reg.event,
     club: reg.club,
@@ -213,6 +216,20 @@ export const registrationReviewService = {
 
       if (!REVIEWABLE_STATUSES.includes(reg.status)) {
         throw new ConflictError(`Registration has already been finalized (${reg.status})`);
+      }
+
+      if (["refunded", "disputed"].includes(reg.paymentState)) {
+        throw new ConflictError(
+          `Cannot approve registration with '${reg.paymentState}' payment state`,
+          { code: "PAYMENT_REFUNDED_OR_DISPUTED" },
+        );
+      }
+
+      if (reg.paymentId && reg.paymentState !== "paid" && !reg.paymentScreenshot) {
+        throw new ConflictError(
+          "Cannot approve online-payment registration before payment is captured and verified",
+          { code: "PAYMENT_NOT_CAPTURED" },
+        );
       }
 
       // --- Duplicate transaction ID (UTR) approval defense ---
@@ -509,6 +526,24 @@ export const registrationReviewService = {
 
           if (!REVIEWABLE_STATUSES.includes(reg.status)) {
             errors.push({ id, error: `Already finalized (${reg.status})` });
+            continue;
+          }
+
+          if (["refunded", "disputed"].includes(reg.paymentState)) {
+            errors.push({
+              id,
+              error: `Cannot approve registration with '${reg.paymentState}' payment state`,
+              code: "PAYMENT_REFUNDED_OR_DISPUTED",
+            });
+            continue;
+          }
+
+          if (reg.paymentId && reg.paymentState !== "paid" && !reg.paymentScreenshot) {
+            errors.push({
+              id,
+              error: "Online payment has not been captured and verified yet",
+              code: "PAYMENT_NOT_CAPTURED",
+            });
             continue;
           }
 

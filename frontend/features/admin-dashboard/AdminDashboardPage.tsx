@@ -9,6 +9,7 @@ import { AdminStatsPanel } from "./AdminStatsPanel";
 import { AdminLeaderboard } from "./AdminLeaderboard";
 import { AdminAuditTable } from "./AdminAuditTable";
 import { AdminExportModal } from "./AdminExportModal";
+import { AdminReconciliationPanel } from "./AdminReconciliationPanel";
 
 export function AdminDashboardPage() {
   const [showExportModal, setShowExportModal] = useState(false);
@@ -120,6 +121,9 @@ export function AdminDashboardPage() {
           </div>
           <PRQueue />
         </section>
+
+        {/* Payment Reconciliation Queue */}
+        <AdminReconciliationPanel />
 
         {/* Export Data Modal */}
         <AdminExportModal

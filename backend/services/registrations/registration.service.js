@@ -51,6 +51,8 @@ export const registrationService = {
       referralCode,
       paymentScreenshot,
       paymentScreenshotPublicId,
+      paymentMethod,
+      paymentMode,
     } = body;
 
     if (!clubSlug) {
@@ -112,8 +114,11 @@ export const registrationService = {
 
     const screenshotUrl = toTrimmedString(paymentScreenshot);
     const screenshotPublicId = toTrimmedString(paymentScreenshotPublicId);
+    const requestedGatewayMode =
+      String(paymentMethod || paymentMode || "").trim().toLowerCase() === "razorpay";
+    const isFreeEvent = Number(event.fee || 0) <= 0;
 
-    if (!isWaitlistSubmission) {
+    if (!isWaitlistSubmission && !requestedGatewayMode) {
       if (!screenshotUrl || !screenshotPublicId) {
         throw new AppError(
           "Payment screenshot URL and public ID are required",
@@ -207,6 +212,19 @@ export const registrationService = {
         },
       ];
 
+      const computedAmount = requestedGatewayMode
+        ? Number(event.fee || 0)
+        : amount
+          ? Number(amount)
+          : 0;
+      const initialPaymentState = isFreeEvent
+        ? "not_required"
+        : requestedGatewayMode || isWaitlistSubmission
+          ? screenshotUrl
+            ? "manual_review"
+            : "pending"
+          : "manual_review";
+
       const registration = await registrationRepository.createRegistration({
         studentName,
         studentEmail,
@@ -214,7 +232,7 @@ export const registrationService = {
         normalizedEmail: normEmail,
         normalizedPhone: normPhone,
         college,
-        amount: amount ? Number(amount) : 0,
+        amount: computedAmount,
         utr: toTrimmedString(utr),
         normalizedUtr: normUtr,
         event: event._id,
@@ -222,6 +240,7 @@ export const registrationService = {
         referralCode: validCode,
         paymentScreenshot: screenshotUrl,
         paymentScreenshotPublicId: screenshotPublicId,
+        paymentState: initialPaymentState,
         accessTokenHash: tokenHash,
         accessTokenIssuedAt: new Date(),
         status: initialStatus,
@@ -253,6 +272,7 @@ export const registrationService = {
       return {
         id: registration._id,
         status: registration.status,
+        paymentState: registration.paymentState,
         waitlisted: isWaitlistSubmission,
         waitlistPosition,
         accessToken: rawToken,
@@ -401,6 +421,9 @@ export const registrationService = {
       amount: reg.amount,
       utr: reg.utr,
       paymentScreenshot: reg.paymentScreenshot,
+      paymentState: reg.paymentState || "pending",
+      paymentId: reg.paymentId || null,
+      paidAt: reg.paidAt || null,
       correctionNote: reg.correctionNote,
       lastCorrectionRequestedAt: reg.lastCorrectionRequestedAt,
       resubmittedAt: reg.resubmittedAt,
@@ -512,6 +535,9 @@ export const registrationService = {
         amount: r.amount,
         utr: r.utr || "",
         paymentScreenshot: r.paymentScreenshot,
+        paymentState: r.paymentState || "pending",
+        paymentId: r.paymentId || null,
+        paidAt: r.paidAt || null,
         createdAt: r.createdAt,
         rejectionReason: r.rejectionReason,
         correctionNote: r.correctionNote,
@@ -557,6 +583,9 @@ export const registrationService = {
       amount: reg.amount,
       utr: reg.utr || "",
       paymentScreenshot: reg.paymentScreenshot,
+      paymentState: reg.paymentState || "pending",
+      paymentId: reg.paymentId || null,
+      paidAt: reg.paidAt || null,
       createdAt: reg.createdAt,
       event: reg.event,
       club: reg.club,
@@ -606,6 +635,9 @@ export const registrationService = {
         amount: reg.amount,
         utr: reg.utr || "",
         paymentScreenshot: reg.paymentScreenshot,
+        paymentState: reg.paymentState || "pending",
+        paymentId: reg.paymentId || null,
+        paidAt: reg.paidAt || null,
         createdAt: reg.createdAt,
         event: reg.event,
         club: reg.club,

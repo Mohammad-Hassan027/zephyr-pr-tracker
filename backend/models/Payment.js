@@ -1,0 +1,118 @@
+import mongoose from "mongoose";
+
+export const PAYMENT_STATUSES = [
+  "created",
+  "checkout_started",
+  "authorized",
+  "captured",
+  "failed",
+  "cancelled",
+  "refunded",
+  "partially_refunded",
+  "disputed",
+  "reconciliation_required",
+];
+
+export const PAYMENT_PROVIDERS = ["razorpay", "stripe"];
+
+const paymentAuditEntrySchema = new mongoose.Schema(
+  {
+    action: { type: String, required: true },
+    fromStatus: { type: String, default: null },
+    toStatus: { type: String, required: true },
+    performedBy: { type: String, default: "system" },
+    source: { type: String, default: "system" },
+    note: { type: String, default: null },
+    correlationId: { type: String, default: null },
+    providerEventId: { type: String, default: null },
+    metadata: { type: mongoose.Schema.Types.Mixed, default: null },
+    timestamp: { type: Date, default: Date.now },
+  },
+  { _id: true },
+);
+
+const paymentSchema = new mongoose.Schema(
+  {
+    registrationId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Registration",
+      required: true,
+    },
+    clubId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Club",
+      required: true,
+    },
+    eventId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Event",
+      required: true,
+    },
+    provider: {
+      type: String,
+      enum: PAYMENT_PROVIDERS,
+      required: true,
+      default: "razorpay",
+    },
+    providerOrderId: { type: String, trim: true, default: null },
+    providerPaymentId: { type: String, trim: true, default: null },
+    providerCustomerId: { type: String, trim: true, default: null },
+    providerStatus: { type: String, trim: true, default: null },
+    status: {
+      type: String,
+      enum: PAYMENT_STATUSES,
+      required: true,
+      default: "created",
+    },
+    amountMinor: { type: Number, required: true, min: 0 },
+    currency: {
+      type: String,
+      required: true,
+      uppercase: true,
+      trim: true,
+      default: "INR",
+    },
+    amountReceivedMinor: { type: Number, default: null, min: 0 },
+    receipt: { type: String, trim: true, default: null },
+    idempotencyKey: { type: String, required: true, trim: true },
+    attemptNumber: { type: Number, required: true, default: 1, min: 1 },
+    metadataVersion: { type: Number, required: true, default: 1 },
+    failureCode: { type: String, trim: true, default: null },
+    failureMessageSafe: { type: String, trim: true, default: null },
+    reconciliationReasonSafe: { type: String, trim: true, default: null },
+    capturedAt: { type: Date, default: null },
+    refundedAt: { type: Date, default: null },
+    refundAmountMinor: { type: Number, default: 0, min: 0 },
+    refundIds: { type: [String], default: [] },
+    disputeId: { type: String, trim: true, default: null },
+    disputeReasonSafe: { type: String, trim: true, default: null },
+    lastWebhookEventId: { type: String, trim: true, default: null },
+    lastProviderSyncAt: { type: Date, default: null },
+    auditHistory: { type: [paymentAuditEntrySchema], default: [] },
+  },
+  { timestamps: true },
+);
+
+paymentSchema.index(
+  { provider: 1, providerOrderId: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { providerOrderId: { $type: "string" } },
+  },
+);
+
+paymentSchema.index(
+  { provider: 1, providerPaymentId: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { providerPaymentId: { $type: "string" } },
+  },
+);
+
+paymentSchema.index({ idempotencyKey: 1 }, { unique: true });
+paymentSchema.index({ registrationId: 1, attemptNumber: 1 }, { unique: true });
+paymentSchema.index({ registrationId: 1, status: 1, createdAt: -1 });
+paymentSchema.index({ clubId: 1, status: 1, updatedAt: -1 });
+paymentSchema.index({ status: 1, updatedAt: 1 });
+
+export default mongoose.models.Payment || mongoose.model("Payment", paymentSchema);
