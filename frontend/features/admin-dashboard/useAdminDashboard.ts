@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
+  CapacityHistoryEntry,
   ClubInfo,
   EventItem,
   EventStat,
@@ -73,6 +74,25 @@ export function useAdminDashboard() {
     text: string;
   } | null>(null);
 
+  // Capacity Override & Audit History Modal State
+  const [capacityModal, setCapacityModal] = useState<{
+    isOpen: boolean;
+    event: EventItem | null;
+  }>({ isOpen: false, event: null });
+  const [capacityForm, setCapacityForm] = useState({
+    capacity: "",
+    reason: "",
+    promoteWaitlist: true,
+    waitlistEnabled: true,
+  });
+  const [capacityHistory, setCapacityHistory] = useState<CapacityHistoryEntry[]>([]);
+  const [capacityLoading, setCapacityLoading] = useState(false);
+  const [capacitySaving, setCapacitySaving] = useState(false);
+  const [capacityMsg, setCapacityMsg] = useState<{
+    type: "success" | "error";
+    text: string;
+  } | null>(null);
+
   // ── TanStack Query: data fetching ──────────────────────────────────────────
 
   const { data: club = null } = useQuery<ClubInfo | null>({
@@ -93,21 +113,23 @@ export function useAdminDashboard() {
       fetch("/api/admin/events", { signal }).then((r) => (r.ok ? r.json() : [])),
   });
 
-  const { data: stats = {} } = useQuery<Record<string, number>>({
+  const { data: statsData = [] } = useQuery<EventStat[]>({
     queryKey: ["admin-stats"],
     queryFn: ({ signal }) =>
       fetch("/api/admin/registrations/stats/summary", { signal })
         .then((r) => (r.ok ? r.json() : []))
-        .then((s: EventStat[]) => {
-          const map: Record<string, number> = {};
-          if (Array.isArray(s)) {
-            s.forEach((item) => {
-              map[item.slug] = item.count;
-              if (item.eventId) map[item.eventId] = item.count;
-            });
-          }
-          return map;
-        }),
+        .then((s) => (Array.isArray(s) ? s : [])),
+  });
+
+  const stats: Record<string, number> = {};
+  const eventStatsMap: Record<string, EventStat> = {};
+  statsData.forEach((item) => {
+    stats[item.slug] = item.count;
+    if (item.eventId) {
+      stats[item.eventId] = item.count;
+      eventStatsMap[item.eventId] = item;
+    }
+    eventStatsMap[item.slug] = item;
   });
 
   function invalidateAll() {
@@ -150,9 +172,136 @@ export function useAdminDashboard() {
       venue: ev.venue || "",
       fee: ev.fee !== undefined ? String(ev.fee) : "0",
       date: ev.date ? new Date(ev.date).toISOString().split("T")[0] : "",
-      capacity: ev.capacity ? String(ev.capacity) : "",
+      capacity:
+        ev.capacity !== null && ev.capacity !== undefined
+          ? String(ev.capacity)
+          : "",
     });
     setEditEventModal({ isOpen: true, event: ev });
+  }
+
+  async function openCapacityOverride(ev: EventItem) {
+    setCapacityForm({
+      capacity:
+        ev.capacity !== null && ev.capacity !== undefined
+          ? String(ev.capacity)
+          : "",
+      reason: "",
+      promoteWaitlist: true,
+      waitlistEnabled: ev.waitlistEnabled !== false,
+    });
+    setCapacityMsg(null);
+    setCapacityHistory(
+      Array.isArray(ev.capacityHistory)
+        ? [...ev.capacityHistory].reverse()
+        : [],
+    );
+    setCapacityModal({ isOpen: true, event: ev });
+
+    if (!ev._id) return;
+    setCapacityLoading(true);
+    try {
+      const res = await fetch(`/api/admin/events/${ev._id}/capacity`, {
+        cache: "no-store",
+      });
+      if (res.ok) {
+        const body = await res.json();
+        if (Array.isArray(body.capacityHistory)) {
+          setCapacityHistory(body.capacityHistory);
+        }
+      }
+    } catch {
+      // Fallback to event's embedded history
+    } finally {
+      setCapacityLoading(false);
+    }
+  }
+
+  async function handleSaveCapacityOverride(e: React.FormEvent) {
+    e.preventDefault();
+    if (!capacityModal.event?._id) return;
+
+    const trimmedReason = capacityForm.reason.trim();
+    if (!trimmedReason) {
+      setCapacityMsg({
+        type: "error",
+        text: "Please enter an audit reason for this capacity override.",
+      });
+      return;
+    }
+
+    const parsedCap =
+      capacityForm.capacity.trim() === ""
+        ? null
+        : Number(capacityForm.capacity.trim());
+    if (
+      parsedCap !== null &&
+      (!Number.isFinite(parsedCap) || !Number.isInteger(parsedCap) || parsedCap < 0)
+    ) {
+      setCapacityMsg({
+        type: "error",
+        text: "Capacity must be a non-negative whole number or blank for unlimited.",
+      });
+      return;
+    }
+
+    setCapacitySaving(true);
+    setCapacityMsg(null);
+    try {
+      const res = await fetch(
+        `/api/admin/events/${capacityModal.event._id}/capacity`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            capacity: parsedCap,
+            reason: trimmedReason,
+            override: true,
+            promoteWaitlist: capacityForm.promoteWaitlist,
+            waitlistEnabled: capacityForm.waitlistEnabled,
+          }),
+        },
+      );
+      const body = await res.json();
+      if (!res.ok) {
+        setCapacityMsg({
+          type: "error",
+          text: body.error || "Failed to update capacity",
+        });
+        return;
+      }
+
+      const updatedHistory = Array.isArray(body.event?.capacityHistory)
+        ? [...body.event.capacityHistory].reverse()
+        : capacityHistory;
+      setCapacityHistory(updatedHistory);
+      setCapacityModal({
+        isOpen: true,
+        event: body.event || capacityModal.event,
+      });
+      setCapacityForm((prev) => ({ ...prev, reason: "" }));
+      setCapacityMsg({
+        type: "success",
+        text:
+          body.promotedCount > 0
+            ? `Capacity updated. Promoted ${body.promotedCount} participant${body.promotedCount === 1 ? "" : "s"} from waitlist.`
+            : "Capacity updated and recorded in audit history.",
+      });
+
+      queryClient.invalidateQueries({ queryKey: ["admin-events"] });
+      queryClient.invalidateQueries({ queryKey: ["admin-stats"] });
+      queryClient.invalidateQueries({ queryKey: ["pr-queue"] });
+      queryClient.invalidateQueries({ queryKey: ["clubs-directory"] });
+      queryClient.invalidateQueries({ queryKey: ["club-events"] });
+      queryClient.invalidateQueries({ queryKey: ["public-event-detail"] });
+    } catch {
+      setCapacityMsg({
+        type: "error",
+        text: "Network error while updating capacity.",
+      });
+    } finally {
+      setCapacitySaving(false);
+    }
   }
 
   async function handleSaveEvent(e: React.FormEvent) {
@@ -320,6 +469,7 @@ export function useAdminDashboard() {
     members,
     events,
     stats,
+    eventStatsMap,
     msg,
     eventForm,
     setEventForm,
@@ -330,6 +480,14 @@ export function useAdminDashboard() {
     setEditEventModal,
     editEventForm,
     setEditEventForm,
+    capacityModal,
+    setCapacityModal,
+    capacityForm,
+    setCapacityForm,
+    capacityHistory,
+    capacityLoading,
+    capacitySaving,
+    capacityMsg,
     editMemberModal,
     setEditMemberModal,
     editMemberName,
@@ -345,6 +503,8 @@ export function useAdminDashboard() {
     settingsMsg,
     createEvent,
     openEditEvent,
+    openCapacityOverride,
+    handleSaveCapacityOverride,
     handleSaveEvent,
     handleDeleteEvent,
     createMember,

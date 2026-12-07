@@ -381,6 +381,11 @@ async function runTests() {
     for (const relPath of [
       "app/api/admin/events/route.ts",
       "app/api/admin/events/[id]/route.ts",
+      "app/api/admin/events/[id]/capacity/route.ts",
+      "app/api/admin/registrations/[id]/cancel/route.ts",
+      "app/api/admin/registrations/[id]/promote/route.ts",
+      "app/api/pr/registrations/[id]/cancel/route.ts",
+      "app/api/pr/registrations/[id]/promote/route.ts",
       "app/api/admin/club/update/route.ts",
       "app/api/platform/clubs/[id]/approve/route.ts",
       "app/api/platform/clubs/[id]/reject/route.ts",

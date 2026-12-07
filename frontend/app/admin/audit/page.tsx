@@ -31,7 +31,7 @@ type AuditRegistration = {
     venue?: string;
     fee?: number;
   };
-  status: "approved" | "rejected";
+  status: "approved" | "rejected" | "cancelled";
   reviewedBy: string | null;
   rejectionReason: string | null;
   correctionNote?: string | null;
@@ -59,7 +59,7 @@ type AuditResponse = {
 const PAGE_LIMIT = 20;
 
 export default function AuditPage() {
-  const [statusFilter, setStatusFilter] = useState<"all" | "approved" | "rejected">("all");
+  const [statusFilter, setStatusFilter] = useState<"all" | "approved" | "rejected" | "cancelled">("all");
   const [reviewerFilter, setReviewerFilter] = useState("");
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
@@ -238,13 +238,14 @@ export default function AuditPage() {
               <select
                 value={statusFilter}
                 onChange={(e) =>
-                  setStatusFilter(e.target.value as "all" | "approved" | "rejected")
+                  setStatusFilter(e.target.value as "all" | "approved" | "rejected" | "cancelled")
                 }
                 className="field-input text-xs"
               >
                 <option value="all">All Records</option>
                 <option value="approved">Approved</option>
                 <option value="rejected">Rejected</option>
+                <option value="cancelled">Cancelled</option>
               </select>
             </div>
 
@@ -502,15 +503,7 @@ export default function AuditPage() {
                     <h3 id="audit-detail-title" className="min-w-0 break-words font-sans text-base font-bold text-zinc-900">
                       {selectedRecord.studentName}
                     </h3>
-                    <span
-                      className={
-                        selectedRecord.status === "approved"
-                          ? "badge-approved"
-                          : "badge-rejected"
-                      }
-                    >
-                      {selectedRecord.status === "approved" ? "Approved" : "Rejected"}
-                    </span>
+                    <StatusIcon status={selectedRecord.status} size={12} />
                   </div>
                   {selectedRecord.regNo && (
                     <p className="font-mono text-xs text-brand-700 font-semibold mt-0.5">

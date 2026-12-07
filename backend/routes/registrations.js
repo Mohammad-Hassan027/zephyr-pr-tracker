@@ -12,6 +12,7 @@ import {
   lookupRegistrations,
   getRegistrationById,
   streamRegistrationStatus,
+  cancelMyRegistration,
 } from "../controllers/registration.controller.js";
 import {
   approveRegistration,
@@ -20,6 +21,8 @@ import {
   bulkApprove,
   bulkReject,
   resolveDuplicate,
+  cancelRegistrationByReviewer,
+  promoteRegistration,
 } from "../controllers/registration-review.controller.js";
 import {
   getPendingQueue,
@@ -65,6 +68,7 @@ router.post("/", registrationLimiter, createRegistration);
 router.post("/check-duplicate", checkDuplicate);
 router.post("/lookup", lookupRegistrations);
 router.post("/:id/resubmit", resubmitRegistration);
+router.post("/:id/cancel", cancelMyRegistration);
 
 // Admin & PR Member Statistics, Queues, Audit & Export
 router.get("/export", requireClubOrPRMember, exportRegistrations);
@@ -90,6 +94,9 @@ router.post("/bulk-reject", requireClubOrPRMember, bulkReject);
 // Individual Review Operations
 router.patch("/:id/approve", requireClubOrPRMember, approveRegistration);
 router.patch("/:id/reject", requireClubOrPRMember, rejectRegistration);
+router.patch("/:id/cancel", requireClubOrPRMember, cancelRegistrationByReviewer);
+router.patch("/:id/promote", requireClubOrPRMember, promoteRegistration);
+router.post("/:id/promote", requireClubOrPRMember, promoteRegistration);
 router.patch("/:id/request-correction", requireClubOrPRMember, requestCorrection);
 router.patch("/:id/resolve-duplicate", requireClubOrPRMember, resolveDuplicate);
 

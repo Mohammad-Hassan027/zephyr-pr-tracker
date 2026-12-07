@@ -8,6 +8,7 @@ import {
   bulkApproveRegistrations,
   bulkRejectRegistrations,
   getPendingQueue,
+  promoteWaitlistedRegistration,
   rejectRegistration,
   requestCorrection,
 } from "@/lib/api/review-queue";
@@ -160,6 +161,25 @@ export function useReviewQueue(code?: string) {
     }
   }
 
+  async function handlePromote(id: string) {
+    setBusyId(id);
+    setApproveErrors((prev) => {
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
+    try {
+      await promoteWaitlistedRegistration(id, code);
+      invalidateQueue();
+    } catch (err: any) {
+      const msg =
+        err?.message || "Could not promote waitlisted registration.";
+      setApproveErrors((prev) => ({ ...prev, [id]: msg }));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   function openRejectModal(id: string) {
     setNoteText("Payment screenshot could not be verified");
     setDialogModal({ isOpen: true, mode: "reject", isBulk: false, targetId: id });
@@ -284,6 +304,7 @@ export function useReviewQueue(code?: string) {
     handleToggleSelect,
     handleToggleSelectAll,
     handleApprove,
+    handlePromote,
     openRejectModal,
     openCorrectionModal,
     openBulkRejectModal,

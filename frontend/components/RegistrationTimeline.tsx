@@ -4,10 +4,13 @@ import type { HistoryItem } from "@/lib/api/types";
 
 const ACTION_LABELS: Record<string, string> = {
   submitted: "Registration Submitted",
+  waitlisted: "Added to Waitlist",
+  waitlist_promoted: "Promoted from Waitlist",
   requested_correction: "Correction Requested",
   resubmitted: "Resubmitted with Corrections",
   approved: "Registration Approved",
   rejected: "Registration Rejected",
+  cancelled: "Registration Cancelled",
   checked_in: "Gate Check-In Confirmed",
   check_in: "Gate Check-In Confirmed",
   duplicate_flag_resolved: "Duplicate Flag Resolved",
@@ -15,7 +18,10 @@ const ACTION_LABELS: Record<string, string> = {
 
 const ACTION_BORDER_STYLES: Record<string, string> = {
   approved: "border-emerald-400",
+  waitlisted: "border-purple-400",
+  waitlist_promoted: "border-emerald-500",
   rejected: "border-rose-400",
+  cancelled: "border-zinc-400",
   requested_correction: "border-amber-400",
   resubmitted: "border-brand-500",
   checked_in: "border-teal-500",

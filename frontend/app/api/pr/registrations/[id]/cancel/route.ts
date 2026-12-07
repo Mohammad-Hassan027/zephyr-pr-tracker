@@ -1,0 +1,23 @@
+import {
+  getSessionToken,
+  PR_SESSION_COOKIE,
+  proxyBackendRequest,
+} from "@/lib/server-auth";
+
+export async function PATCH(
+  req: Request,
+  { params }: { params: Promise<{ id: string }> },
+) {
+  const { id } = await params;
+  const body = await req.text();
+  return proxyBackendRequest(
+    `/registrations/${encodeURIComponent(id)}/cancel`,
+    await getSessionToken(PR_SESSION_COOKIE),
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body,
+      revalidateCatalog: true,
+    },
+  );
+}

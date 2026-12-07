@@ -85,6 +85,7 @@ export const registrationService = {
       );
     }
 
+    let isWaitlistSubmission = false;
     if (event.capacity !== null && event.capacity !== undefined) {
       const approvedCount =
         typeof event.approvedCount === "number"
@@ -93,7 +94,10 @@ export const registrationService = {
               event._id,
             );
       if (approvedCount >= event.capacity) {
-        throw new AppError("Event capacity has been reached", 400);
+        if (event.waitlistEnabled === false || body.joinWaitlist === false) {
+          throw new AppError("Event capacity has been reached", 400, "EVENT_FULL");
+        }
+        isWaitlistSubmission = true;
       }
     }
 
@@ -109,26 +113,47 @@ export const registrationService = {
     const screenshotUrl = toTrimmedString(paymentScreenshot);
     const screenshotPublicId = toTrimmedString(paymentScreenshotPublicId);
 
-    if (!screenshotUrl || !screenshotPublicId) {
-      throw new AppError(
-        "Payment screenshot URL and public ID are required",
-        400,
-      );
-    }
+    if (!isWaitlistSubmission) {
+      if (!screenshotUrl || !screenshotPublicId) {
+        throw new AppError(
+          "Payment screenshot URL and public ID are required",
+          400,
+        );
+      }
 
-    if (!isValidCloudinaryPublicId(screenshotPublicId)) {
-      throw new AppError("Invalid payment screenshot public ID", 400);
-    }
+      if (!isValidCloudinaryPublicId(screenshotPublicId)) {
+        throw new AppError("Invalid payment screenshot public ID", 400);
+      }
 
-    if (!isValidCloudinaryImageUrl(screenshotUrl, screenshotPublicId)) {
-      throw new AppError("Invalid payment screenshot URL", 400);
-    }
+      if (!isValidCloudinaryImageUrl(screenshotUrl, screenshotPublicId)) {
+        throw new AppError("Invalid payment screenshot URL", 400);
+      }
 
-    if (isCloudinaryConfigured() && process.env.NODE_ENV !== "test") {
-      await registrationUploadService.verifyUploadedAsset({
-        publicId: screenshotPublicId,
-        secureUrl: screenshotUrl,
-      });
+      if (isCloudinaryConfigured() && process.env.NODE_ENV !== "test") {
+        await registrationUploadService.verifyUploadedAsset({
+          publicId: screenshotPublicId,
+          secureUrl: screenshotUrl,
+        });
+      }
+    } else if (screenshotUrl || screenshotPublicId) {
+      if (!screenshotUrl || !screenshotPublicId) {
+        throw new AppError(
+          "Both payment screenshot URL and public ID are required when attaching payment proof",
+          400,
+        );
+      }
+      if (!isValidCloudinaryPublicId(screenshotPublicId)) {
+        throw new AppError("Invalid payment screenshot public ID", 400);
+      }
+      if (!isValidCloudinaryImageUrl(screenshotUrl, screenshotPublicId)) {
+        throw new AppError("Invalid payment screenshot URL", 400);
+      }
+      if (isCloudinaryConfigured() && process.env.NODE_ENV !== "test") {
+        await registrationUploadService.verifyUploadedAsset({
+          publicId: screenshotPublicId,
+          secureUrl: screenshotUrl,
+        });
+      }
     }
 
     try {
@@ -165,14 +190,19 @@ export const registrationService = {
         },
       };
 
+      const initialStatus = isWaitlistSubmission ? "waitlisted" : "pending";
+      const waitlistedAt = isWaitlistSubmission ? new Date() : null;
+      const baseNote = isWaitlistSubmission
+        ? "Added to waitlist (event at capacity)"
+        : "Initial submission";
       const initialHistory = [
         {
-          action: "submitted",
-          status: "pending",
+          action: isWaitlistSubmission ? "waitlisted" : "submitted",
+          status: initialStatus,
           performedBy: "contributor",
           note: detectionResult.isSuspicious
-            ? `Initial submission (flagged: ${detectionResult.signals.map((s) => s.signal).join(", ")})`
-            : "Initial submission",
+            ? `${baseNote} (flagged: ${detectionResult.signals.map((s) => s.signal).join(", ")})`
+            : baseNote,
           timestamp: new Date(),
         },
       ];
@@ -194,10 +224,20 @@ export const registrationService = {
         paymentScreenshotPublicId: screenshotPublicId,
         accessTokenHash: tokenHash,
         accessTokenIssuedAt: new Date(),
-        status: "pending",
+        status: initialStatus,
+        waitlistedAt,
         suspicionFlags,
         history: initialHistory,
       });
+
+      let waitlistPosition = null;
+      if (isWaitlistSubmission) {
+        await registrationRepository.incrementEventWaitlist(event._id);
+        waitlistPosition = await registrationRepository.getWaitlistPosition(
+          event._id,
+          registration,
+        );
+      }
 
       // Dispatch asynchronous confirmation email non-blockingly
       emailService.sendRegistrationSubmitted(registration, event, club).catch((emailErr) => {
@@ -205,7 +245,13 @@ export const registrationService = {
       });
 
       // Return the raw token once. Never persist or log it.
-      return { id: registration._id, status: registration.status, accessToken: rawToken };
+      return {
+        id: registration._id,
+        status: registration.status,
+        waitlisted: isWaitlistSubmission,
+        waitlistPosition,
+        accessToken: rawToken,
+      };
     } catch (err) {
       if (err.code === 11000) {
         try {
@@ -283,6 +329,13 @@ export const registrationService = {
           secureUrl: screenshotUrl,
         });
       }
+    }
+
+    if (Number(reg.event?.fee || 0) > 0 && !screenshotUrl) {
+      throw new AppError(
+        "Payment screenshot proof is required to complete your registration",
+        400,
+      );
     }
 
     const changes = {};
@@ -473,6 +526,11 @@ export const registrationService = {
     }
     requireRegistrationAccess(reg, accessToken);
 
+    const waitlistPosition =
+      reg.status === "waitlisted"
+        ? await registrationRepository.getWaitlistPosition(reg.event?._id || reg.event, reg)
+        : null;
+
     return {
       id: reg._id,
       status: reg.status,
@@ -480,6 +538,11 @@ export const registrationService = {
       correctionNote: reg.correctionNote,
       lastCorrectionRequestedAt: reg.lastCorrectionRequestedAt,
       resubmittedAt: reg.resubmittedAt,
+      waitlistedAt: reg.waitlistedAt || null,
+      promotedAt: reg.promotedAt || null,
+      cancelledAt: reg.cancelledAt || null,
+      cancellationReason: reg.cancellationReason || null,
+      waitlistPosition,
       history: reg.history || [],
       regNo: reg.regNo,
       studentName: reg.studentName,
@@ -512,6 +575,11 @@ export const registrationService = {
       }
       requireRegistrationAccess(reg, accessToken);
 
+      const waitlistPosition =
+        reg.status === "waitlisted"
+          ? await registrationRepository.getWaitlistPosition(reg.event?._id || reg.event, reg)
+          : null;
+
       const payload = {
         id: reg._id,
         status: reg.status,
@@ -519,6 +587,11 @@ export const registrationService = {
         correctionNote: reg.correctionNote,
         lastCorrectionRequestedAt: reg.lastCorrectionRequestedAt,
         resubmittedAt: reg.resubmittedAt,
+        waitlistedAt: reg.waitlistedAt || null,
+        promotedAt: reg.promotedAt || null,
+        cancelledAt: reg.cancelledAt || null,
+        cancellationReason: reg.cancellationReason || null,
+        waitlistPosition,
         history: reg.history || [],
         regNo: reg.regNo,
         studentName: reg.studentName,
@@ -535,13 +608,13 @@ export const registrationService = {
 
       res.write(`event: status\ndata: ${JSON.stringify(payload)}\n\n`);
 
-      if (["approved", "rejected"].includes(reg.status)) {
+      if (["approved", "rejected", "cancelled"].includes(reg.status)) {
         return res.end();
       }
 
       const unsubscribe = statusEmitter.subscribe(id, (updatedData) => {
         res.write(`event: status\ndata: ${JSON.stringify(updatedData)}\n\n`);
-        if (["approved", "rejected"].includes(updatedData.status)) {
+        if (["approved", "rejected", "cancelled"].includes(updatedData.status)) {
           unsubscribe();
           res.end();
         }

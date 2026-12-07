@@ -16,6 +16,7 @@ interface QueueTableProps {
   onToggleSelect: (id: string) => void;
   onToggleSelectAll: () => void;
   onApprove: (id: string) => void;
+  onPromote?: (id: string) => void;
   onOpenRejectModal: (id: string) => void;
   onOpenCorrectionModal: (id: string) => void;
   onResolveDuplicate?: (
@@ -42,6 +43,7 @@ export function QueueTable({
   onToggleSelect,
   onToggleSelectAll,
   onApprove,
+  onPromote,
   onOpenRejectModal,
   onOpenCorrectionModal,
   onResolveDuplicate,
@@ -111,6 +113,7 @@ export function QueueTable({
           approveError={approveErrors[r._id] || null}
           onToggleSelect={onToggleSelect}
           onApprove={onApprove}
+          onPromote={onPromote}
           onOpenRejectModal={onOpenRejectModal}
           onOpenCorrectionModal={onOpenCorrectionModal}
           onResolveDuplicate={onResolveDuplicate}

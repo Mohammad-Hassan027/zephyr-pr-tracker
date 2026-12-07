@@ -3,6 +3,8 @@ import Event from "../models/Event.js";
 import Club from "../models/Club.js";
 import { requireClub } from "../utils/auth.js";
 import { optionalAuthenticate } from "../middleware/authenticate.js";
+import { withTransaction } from "../utils/transaction.js";
+import registrationReviewService from "../services/registrations/registration-review.service.js";
 import {
   BadRequestError,
   ForbiddenError,
@@ -18,7 +20,19 @@ import {
 
 const router = Router();
 
-function formatEventResponse(eventDoc) {
+function parseCapacityInput(rawCapacity) {
+  if (rawCapacity === undefined) return undefined;
+  if (rawCapacity === null || rawCapacity === "") return null;
+  const num = Number(rawCapacity);
+  if (!Number.isFinite(num) || !Number.isInteger(num) || num < 0) {
+    throw new BadRequestError(
+      "Capacity must be a non-negative integer or null for unlimited",
+    );
+  }
+  return num;
+}
+
+function formatEventResponse(eventDoc, { includeCapacityHistory = false } = {}) {
   const obj = typeof eventDoc.toObject === "function" ? eventDoc.toObject() : { ...eventDoc };
   if (obj.club && typeof obj.club === "object" && obj.club._id) {
     obj.club = {
@@ -27,11 +41,22 @@ function formatEventResponse(eventDoc) {
       slug: obj.club.slug,
     };
   }
-  const { registrationStatus, remainingCapacity, isFull } = getEventRegistrationStatus(obj);
+  if (!includeCapacityHistory) {
+    delete obj.capacityHistory;
+  }
+  const {
+    registrationStatus,
+    remainingCapacity,
+    waitlistedCount,
+    waitlistEnabled,
+    isFull,
+  } = getEventRegistrationStatus(obj);
   return {
     ...obj,
     registrationStatus,
     remainingCapacity,
+    waitlistedCount,
+    waitlistEnabled,
     isFull,
   };
 }
@@ -87,7 +112,11 @@ router.get("/", optionalAuthenticate, async (req, res, next) => {
         )
       : events;
 
-    res.json(visibleEvents.map(formatEventResponse));
+    res.json(
+      visibleEvents.map((ev) =>
+        formatEventResponse(ev, { includeCapacityHistory: isAuthenticated }),
+      ),
+    );
   } catch (err) {
     next(err);
   }
@@ -125,7 +154,7 @@ router.get("/:slug", optionalAuthenticate, async (req, res, next) => {
 
     if (!event) throw new NotFoundError("Event not found");
 
-    res.json(formatEventResponse(event));
+    res.json(formatEventResponse(event, { includeCapacityHistory: isAuthenticated }));
   } catch (err) {
     next(err);
   }
@@ -134,7 +163,17 @@ router.get("/:slug", optionalAuthenticate, async (req, res, next) => {
 // POST /api/events - create event (club admin required)
 router.post("/", requireClub, async (req, res, next) => {
   try {
-    const { name, slug, description, venue, fee, date, capacity, status } = req.body;
+    const {
+      name,
+      slug,
+      description,
+      venue,
+      fee,
+      date,
+      capacity,
+      status,
+      waitlistEnabled,
+    } = req.body;
     if (!name || !slug) {
       throw new BadRequestError("Name and slug are required");
     }
@@ -153,6 +192,9 @@ router.post("/", requireClub, async (req, res, next) => {
       initialStatus = normStatus;
     }
 
+    const parsedCapacity =
+      capacity === undefined ? null : parseCapacityInput(capacity);
+
     const event = await Event.create({
       name,
       slug: String(slug).trim().toLowerCase(),
@@ -160,11 +202,24 @@ router.post("/", requireClub, async (req, res, next) => {
       venue: venue ? String(venue).trim() : "",
       fee: fee ? Number(fee) : 0,
       date: date ? new Date(date) : undefined,
-      capacity: capacity ? Number(capacity) : null,
+      capacity: parsedCapacity,
+      waitlistEnabled: waitlistEnabled === undefined ? true : Boolean(waitlistEnabled),
+      capacityHistory: [
+        {
+          action: "capacity_created",
+          previousCapacity: null,
+          newCapacity: parsedCapacity,
+          approvedCountAtChange: 0,
+          reason: "Initial event capacity configuration",
+          performedBy: req.auth.clubSlug || String(clubId),
+          isOverride: false,
+          timestamp: new Date(),
+        },
+      ],
       status: initialStatus,
       club: clubId,
     });
-    res.status(201).json(event);
+    res.status(201).json(formatEventResponse(event, { includeCapacityHistory: true }));
   } catch (err) {
     if (err.code === 11000) {
       return next(new ConflictError("An event with this slug already exists in your club"));
@@ -177,7 +232,18 @@ router.post("/", requireClub, async (req, res, next) => {
 router.put("/:id", requireClub, async (req, res, next) => {
   try {
     const { id } = req.params;
-    const { name, description, venue, fee, date, capacity, status } = req.body;
+    const {
+      name,
+      description,
+      venue,
+      fee,
+      date,
+      capacity,
+      status,
+      waitlistEnabled,
+      capacityOverride,
+      capacityReason,
+    } = req.body;
 
     const event = await Event.findOne({ _id: id, club: req.auth.clubId });
     if (!event) {
@@ -189,7 +255,53 @@ router.put("/:id", requireClub, async (req, res, next) => {
     if (venue !== undefined) event.venue = String(venue).trim();
     if (fee !== undefined) event.fee = Number(fee) || 0;
     if (date !== undefined) event.date = date ? new Date(date) : undefined;
-    if (capacity !== undefined) event.capacity = capacity ? Number(capacity) : null;
+    if (waitlistEnabled !== undefined) event.waitlistEnabled = Boolean(waitlistEnabled);
+
+    if (capacity !== undefined) {
+      const parsedCapacity = parseCapacityInput(capacity);
+      const previousCapacity = event.capacity ?? null;
+      if (parsedCapacity !== previousCapacity) {
+        const isBelowApproved =
+          parsedCapacity !== null && event.approvedCount > parsedCapacity;
+        if (isBelowApproved && !capacityOverride) {
+          throw new ConflictError(
+            `Cannot reduce capacity to ${parsedCapacity} below ${event.approvedCount} approved registrations without an admin capacity override`,
+            {
+              code: "CAPACITY_BELOW_APPROVED",
+              approvedCount: event.approvedCount,
+              requestedCapacity: parsedCapacity,
+            },
+          );
+        }
+        const trimmedReason =
+          typeof capacityReason === "string" && capacityReason.trim()
+            ? capacityReason.trim()
+            : "Updated via event settings";
+        if (isBelowApproved && (!capacityReason || !String(capacityReason).trim())) {
+          throw new BadRequestError(
+            "An override reason is required when setting capacity below approved attendees",
+          );
+        }
+        event.capacity = parsedCapacity;
+        if (!Array.isArray(event.capacityHistory)) {
+          event.capacityHistory = [];
+        }
+        event.capacityHistory.push({
+          action: capacityOverride || isBelowApproved ? "capacity_override" : "capacity_updated",
+          previousCapacity,
+          newCapacity: parsedCapacity,
+          approvedCountAtChange: event.approvedCount,
+          reason: trimmedReason,
+          performedBy: req.auth.clubSlug || String(req.auth.clubId),
+          isOverride: Boolean(capacityOverride || isBelowApproved),
+          timestamp: new Date(),
+        });
+        if (capacityOverride || isBelowApproved) {
+          event.$locals = { ...(event.$locals || {}), allowCapacityOverride: true };
+        }
+      }
+    }
+
     if (status !== undefined) {
       const normStatus = String(status).trim().toLowerCase();
       if (!["draft", "open", "closed", "completed"].includes(normStatus)) {
@@ -199,7 +311,158 @@ router.put("/:id", requireClub, async (req, res, next) => {
     }
 
     await event.save();
-    return res.json(event);
+    return res.json(formatEventResponse(event, { includeCapacityHistory: true }));
+  } catch (err) {
+    next(err);
+  }
+});
+
+// PATCH /api/events/:id/capacity - admin capacity override with required audit history & optional waitlist promotion
+router.patch("/:id/capacity", requireClub, async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const {
+      capacity,
+      reason,
+      override = true,
+      promoteWaitlist = true,
+      waitlistEnabled,
+    } = req.body || {};
+
+    const trimmedReason = typeof reason === "string" ? reason.trim() : "";
+    if (!trimmedReason) {
+      throw new BadRequestError("An audit reason is required for capacity override");
+    }
+
+    if (capacity === undefined && waitlistEnabled === undefined) {
+      throw new BadRequestError("capacity or waitlistEnabled must be provided");
+    }
+
+    const parsedCapacity =
+      capacity === undefined ? undefined : parseCapacityInput(capacity);
+
+    const outcome = await withTransaction(async (session) => {
+      const event = await Event.findOne({ _id: id, club: req.auth.clubId }).session(
+        session,
+      );
+      if (!event) {
+        throw new NotFoundError("Event not found");
+      }
+
+      const previousCapacity = event.capacity ?? null;
+      const nextCapacity =
+        parsedCapacity === undefined ? previousCapacity : parsedCapacity;
+
+      if (waitlistEnabled !== undefined) {
+        event.waitlistEnabled = Boolean(waitlistEnabled);
+      }
+
+      const isDownwardOverride =
+        nextCapacity !== null && event.approvedCount > nextCapacity;
+      const isOverrideAction = Boolean(override || isDownwardOverride);
+
+      event.capacity = nextCapacity;
+      event.$locals = { ...(event.$locals || {}), allowCapacityOverride: true };
+
+      if (!Array.isArray(event.capacityHistory)) {
+        event.capacityHistory = [];
+      }
+
+      const actor = req.auth.clubSlug || String(req.auth.clubId) || "club_admin";
+      event.capacityHistory.push({
+        action: isOverrideAction ? "capacity_override" : "capacity_updated",
+        previousCapacity,
+        newCapacity: nextCapacity,
+        approvedCountAtChange: event.approvedCount,
+        reason: trimmedReason,
+        performedBy: actor,
+        isOverride: isOverrideAction,
+        timestamp: new Date(),
+      });
+
+      await event.save({ session });
+
+      let promotedRegistrations = [];
+      const hasOpenSeats =
+        nextCapacity === null || nextCapacity > event.approvedCount;
+      if (
+        promoteWaitlist !== false &&
+        event.status === "open" &&
+        hasOpenSeats &&
+        (event.waitlistedCount ?? 0) > 0
+      ) {
+        const maxPromotions =
+          nextCapacity === null
+            ? 100
+            : Math.max(0, nextCapacity - event.approvedCount);
+        promotedRegistrations =
+          await registrationReviewService.promoteWaitlistSlots(event._id, {
+            maxPromotions,
+            session,
+            performedBy: actor,
+          });
+      }
+
+      const refreshed = await Event.findById(event._id).session(session);
+      return {
+        event: refreshed || event,
+        promotedRegistrations,
+      };
+    });
+
+    if (outcome.promotedRegistrations.length > 0) {
+      await registrationReviewService.notifyPromotedRegistrations(
+        outcome.promotedRegistrations,
+      );
+    }
+
+    return res.json({
+      ok: true,
+      message: "Event capacity updated successfully",
+      event: formatEventResponse(outcome.event, {
+        includeCapacityHistory: true,
+      }),
+      promotedCount: outcome.promotedRegistrations.length,
+      promotedRegistrations: outcome.promotedRegistrations.map((p) => ({
+        id: p.id,
+        studentName: p.studentName,
+        studentEmail: p.studentEmail,
+        status: p.status,
+        regNo: p.regNo || null,
+      })),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// GET /api/events/:id/capacity-history - admin capacity override audit history
+router.get("/:id/capacity-history", requireClub, async (req, res, next) => {
+  try {
+    const event = await Event.findOne({
+      _id: req.params.id,
+      club: req.auth.clubId,
+    }).lean();
+    if (!event) {
+      throw new NotFoundError("Event not found");
+    }
+
+    const statusInfo = getEventRegistrationStatus(event);
+    const history = Array.isArray(event.capacityHistory)
+      ? [...event.capacityHistory].sort(
+          (a, b) =>
+            new Date(b.timestamp || 0).getTime() -
+            new Date(a.timestamp || 0).getTime(),
+        )
+      : [];
+
+    return res.json({
+      eventId: event._id,
+      name: event.name,
+      slug: event.slug,
+      ...statusInfo,
+      capacityHistory: history,
+    });
   } catch (err) {
     next(err);
   }

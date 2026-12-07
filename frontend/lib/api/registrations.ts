@@ -154,3 +154,33 @@ export async function resolveDuplicate(
     },
   );
 }
+
+export async function cancelRegistrationByParticipant(
+  id: string,
+  reason?: string,
+  accessToken?: string,
+): Promise<{
+  ok: boolean;
+  message: string;
+  status: string;
+  data: RegistrationStatus;
+  promotedCount?: number;
+}> {
+  const token = accessToken || resolveRegistrationToken(id);
+  const headers: Record<string, string> = {};
+  if (token) {
+    headers["x-registration-token"] = token;
+  }
+  return apiFetch<{
+    ok: boolean;
+    message: string;
+    status: string;
+    data: RegistrationStatus;
+    promotedCount?: number;
+  }>(`/registrations/${id}/cancel`, {
+    method: "POST",
+    body: { reason },
+    headers,
+    params: token ? { token } : undefined,
+  });
+}

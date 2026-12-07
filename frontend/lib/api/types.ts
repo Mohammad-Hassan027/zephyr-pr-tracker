@@ -30,6 +30,18 @@ export type EventClubSummary = {
   slug: string;
 };
 
+export type CapacityHistoryEntry = {
+  _id?: string;
+  action: "capacity_created" | "capacity_updated" | "capacity_override";
+  previousCapacity: number | null;
+  newCapacity: number | null;
+  approvedCountAtChange: number;
+  reason: string;
+  performedBy?: string | null;
+  isOverride?: boolean;
+  timestamp: string;
+};
+
 export type EventItem = {
   _id: string;
   name: string;
@@ -40,11 +52,14 @@ export type EventItem = {
   date?: string | null;
   capacity: number | null;
   approvedCount?: number;
+  waitlistedCount?: number;
+  waitlistEnabled?: boolean;
   status?: "draft" | "open" | "closed" | "completed";
   club?: EventClubSummary | string;
   registrationStatus?: EventRegistrationStatus;
   remainingCapacity?: number | null;
   isFull?: boolean;
+  capacityHistory?: CapacityHistoryEntry[];
 };
 
 export type EventCapacityInfo = {
@@ -65,8 +80,10 @@ export type HistoryItem = {
 
 export type WorkflowStatus =
   | "pending"
+  | "waitlisted"
   | "approved"
   | "rejected"
+  | "cancelled"
   | "needs_correction"
   | "resubmitted"
   | "under_review";
@@ -81,6 +98,11 @@ export type RegistrationStatus = {
   correctionNote?: string | null;
   lastCorrectionRequestedAt?: string | null;
   resubmittedAt?: string | null;
+  waitlistedAt?: string | null;
+  promotedAt?: string | null;
+  cancelledAt?: string | null;
+  cancellationReason?: string | null;
+  waitlistPosition?: number | null;
   history?: HistoryItem[];
   regNo: string | null;
   studentName: string;
@@ -98,6 +120,9 @@ export type RegistrationStatus = {
     venue?: string;
     fee?: number;
     description?: string;
+    capacity?: number | null;
+    approvedCount?: number;
+    waitlistedCount?: number;
   };
   club?: {
     name: string;
@@ -134,8 +159,9 @@ export type SubmitRegistrationForm = {
   eventSlug: string;
   clubSlug?: string;
   referralCode: string;
-  paymentScreenshot: string;
-  paymentScreenshotPublicId: string;
+  paymentScreenshot?: string;
+  paymentScreenshotPublicId?: string;
+  joinWaitlist?: boolean;
 };
 
 export type ResubmitRegistrationForm = {
@@ -151,6 +177,8 @@ export type ResubmitRegistrationForm = {
 export type SubmitRegistrationResponse = {
   id: string;
   status: string;
+  waitlisted?: boolean;
+  waitlistPosition?: number | null;
   accessToken: string;
 };
 
@@ -283,6 +311,7 @@ export type PendingRegistration = {
     description?: string;
     capacity?: number | null;
     approvedCount?: number;
+    waitlistedCount?: number;
   };
 };
 
@@ -311,6 +340,11 @@ export type EventStat = {
   name: string;
   slug: string;
   capacity: number | null;
+  approvedCount?: number;
+  remainingCapacity?: number | null;
+  waitlistedCount?: number;
+  waitlistEnabled?: boolean;
+  isFull?: boolean;
   count: number;
   checkedInCount?: number;
   attendanceRate?: number;

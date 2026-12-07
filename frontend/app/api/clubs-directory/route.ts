@@ -18,6 +18,10 @@ type BackendEvent = {
   fee?: number;
   description?: string;
   status?: string;
+  capacity?: number | null;
+  approvedCount?: number;
+  waitlistedCount?: number;
+  waitlistEnabled?: boolean;
 };
 
 export type ClubDirectoryEntry = {
@@ -31,6 +35,10 @@ export type ClubDirectoryEntry = {
     fee?: number;
     description?: string;
     status?: string;
+    capacity?: number | null;
+    approvedCount?: number;
+    waitlistedCount?: number;
+    waitlistEnabled?: boolean;
   }>;
 };
 
@@ -87,6 +95,10 @@ export async function GET() {
             fee: event.fee ?? 0,
             description: event.description || "",
             status: event.status || "open",
+            capacity: event.capacity ?? null,
+            approvedCount: event.approvedCount ?? 0,
+            waitlistedCount: event.waitlistedCount ?? 0,
+            waitlistEnabled: event.waitlistEnabled !== false,
           })),
         };
       }),

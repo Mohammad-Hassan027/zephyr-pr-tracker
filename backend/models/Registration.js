@@ -22,22 +22,28 @@ const registrationSchema = new mongoose.Schema(
     accessTokenHash: { type: String, select: false, index: true },
     accessTokenIssuedAt: { type: Date, default: null },
 
-    // UPI payment proof, hosted on Cloudinary
-    paymentScreenshot: { type: String, required: true }, // secure_url
-    paymentScreenshotPublicId: { type: String }, // for cleanup on rejection
+    // UPI payment proof, hosted on Cloudinary (optional when joining waitlist without immediate payment)
+    paymentScreenshot: { type: String, default: "" }, // secure_url
+    paymentScreenshotPublicId: { type: String, default: "" }, // for cleanup on rejection
 
     status: {
       type: String,
       enum: [
         "pending",
+        "waitlisted",
         "approved",
         "rejected",
+        "cancelled",
         "needs_correction",
         "resubmitted",
         "under_review",
       ],
       default: "pending",
     },
+    waitlistedAt: { type: Date, default: null },
+    promotedAt: { type: Date, default: null },
+    cancelledAt: { type: Date, default: null },
+    cancellationReason: { type: String, default: null },
     reviewedBy: { type: String, default: null }, // PRMember.code that approved/rejected
     rejectionReason: { type: String, default: null },
     correctionNote: { type: String, default: null },
@@ -145,6 +151,7 @@ registrationSchema.index({ club: 1, status: 1, referralCode: 1 });
 
 // 4. Event capacity check and per-event participation statistics
 registrationSchema.index({ event: 1, status: 1 });
+registrationSchema.index({ event: 1, status: 1, waitlistedAt: 1, createdAt: 1 });
 
 // 5. Attendance & Check-in indexes
 registrationSchema.index({ event: 1, attendanceStatus: 1 });

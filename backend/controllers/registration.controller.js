@@ -1,4 +1,5 @@
 import registrationService from "../services/registrations/registration.service.js";
+import registrationReviewService from "../services/registrations/registration-review.service.js";
 
 export async function createRegistration(req, res, next) {
   try {
@@ -78,6 +79,20 @@ export async function streamRegistrationStatus(req, res, next) {
   }
 }
 
+export async function cancelMyRegistration(req, res, next) {
+  try {
+    const token = req.get("x-registration-token") || req.query.token;
+    const result = await registrationReviewService.cancelRegistration({
+      id: req.params.id,
+      reason: req.body?.reason,
+      accessToken: token,
+    });
+    return res.status(200).json(result);
+  } catch (err) {
+    return next(err);
+  }
+}
+
 export default {
   createRegistration,
   resubmitRegistration,
@@ -85,4 +100,5 @@ export default {
   lookupRegistrations,
   getRegistrationById,
   streamRegistrationStatus,
+  cancelMyRegistration,
 };

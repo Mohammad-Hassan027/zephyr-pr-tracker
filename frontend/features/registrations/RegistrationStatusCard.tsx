@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Copy, Check, MapPin, ExternalLink, Ticket, AlertTriangle, RefreshCw, Eye, Download, Printer } from "@/lib/icons";
 import StatusIcon from "@/components/icons/StatusIcon";
 import type { RegistrationStatus, EntryPassData } from "@/lib/api/types";
-import { resubmitRegistration, uploadPaymentScreenshot } from "@/lib/api/registrations";
+import { resubmitRegistration, uploadPaymentScreenshot, cancelRegistrationByParticipant } from "@/lib/api/registrations";
 import { getEntryPass } from "@/lib/api/check-in";
 import { resolveRegistrationToken } from "@/lib/registration-token";
 
@@ -42,16 +42,52 @@ export function RegistrationStatusCard({
   const [entryPass, setEntryPass] = useState<EntryPassData | null>(null);
   const [passLoading, setPassLoading] = useState(false);
 
+  // Cancellation state
+  const [cancelModalOpen, setCancelModalOpen] = useState(false);
+  const [cancelReason, setCancelReason] = useState("");
+  const [isCancelling, setIsCancelling] = useState(false);
+  const [cancelError, setCancelError] = useState<string | null>(null);
+  const [localCancelledData, setLocalCancelledData] = useState<RegistrationStatus | null>(null);
+
+  const effectiveData = localCancelledData || data;
+
   useEffect(() => {
-    if (data.status === "approved" && data.id) {
+    if (effectiveData.status === "approved" && effectiveData.id) {
       setPassLoading(true);
-      const token = resolveRegistrationToken(data.id) || undefined;
-      getEntryPass(data.id, token)
+      const token = resolveRegistrationToken(effectiveData.id) || undefined;
+      getEntryPass(effectiveData.id, token)
         .then((res) => setEntryPass(res))
         .catch((err) => console.warn("Could not load entry pass QR:", err.message))
         .finally(() => setPassLoading(false));
     }
-  }, [data.status, data.id]);
+  }, [effectiveData.status, effectiveData.id]);
+
+  async function handleConfirmCancel() {
+    if (!effectiveData.id) return;
+    setIsCancelling(true);
+    setCancelError(null);
+    try {
+      const token = resolveRegistrationToken(effectiveData.id) || undefined;
+      const res = await cancelRegistrationByParticipant(
+        effectiveData.id,
+        cancelReason.trim() || undefined,
+        token,
+      );
+      setLocalCancelledData(
+        res.data || {
+          ...effectiveData,
+          status: "cancelled",
+          cancelledAt: new Date().toISOString(),
+          cancellationReason: cancelReason.trim() || "Cancelled by participant",
+        },
+      );
+      setCancelModalOpen(false);
+    } catch (err: any) {
+      setCancelError(err.message || "Failed to cancel registration.");
+    } finally {
+      setIsCancelling(false);
+    }
+  }
 
   async function handleConfirmResubmit() {
     if (!data.id) return;
@@ -104,8 +140,172 @@ export function RegistrationStatusCard({
     }
   }
 
+  const cancelModal = cancelModalOpen ? (
+    <div className="modal-backdrop" role="dialog" aria-modal="true">
+      <div className="modal-panel max-w-sm space-y-3 p-5">
+        <h3 className="font-bold text-sm text-zinc-900">
+          {effectiveData.status === "waitlisted"
+            ? "Leave Event Waitlist?"
+            : "Cancel Registration?"}
+        </h3>
+        <p className="text-xs text-zinc-600 leading-relaxed">
+          {effectiveData.status === "approved"
+            ? "Cancelling your confirmed registration will immediately release your seat and promote the next participant on the waitlist."
+            : "This will cancel your spot and cannot be undone."}
+        </p>
+        <div>
+          <label className="block text-[11px] font-medium text-zinc-600 mb-1">
+            Reason (Optional)
+          </label>
+          <input
+            type="text"
+            placeholder="e.g. Schedule conflict"
+            value={cancelReason}
+            onChange={(e) => setCancelReason(e.target.value)}
+            className="field-input text-xs"
+          />
+        </div>
+        {cancelError && (
+          <div className="rounded bg-rose-50 p-2 text-xs text-rose-700">
+            {cancelError}
+          </div>
+        )}
+        <div className="flex justify-end gap-2 pt-2">
+          <button
+            type="button"
+            onClick={() => setCancelModalOpen(false)}
+            disabled={isCancelling}
+            className="btn-secondary px-3 py-1.5 text-xs"
+          >
+            Keep Spot
+          </button>
+          <button
+            type="button"
+            onClick={handleConfirmCancel}
+            disabled={isCancelling}
+            className="inline-flex min-h-9 items-center justify-center rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-50"
+          >
+            {isCancelling ? "Cancelling..." : "Confirm Cancel"}
+          </button>
+        </div>
+      </div>
+    </div>
+  ) : null;
+
+  // Cancelled State
+  if (effectiveData.status === "cancelled") {
+    return (
+      <main className="mx-auto flex min-h-screen w-full max-w-md items-center justify-center p-3 py-5 sm:p-6">
+        <div className="surface-card w-full p-6 sm:p-8 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-100 pb-3">
+            <StatusIcon status="cancelled" />
+            <span className="font-mono text-[10px] text-zinc-400">CANCELLED</span>
+          </div>
+
+          <div>
+            <h1 className="text-lg font-bold text-zinc-900">
+              Registration Cancelled
+            </h1>
+            <p className="mt-1 break-words text-xs text-zinc-500 leading-relaxed">
+              Your registration for <strong className="text-zinc-800">{effectiveData.event?.name}</strong> has been cancelled and any reserved seat has been released.
+            </p>
+          </div>
+
+          {effectiveData.cancellationReason && (
+            <div className="rounded-lg border border-zinc-200 bg-zinc-50 p-3 text-xs text-zinc-700 space-y-1">
+              <span className="font-semibold uppercase tracking-wider text-[10px] text-zinc-500">
+                Reason:
+              </span>
+              <p className="break-words font-medium">{effectiveData.cancellationReason}</p>
+            </div>
+          )}
+
+          <div className="pt-2">
+            <Link href="/clubs" className="btn-primary w-full py-2 text-xs font-medium block text-center">
+              Browse Events →
+            </Link>
+          </div>
+        </div>
+      </main>
+    );
+  }
+
+  // Waitlisted State
+  if (effectiveData.status === "waitlisted") {
+    return (
+      <main className="mx-auto flex min-h-screen w-full max-w-md items-center justify-center p-3 py-5 sm:p-6">
+        <div className="surface-card w-full p-6 sm:p-8 text-center space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-100 pb-3">
+            <StatusIcon status="waitlisted" />
+            {isLiveConnected && (
+              <span className="flex items-center gap-1.5 font-mono text-[10px] text-emerald-600">
+                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />
+                LIVE WAITLIST
+              </span>
+            )}
+          </div>
+
+          <div className="py-1 space-y-2">
+            {effectiveData.waitlistPosition ? (
+              <div className="inline-flex items-center rounded-full border border-purple-200 bg-purple-50 px-3 py-1 font-mono text-xs font-bold text-purple-800">
+                Queue Position #{effectiveData.waitlistPosition}
+              </div>
+            ) : null}
+            <h1 className="text-lg font-bold text-zinc-900">
+              You&apos;re on the Waitlist
+            </h1>
+            <p className="mt-1 text-xs text-zinc-500 leading-relaxed">
+              <strong className="text-zinc-800">{effectiveData.event?.name}</strong> is currently at capacity. If a registration is cancelled or rejected, or capacity increases, you will be promoted automatically.
+            </p>
+          </div>
+
+          <div className="rounded-lg border border-purple-200 bg-purple-50/60 p-3.5 text-left text-xs space-y-1.5 font-mono">
+            <div className="flex justify-between">
+              <span className="text-zinc-500">Candidate:</span>
+              <span className="text-zinc-900 font-medium">{effectiveData.studentName}</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-zinc-500">Event:</span>
+              <span className="text-zinc-900 font-medium">{effectiveData.event?.name}</span>
+            </div>
+            {effectiveData.waitlistedAt && (
+              <div className="flex justify-between">
+                <span className="text-zinc-500">Joined:</span>
+                <span className="text-zinc-700">
+                  {new Date(effectiveData.waitlistedAt).toLocaleDateString()}
+                </span>
+              </div>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 gap-2 pt-2 sm:grid-cols-2">
+            <button
+              type="button"
+              onClick={onCopy}
+              className="btn-secondary py-2 text-xs font-medium"
+            >
+              {copied ? "✓ Copied Link" : "Copy Waitlist Link"}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setCancelReason("");
+                setCancelError(null);
+                setCancelModalOpen(true);
+              }}
+              className="btn-secondary py-2 text-xs font-medium text-rose-600 hover:bg-rose-50 hover:border-rose-200"
+            >
+              Leave Waitlist
+            </button>
+          </div>
+        </div>
+        {cancelModal}
+      </main>
+    );
+  }
+
   // Needs Correction State
-  if (data.status === "needs_correction") {
+  if (effectiveData.status === "needs_correction") {
     return (
       <main className="mx-auto flex min-h-screen w-full max-w-md items-center justify-center p-3 py-5 sm:p-6">
         <div className="surface-card w-full p-6 sm:p-8 space-y-4">
@@ -119,12 +319,20 @@ export function RegistrationStatusCard({
             )}
           </div>
 
+          {effectiveData.promotedAt && (
+            <div className="rounded-lg border border-purple-300 bg-purple-50 p-3 text-xs text-purple-900 font-medium">
+              🎉 You were promoted from the waitlist! Complete your payment verification below to lock in your spot.
+            </div>
+          )}
+
           <div>
             <h1 className="text-lg font-bold text-zinc-900">
-              Correction Required Before Approval
+              {effectiveData.promotedAt
+                ? "Promoted from Waitlist — Submit Payment"
+                : "Correction Required Before Approval"}
             </h1>
             <p className="mt-1 break-words text-xs text-zinc-500 leading-relaxed">
-              The reviewer has reviewed your registration for <strong className="text-zinc-800">{data.event?.name}</strong> and requested a correction.
+              The reviewer has reviewed your registration for <strong className="text-zinc-800">{effectiveData.event?.name}</strong> and requested a correction.
             </p>
           </div>
 
@@ -284,7 +492,7 @@ export function RegistrationStatusCard({
   }
 
   // Resubmitted state
-  if (data.status === "resubmitted") {
+  if (effectiveData.status === "resubmitted") {
     return (
       <main className="mx-auto flex min-h-screen w-full max-w-md items-center justify-center p-3 py-5 sm:p-6">
         <div className="surface-card w-full p-6 sm:p-8 text-center space-y-4">
@@ -335,13 +543,26 @@ export function RegistrationStatusCard({
               Share Status
             </button>
           </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              setCancelReason("");
+              setCancelError(null);
+              setCancelModalOpen(true);
+            }}
+            className="w-full py-1.5 text-[11px] font-medium text-rose-600 hover:underline"
+          >
+            Cancel Registration
+          </button>
         </div>
+        {cancelModal}
       </main>
     );
   }
 
   // Pending state
-  if (data.status === "pending") {
+  if (effectiveData.status === "pending") {
     return (
       <main className="mx-auto flex min-h-screen w-full max-w-md items-center justify-center p-3 py-5 sm:p-6">
         <div className="surface-card w-full p-6 sm:p-8 text-center space-y-4">
@@ -398,13 +619,26 @@ export function RegistrationStatusCard({
               Share Status
             </button>
           </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              setCancelReason("");
+              setCancelError(null);
+              setCancelModalOpen(true);
+            }}
+            className="w-full py-1.5 text-[11px] font-medium text-rose-600 hover:underline"
+          >
+            Cancel Registration
+          </button>
         </div>
+        {cancelModal}
       </main>
     );
   }
 
   // Rejected state
-  if (data.status === "rejected") {
+  if (effectiveData.status === "rejected") {
     const reapplyUrl = data.club?.slug
       ? `/register/${data.club.slug}?event=${data.event?.slug || ""}&email=${encodeURIComponent(data.studentEmail || "")}&name=${encodeURIComponent(data.studentName || "")}`
       : "/clubs";
@@ -576,8 +810,21 @@ export function RegistrationStatusCard({
               Share WhatsApp
             </button>
           </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              setCancelReason("");
+              setCancelError(null);
+              setCancelModalOpen(true);
+            }}
+            className="w-full py-1.5 text-[11px] font-medium text-rose-600 hover:underline"
+          >
+            Cancel Registration &amp; Release Seat
+          </button>
         </div>
       </div>
+      {cancelModal}
     </main>
   );
 }

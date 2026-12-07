@@ -103,3 +103,27 @@ export async function bulkRejectRegistrations(
     body: { ids, reason },
   });
 }
+
+export async function promoteWaitlistedRegistration(
+  id: string,
+  reviewerCode?: string
+): Promise<any> {
+  const url = reviewerCode
+    ? `/api/pr/registrations/${id}/promote`
+    : `/api/admin/registrations/${id}/promote`;
+  return apiFetch<any>(url, { method: "POST" });
+}
+
+export async function cancelRegistrationByReviewer(
+  id: string,
+  reviewerCode?: string,
+  reason?: string
+): Promise<any> {
+  const url = reviewerCode
+    ? `/api/pr/registrations/${id}/cancel`
+    : `/api/admin/registrations/${id}/cancel`;
+  return apiFetch<any>(url, {
+    method: "PATCH",
+    body: { reason },
+  });
+}

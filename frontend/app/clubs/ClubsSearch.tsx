@@ -150,6 +150,13 @@ export default function ClubsSearch({
                       <div className={`grid gap-2 ${isLargeBento ? "sm:grid-cols-2" : "grid-cols-1"}`}>
                         {club.events.map((event) => {
                           const formattedDate = formatEventDate(event.date);
+                          const hasCap =
+                            event.capacity !== null && event.capacity !== undefined;
+                          const approved = event.approvedCount ?? 0;
+                          const remaining = hasCap
+                            ? Math.max(0, Number(event.capacity) - approved)
+                            : null;
+                          const isFull = hasCap && remaining === 0;
                           return (
                             <Link
                               key={event.slug}
@@ -160,9 +167,26 @@ export default function ClubsSearch({
                                 <span className="min-w-0 break-words font-medium text-zinc-900 group-hover:text-brand-700 transition">
                                   {event.title}
                                 </span>
-                                <span className="shrink-0 rounded border border-brand-200/60 bg-brand-50 px-1.5 py-0.5 font-mono font-semibold text-brand-700">
-                                  {event.fee ? `₹${event.fee}` : "Free"}
-                                </span>
+                                <div className="flex shrink-0 items-center gap-1.5">
+                                  {hasCap && (
+                                    <span
+                                      className={`rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
+                                        isFull
+                                          ? "border-purple-200 bg-purple-50 text-purple-700"
+                                          : "border-emerald-200 bg-emerald-50 text-emerald-700"
+                                      }`}
+                                    >
+                                      {isFull
+                                        ? event.waitlistEnabled !== false
+                                          ? "Full · Waitlist"
+                                          : "Full"
+                                        : `${remaining} left`}
+                                    </span>
+                                  )}
+                                  <span className="rounded border border-brand-200/60 bg-brand-50 px-1.5 py-0.5 font-mono font-semibold text-brand-700">
+                                    {event.fee ? `₹${event.fee}` : "Free"}
+                                  </span>
+                                </div>
                               </div>
 
                               <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-zinc-500 font-mono">

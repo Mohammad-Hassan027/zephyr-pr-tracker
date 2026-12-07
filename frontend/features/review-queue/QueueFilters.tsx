@@ -72,6 +72,7 @@ export function QueueFilters({
           >
             <option value="">All Workflow Queue</option>
             <option value="pending">Pending Review</option>
+            <option value="waitlisted">Waitlisted</option>
             <option value="resubmitted">Resubmitted</option>
             <option value="needs_correction">Needs Correction</option>
           </select>

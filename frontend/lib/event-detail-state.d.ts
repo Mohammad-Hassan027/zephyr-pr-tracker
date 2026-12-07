@@ -15,6 +15,8 @@ export type EventDetailState = {
   hasCapacityLimit: boolean;
   capacity: number | null;
   approvedCount: number;
+  waitlistedCount: number;
+  waitlistEnabled: boolean;
   remainingSpots: number | null;
   capacityPercentage: number;
   capacityLabel: string;
@@ -23,6 +25,7 @@ export type EventDetailState = {
   registrationStatusLabel: string;
   registrationStatusDescription: string;
   canRegister: boolean;
+  canJoinWaitlist: boolean;
   ctaLabel: string;
   preservedReferralCode: string;
   registerHref: string;

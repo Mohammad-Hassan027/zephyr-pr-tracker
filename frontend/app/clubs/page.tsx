@@ -22,6 +22,10 @@ type BackendEvent = {
   fee?: number;
   description?: string;
   status?: string;
+  capacity?: number | null;
+  approvedCount?: number;
+  waitlistedCount?: number;
+  waitlistEnabled?: boolean;
 };
 
 async function getClubsDirectory(): Promise<ClubDirectoryEntry[]> {
@@ -71,6 +75,10 @@ async function getClubsDirectory(): Promise<ClubDirectoryEntry[]> {
               fee: event.fee ?? 0,
               description: event.description || "",
               status: event.status || "open",
+              capacity: event.capacity ?? null,
+              approvedCount: event.approvedCount ?? 0,
+              waitlistedCount: event.waitlistedCount ?? 0,
+              waitlistEnabled: event.waitlistEnabled !== false,
             })),
           };
         } catch {

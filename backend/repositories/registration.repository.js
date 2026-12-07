@@ -106,20 +106,75 @@ export const registrationRepository = {
    * Used by the UI to show remaining seats and the admin consistency check.
    *
    * @param {string|ObjectId} eventId
-   * @returns {Promise<{capacity: number|null, approvedCount: number, remaining: number|null, isFull: boolean}|null>}
+   * @returns {Promise<{capacity: number|null, approvedCount: number, waitlistedCount: number, waitlistEnabled: boolean, remaining: number|null, isFull: boolean}|null>}
    */
-  async getEventCapacityInfo(eventId) {
+  async getEventCapacityInfo(eventId, session = null) {
     if (!eventId) return null;
-    const event = await Event.findById(eventId).select("capacity approvedCount").lean();
+    const query = Event.findById(eventId).select("capacity approvedCount waitlistedCount waitlistEnabled");
+    if (session) query.session(session);
+    const event = await query.lean();
     if (!event) return null;
     const remaining =
       event.capacity === null ? null : Math.max(0, event.capacity - event.approvedCount);
     return {
       capacity: event.capacity,
       approvedCount: event.approvedCount,
+      waitlistedCount: event.waitlistedCount ?? 0,
+      waitlistEnabled: event.waitlistEnabled !== false,
       remaining,
       isFull: event.capacity !== null && event.approvedCount >= event.capacity,
     };
+  },
+
+  async incrementEventWaitlist(eventId, session = null) {
+    if (!eventId) return null;
+    const queryOptions = { new: true };
+    if (session) queryOptions.session = session;
+    return Event.findByIdAndUpdate(
+      eventId,
+      { $inc: { waitlistedCount: 1 } },
+      queryOptions
+    );
+  },
+
+  async decrementEventWaitlist(eventId, session = null) {
+    if (!eventId) return null;
+    const queryOptions = { new: true };
+    if (session) queryOptions.session = session;
+    return Event.findOneAndUpdate(
+      { _id: eventId, waitlistedCount: { $gt: 0 } },
+      { $inc: { waitlistedCount: -1 } },
+      queryOptions
+    );
+  },
+
+  async findNextWaitlistedRegistration(eventId, session = null) {
+    if (!eventId) return null;
+    const query = Registration.findOne({
+      event: eventId,
+      status: "waitlisted",
+    }).sort({ waitlistedAt: 1, createdAt: 1 });
+    if (session) query.session(session);
+    return query;
+  },
+
+  async getWaitlistPosition(eventId, registration, session = null) {
+    if (!eventId || !registration || registration.status !== "waitlisted") {
+      return null;
+    }
+    const refTime = registration.waitlistedAt || registration.createdAt || new Date();
+    const query = Registration.countDocuments({
+      event: eventId,
+      status: "waitlisted",
+      $or: [
+        { waitlistedAt: { $lt: refTime } },
+        { waitlistedAt: refTime, _id: { $lte: registration._id } },
+        { waitlistedAt: null, createdAt: { $lte: refTime } },
+      ],
+    });
+    if (session) query.session(session);
+    const count = await query;
+    return Math.max(1, count);
   },
 
   async countApprovedRegistrationsForEvent(eventId, session = null) {
@@ -152,7 +207,7 @@ export const registrationRepository = {
     if (selectAccessToken) query = query.select("+accessTokenHash");
     if (populate) {
       query = query
-        .populate("event", "name slug date venue fee description capacity approvedCount")
+        .populate("event", "name slug date venue fee description capacity approvedCount waitlistedCount waitlistEnabled")
         .populate("club", "name slug email");
     }
     if (session) {
@@ -165,7 +220,7 @@ export const registrationRepository = {
     let query = Registration.find(filter);
     if (populate) {
       query = query
-        .populate("event", "name slug date venue fee description capacity approvedCount")
+        .populate("event", "name slug date venue fee description capacity approvedCount waitlistedCount waitlistEnabled")
         .populate("club", "name slug email");
     }
     return query.sort({ createdAt: -1 }).lean();
@@ -175,7 +230,7 @@ export const registrationRepository = {
     const [total, items] = await Promise.all([
       Registration.countDocuments(filter),
       Registration.find(filter)
-        .populate(populate, "name slug venue fee date capacity approvedCount")
+        .populate(populate, "name slug venue fee date capacity approvedCount waitlistedCount waitlistEnabled")
         .sort({ createdAt: 1 })
         .skip(skip)
         .limit(limit)

@@ -20,7 +20,9 @@ interface QueueRowProps {
   isBulkBusy: boolean;
   approveError?: string | null; // EVENT_FULL or other per-row approve error
   onToggleSelect: (id: string) => void;
+  onToggleSelectAll?: () => void;
   onApprove: (id: string) => void;
+  onPromote?: (id: string) => void;
   onOpenRejectModal: (id: string) => void;
   onOpenCorrectionModal: (id: string) => void;
   onResolveDuplicate?: (
@@ -78,6 +80,7 @@ export function QueueRow({
   approveError,
   onToggleSelect,
   onApprove,
+  onPromote,
   onOpenRejectModal,
   onOpenCorrectionModal,
   onResolveDuplicate,
@@ -285,57 +288,94 @@ export function QueueRow({
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={() => onZoom(r.paymentScreenshot)}
-          aria-label={`Inspect payment screenshot for ${r.studentName}`}
-          className="group relative h-20 w-20 shrink-0 cursor-pointer overflow-hidden rounded-lg border border-zinc-200 shadow-subtle transition hover:border-zinc-400 focus:outline-none focus:ring-2 focus:ring-brand-500/30"
-        >
-          <Image
-            src={r.paymentScreenshot}
-            alt="UPI screenshot"
-            width={80}
-            height={80}
-            loading="lazy"
-            className="h-full w-full object-cover group-hover:scale-105 transition duration-200"
-          />
-          <div className="absolute inset-0 bg-zinc-950/50 opacity-0 group-hover:opacity-100 transition flex items-center justify-center text-white text-[10px] font-medium gap-1">
-            <ZoomIn size={14} aria-hidden="true" />
-            <span>Inspect</span>
+        {r.paymentScreenshot ? (
+          <button
+            type="button"
+            onClick={() => onZoom(r.paymentScreenshot)}
+            aria-label={`Inspect payment screenshot for ${r.studentName}`}
+            className="group relative h-20 w-20 shrink-0 cursor-pointer overflow-hidden rounded-lg border border-zinc-200 shadow-subtle transition hover:border-zinc-400 focus:outline-none focus:ring-2 focus:ring-brand-500/30"
+          >
+            <Image
+              src={r.paymentScreenshot}
+              alt="UPI screenshot"
+              width={80}
+              height={80}
+              loading="lazy"
+              className="h-full w-full object-cover group-hover:scale-105 transition duration-200"
+            />
+            <div className="absolute inset-0 bg-zinc-950/50 opacity-0 group-hover:opacity-100 transition flex items-center justify-center text-white text-[10px] font-medium gap-1">
+              <ZoomIn size={14} aria-hidden="true" />
+              <span>Inspect</span>
+            </div>
+          </button>
+        ) : (
+          <div className="flex h-20 w-20 shrink-0 flex-col items-center justify-center rounded-lg border border-dashed border-purple-200 bg-purple-50/70 p-2 text-center text-[10px] font-mono text-purple-700">
+            <Clock size={14} className="mb-1 text-purple-500" aria-hidden="true" />
+            <span>Waitlist</span>
           </div>
-        </button>
+        )}
       </div>
 
       {/* Review Action Buttons */}
       <div className="mt-3.5 grid grid-cols-1 gap-2 border-t border-zinc-100 pt-3 min-[420px]:grid-cols-3">
-        {/* Approve — disabled and titled when event is full */}
-        <button
-          disabled={isActionDisabled || isFull}
-          onClick={() => onApprove(r._id)}
-          title={isFull ? "Event has reached maximum capacity" : undefined}
-          className={`inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition ${
-            isFull
-              ? "bg-zinc-100 border border-zinc-200 text-zinc-400 cursor-not-allowed"
-              : "btn-primary"
-          }`}
-        >
-          {isBusy ? (
-            <>
-              <RefreshCw size={14} className="shrink-0 animate-spin" aria-hidden="true" />
-              <span>Approving...</span>
-            </>
-          ) : isFull ? (
-            <>
-              <Users size={14} className="shrink-0" aria-hidden="true" />
-              <span>Event Full</span>
-            </>
-          ) : (
-            <>
-              <CheckCircle2 size={14} className="shrink-0" aria-hidden="true" />
-              <span>Approve</span>
-            </>
-          )}
-        </button>
+        {/* Approve / Promote — disabled and titled when event is full */}
+        {currentStatus === "waitlisted" && onPromote ? (
+          <button
+            disabled={isActionDisabled || isFull}
+            onClick={() => onPromote(r._id)}
+            title={isFull ? "Event has reached maximum capacity" : "Promote from waitlist"}
+            className={`inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition ${
+              isFull
+                ? "bg-zinc-100 border border-zinc-200 text-zinc-400 cursor-not-allowed"
+                : "btn-primary"
+            }`}
+          >
+            {isBusy ? (
+              <>
+                <RefreshCw size={14} className="shrink-0 animate-spin" aria-hidden="true" />
+                <span>Promoting...</span>
+              </>
+            ) : isFull ? (
+              <>
+                <Users size={14} className="shrink-0" aria-hidden="true" />
+                <span>Event Full</span>
+              </>
+            ) : (
+              <>
+                <CheckCircle2 size={14} className="shrink-0" aria-hidden="true" />
+                <span>Promote</span>
+              </>
+            )}
+          </button>
+        ) : (
+          <button
+            disabled={isActionDisabled || isFull}
+            onClick={() => onApprove(r._id)}
+            title={isFull ? "Event has reached maximum capacity" : undefined}
+            className={`inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition ${
+              isFull
+                ? "bg-zinc-100 border border-zinc-200 text-zinc-400 cursor-not-allowed"
+                : "btn-primary"
+            }`}
+          >
+            {isBusy ? (
+              <>
+                <RefreshCw size={14} className="shrink-0 animate-spin" aria-hidden="true" />
+                <span>Approving...</span>
+              </>
+            ) : isFull ? (
+              <>
+                <Users size={14} className="shrink-0" aria-hidden="true" />
+                <span>Event Full</span>
+              </>
+            ) : (
+              <>
+                <CheckCircle2 size={14} className="shrink-0" aria-hidden="true" />
+                <span>Approve</span>
+              </>
+            )}
+          </button>
+        )}
 
         <button
           disabled={isActionDisabled}

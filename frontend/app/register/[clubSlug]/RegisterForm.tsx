@@ -15,7 +15,10 @@ import {
   isEventPubliclyVisible,
   isEventRegistrationOpen,
 } from "@/lib/event-lifecycle";
-import { getRegistrationFormState } from "@/lib/register-form-state";
+import {
+  getRegistrationFormState,
+  isEventAtCapacity,
+} from "@/lib/register-form-state";
 import type { EventItem } from "@/lib/api/events";
 
 type ClubDetails = {
@@ -58,6 +61,7 @@ export default function RegisterForm({
     initialData: initialEvents,
     initialDataUpdatedAt: 0,
     staleTime: 10_000,
+    refetchInterval: 15_000,
     refetchOnWindowFocus: true,
   });
 
@@ -97,6 +101,8 @@ export default function RegisterForm({
     registerableEvents,
     hasOpenEvents,
     selectedEvent,
+    isSelectedEventFull,
+    isSelectedEventWaitlist,
     requestedEventWasClosed,
     preservedReferralCode,
     clubDirectoryHref,
@@ -232,7 +238,7 @@ export default function RegisterForm({
       return;
     }
 
-    if (!screenshot) {
+    if (!screenshot && !isSelectedEventWaitlist) {
       setErrorMsg("Please attach your UPI payment screenshot proof");
       setStatus("error");
       return;
@@ -241,14 +247,17 @@ export default function RegisterForm({
     isSubmittingRef.current = true;
     setErrorMsg("");
     setConflictRegId(null);
-    setStatus("uploading");
+    setStatus(screenshot ? "uploading" : "submitting");
 
     try {
-      const upload = await uploadPaymentScreenshot(screenshot);
+      const upload = screenshot
+        ? await uploadPaymentScreenshot(screenshot)
+        : { paymentScreenshot: "", paymentScreenshotPublicId: "" };
       setStatus("submitting");
       const res = await submitRegistration({
         ...form,
         clubSlug,
+        joinWaitlist: isSelectedEventWaitlist,
         ...upload,
       });
 
@@ -417,11 +426,24 @@ export default function RegisterForm({
                   className="field-input text-sm"
                 >
                   <option value="">Choose an event</option>
-                  {registerableEvents.map((ev) => (
-                    <option key={ev.slug} value={ev.slug}>
-                      {ev.name} {ev.fee ? `(₹${ev.fee})` : "(Free entry)"}
-                    </option>
-                  ))}
+                  {registerableEvents.map((ev) => {
+                    const hasCap = ev.capacity !== null && ev.capacity !== undefined;
+                    const remaining = hasCap
+                      ? Math.max(0, Number(ev.capacity) - (ev.approvedCount ?? 0))
+                      : null;
+                    const full = isEventAtCapacity(ev);
+                    const seatText = full
+                      ? "Full — Waitlist"
+                      : hasCap
+                        ? `${remaining} seats left`
+                        : null;
+                    const feeText = ev.fee ? `₹${ev.fee}` : "Free entry";
+                    return (
+                      <option key={ev.slug} value={ev.slug}>
+                        {ev.name} ({feeText}{seatText ? ` · ${seatText}` : ""})
+                      </option>
+                    );
+                  })}
                 </select>
               </div>
 
@@ -429,9 +451,24 @@ export default function RegisterForm({
               <div className="rounded-lg border border-zinc-200/90 bg-zinc-50/70 p-3.5 text-xs text-zinc-600 space-y-1.5 font-sans">
                 <div className="flex flex-col gap-2 font-semibold text-zinc-900 min-[420px]:flex-row min-[420px]:items-center min-[420px]:justify-between">
                   <span className="min-w-0 break-words">{selectedEvent.name}</span>
-                  <span className="self-start rounded border border-brand-200/60 bg-brand-50 px-2 py-0.5 font-mono text-brand-700">
-                    {selectedEvent.fee ? `₹${selectedEvent.fee}` : "Free"}
-                  </span>
+                  <div className="flex flex-wrap items-center gap-1.5 self-start">
+                    {selectedEvent.capacity !== null && selectedEvent.capacity !== undefined && (
+                      <span
+                        className={`rounded border px-2 py-0.5 font-mono text-[11px] font-semibold ${
+                          isSelectedEventFull
+                            ? "border-purple-200 bg-purple-50 text-purple-700"
+                            : "border-emerald-200 bg-emerald-50 text-emerald-700"
+                        }`}
+                      >
+                        {isSelectedEventFull
+                          ? "Full · Waitlist Open"
+                          : `${Math.max(0, Number(selectedEvent.capacity) - (selectedEvent.approvedCount ?? 0))} / ${selectedEvent.capacity} seats left`}
+                      </span>
+                    )}
+                    <span className="rounded border border-brand-200/60 bg-brand-50 px-2 py-0.5 font-mono text-brand-700">
+                      {selectedEvent.fee ? `₹${selectedEvent.fee}` : "Free"}
+                    </span>
+                  </div>
                 </div>
                 <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-zinc-500 font-mono">
                   {selectedEvent.venue && <span className="break-words">📍 {selectedEvent.venue}</span>}
@@ -444,6 +481,21 @@ export default function RegisterForm({
                     {selectedEvent.description}
                   </p>
                 )}
+              </div>
+            )}
+
+            {isSelectedEventWaitlist && (
+              <div className="rounded-lg border border-purple-200 bg-purple-50/90 p-3.5 text-xs text-purple-900 space-y-1">
+                <p className="font-semibold text-purple-950">
+                  Event at Maximum Capacity — Joining Waitlist
+                </p>
+                <p className="text-[11px] text-purple-800 leading-relaxed">
+                  All confirmed seats are currently filled. Submitting will place you in the waitlist queue
+                  {(selectedEvent?.waitlistedCount ?? 0) > 0
+                    ? ` (${selectedEvent?.waitlistedCount} currently waiting)`
+                    : ""}
+                  . You will be promoted automatically if a spot opens. Payment proof is optional while on the waitlist.
+                </p>
               </div>
             )}
 
@@ -527,12 +579,12 @@ export default function RegisterForm({
 
             <div>
               <label className="block text-xs font-medium text-zinc-500 mb-1">
-                UPI Payment Screenshot
+                UPI Payment Screenshot {isSelectedEventWaitlist ? "(Optional on waitlist)" : ""}
               </label>
               <div className="rounded-lg border border-dashed border-zinc-300 bg-zinc-50/50 p-3 text-center sm:p-4">
                 <input
                   ref={fileInputRef}
-                  required
+                  required={!isSelectedEventWaitlist}
                   type="file"
                   accept="image/*"
                   onChange={(e) => handleFile(e.target.files?.[0] || null)}
@@ -594,7 +646,9 @@ export default function RegisterForm({
                       ? "Select an Event to Continue"
                       : !isEventRegistrationOpen(selectedEvent)
                         ? "Registration Closed for this Event"
-                        : "Submit Registration for Verification →"}
+                        : isSelectedEventWaitlist
+                          ? "Join Waitlist →"
+                          : "Submit Registration for Verification →"}
             </button>
         </form>
         )}

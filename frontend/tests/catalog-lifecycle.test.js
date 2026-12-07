@@ -304,6 +304,8 @@ async function runTests() {
       fee: 200,
       capacity: 25,
       approvedCount: 25,
+      waitlistedCount: 4,
+      waitlistEnabled: true,
       description: "Sold out summit.",
       status: "open",
       club: { name: "Alpha Tech Club", slug: "alpha-tech" },
@@ -315,8 +317,67 @@ async function runTests() {
       fullDetail.registrationStatusLabel === "Capacity Full" &&
       fullDetail.capacityLabel === "25 / 25 spots filled (Full)" &&
       fullDetail.canRegister === false &&
-      fullDetail.ctaLabel === "Registration Full",
-    "Full capacity event disables registration CTA and reports Capacity Full",
+      fullDetail.canJoinWaitlist === true &&
+      fullDetail.waitlistedCount === 4 &&
+      fullDetail.ctaLabel === "Join Waitlist" &&
+      fullDetail.registerHref === "/register/alpha-tech?event=full-summit&waitlist=1",
+    "Full capacity event with waitlist enabled enables Join Waitlist CTA",
+  );
+
+  const fullNoWaitlistDetail = getEventDetailState({
+    event: {
+      _id: "ev3b",
+      name: "Full Closed Summit",
+      slug: "full-closed-summit",
+      date: futureDate,
+      venue: "Hall B",
+      fee: 200,
+      capacity: 25,
+      approvedCount: 25,
+      waitlistEnabled: false,
+      status: "open",
+      club: { name: "Alpha Tech Club", slug: "alpha-tech" },
+    },
+    now,
+  });
+  assertCondition(
+    fullNoWaitlistDetail.registrationStatus === "full" &&
+      fullNoWaitlistDetail.canRegister === false &&
+      fullNoWaitlistDetail.canJoinWaitlist === false &&
+      fullNoWaitlistDetail.ctaLabel === "Registration Full",
+    "Full capacity event with waitlist disabled disables CTA and reports Registration Full",
+  );
+
+  const fullWaitlistFormState = getRegistrationFormState({
+    events: [
+      {
+        slug: "full-summit",
+        name: "Full Summit",
+        status: "open",
+        date: futureDate,
+        capacity: 10,
+        approvedCount: 10,
+        waitlistEnabled: true,
+      },
+      {
+        slug: "full-disabled",
+        name: "Full Disabled",
+        status: "open",
+        date: futureDate,
+        capacity: 10,
+        approvedCount: 10,
+        waitlistEnabled: false,
+      },
+    ],
+    selectedEventSlug: "full-summit",
+    isEventOpen: (ev) => isEventRegistrationOpen(ev, now),
+  });
+  assertCondition(
+    fullWaitlistFormState.registerableEvents.length === 1 &&
+      fullWaitlistFormState.isSelectedEventFull === true &&
+      fullWaitlistFormState.isSelectedEventWaitlist === true &&
+      fullWaitlistFormState.canSubmit === true,
+    "RegisterForm state allows waitlist submission for full events when waitlistEnabled is true and excludes waitlistEnabled=false",
   );
 
   const closedDetail = getEventDetailState({

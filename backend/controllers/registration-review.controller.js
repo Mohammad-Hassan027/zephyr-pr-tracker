@@ -79,6 +79,31 @@ export async function resolveDuplicate(req, res, next) {
   }
 }
 
+export async function cancelRegistrationByReviewer(req, res, next) {
+  try {
+    const result = await registrationReviewService.cancelRegistration({
+      id: req.params.id,
+      reason: req.body?.reason,
+      auth: req.auth,
+    });
+    return res.status(200).json(result);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function promoteRegistration(req, res, next) {
+  try {
+    const result = await registrationReviewService.promoteWaitlistedRegistration({
+      id: req.params.id,
+      auth: req.auth,
+    });
+    return res.status(200).json(result);
+  } catch (err) {
+    return next(err);
+  }
+}
+
 export default {
   approveRegistration,
   rejectRegistration,
@@ -86,4 +111,6 @@ export default {
   bulkApprove,
   bulkReject,
   resolveDuplicate,
+  cancelRegistrationByReviewer,
+  promoteRegistration,
 };

@@ -1,0 +1,470 @@
+/**
+ * waitlist.capacity.test.js
+ *
+ * End-to-end integration tests for Capacity & Waitlist Management:
+ * 1. Maximum capacity, live remaining-seat count, and automatic 'full' state.
+ * 2. Waitlist registration when event is full (FIFO queue, optional proof, waitlistEnabled=false rejection).
+ * 3. Automatic waitlist promotion on rejection of an approved registration.
+ * 4. Automatic waitlist promotion on participant self-cancellation & reviewer cancellation.
+ * 5. Paid event waitlist promotion flow (needs_correction -> resubmit -> approve).
+ * 6. Admin capacity override (upward with auto-promotion & downward below approvedCount) with audit history.
+ */
+
+import { describe, it, before, after } from "node:test";
+import assert from "node:assert/strict";
+import http from "node:http";
+import express from "express";
+
+import { setupTestDb, teardownTestDb } from "./setup-test-db.js";
+import { createSessionToken } from "../utils/auth.js";
+import errorHandler from "../middleware/errorHandler.js";
+import eventsRoutes from "../routes/events.js";
+import registrationsRoutes from "../routes/registrations.js";
+import Club from "../models/Club.js";
+import Event from "../models/Event.js";
+import Registration from "../models/Registration.js";
+
+describe("Capacity & Waitlist Management Suite", () => {
+  let server;
+  let baseUrl;
+  let club;
+  let adminToken;
+
+  before(async () => {
+    await setupTestDb();
+    await Club.deleteMany({});
+    await Event.deleteMany({});
+    await Registration.deleteMany({});
+
+    club = await Club.create({
+      name: "Capacity Test Club",
+      slug: "cap-test-club",
+      email: "captest@example.com",
+      passwordHash: "hash123",
+      status: "approved",
+    });
+
+    adminToken = createSessionToken({
+      role: "club",
+      clubId: club._id.toString(),
+      clubSlug: club.slug,
+    });
+
+    const app = express();
+    app.use(express.json());
+    app.use("/api/events", eventsRoutes);
+    app.use("/api/registrations", registrationsRoutes);
+    app.use(errorHandler);
+
+    server = http.createServer(app);
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    baseUrl = `http://127.0.0.1:${server.address().port}/api`;
+  });
+
+  after(async () => {
+    if (server) {
+      server.closeAllConnections?.();
+      await new Promise((resolve) => server.close(resolve));
+    }
+    await teardownTestDb();
+  });
+
+  it("1. Tracks remaining seats, auto-switches to full, enqueues waitlist, and promotes on reject/cancel", async () => {
+    const futureDate = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString();
+
+    // Create free capped event (capacity = 2)
+    const createRes = await fetch(`${baseUrl}/events`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({
+        name: "Waitlist Free Summit",
+        slug: "waitlist-free-summit",
+        date: futureDate,
+        venue: "Main Hall",
+        fee: 0,
+        capacity: 2,
+      }),
+    });
+    assert.equal(createRes.status, 201);
+
+    // Verify initial live capacity state
+    let detailRes = await fetch(`${baseUrl}/events/waitlist-free-summit?club=${club.slug}`);
+    assert.equal(detailRes.status, 200);
+    let detail = await detailRes.json();
+    assert.equal(detail.capacity, 2);
+    assert.equal(detail.approvedCount, 0);
+    assert.equal(detail.remainingCapacity, 2);
+    assert.equal(detail.isFull, false);
+    assert.equal(detail.registrationStatus, "open");
+    assert.equal(detail.capacityHistory, undefined, "Public response must not leak capacityHistory");
+
+    // Submit and approve 2 attendees to fill capacity
+    const submitApproved = async (idx) => {
+      const regRes = await fetch(`${baseUrl}/registrations`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          studentName: `Student ${idx}`,
+          studentEmail: `student${idx}@example.com`,
+          studentPhone: `987654320${idx}`,
+          college: "Test Institute",
+          amount: 0,
+          clubSlug: club.slug,
+          eventSlug: "waitlist-free-summit",
+          paymentScreenshot: `https://res.cloudinary.com/demo/image/upload/v1/zephyr-payments/free_${idx}.png`,
+          paymentScreenshotPublicId: `zephyr-payments/free_${idx}`,
+        }),
+      });
+      assert.equal(regRes.status, 201);
+      const regBody = await regRes.json();
+      assert.equal(regBody.status, "pending");
+
+      const appRes = await fetch(`${baseUrl}/registrations/${regBody.id}/approve`, {
+        method: "PATCH",
+        headers: { Authorization: `Bearer ${adminToken}` },
+      });
+      assert.equal(appRes.status, 200);
+      return regBody;
+    };
+
+    const s1 = await submitApproved(1);
+    const s2 = await submitApproved(2);
+
+    // Event should automatically report full state
+    detailRes = await fetch(`${baseUrl}/events/waitlist-free-summit?club=${club.slug}`);
+    detail = await detailRes.json();
+    assert.equal(detail.approvedCount, 2);
+    assert.equal(detail.remainingCapacity, 0);
+    assert.equal(detail.isFull, true);
+    assert.equal(detail.registrationStatus, "full");
+
+    // 3rd and 4th registrations join waitlist WITHOUT payment screenshot
+    const submitWaitlist = async (idx) => {
+      const res = await fetch(`${baseUrl}/registrations`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          studentName: `Waitlist ${idx}`,
+          studentEmail: `waitlist${idx}@example.com`,
+          studentPhone: `987654330${idx}`,
+          college: "Test Institute",
+          amount: 0,
+          clubSlug: club.slug,
+          eventSlug: "waitlist-free-summit",
+          joinWaitlist: true,
+        }),
+      });
+      assert.equal(res.status, 201);
+      return res.json();
+    };
+
+    const w1 = await submitWaitlist(1);
+    const w2 = await submitWaitlist(2);
+    assert.equal(w1.status, "waitlisted");
+    assert.equal(w1.waitlisted, true);
+    assert.equal(w1.waitlistPosition, 1);
+    assert.equal(w2.status, "waitlisted");
+    assert.equal(w2.waitlistPosition, 2);
+
+    detailRes = await fetch(`${baseUrl}/events/waitlist-free-summit?club=${club.slug}`);
+    detail = await detailRes.json();
+    assert.equal(detail.waitlistedCount, 2);
+
+    // Reject s1 -> w1 must be automatically promoted to approved!
+    const rejectRes = await fetch(`${baseUrl}/registrations/${s1.id}/reject`, {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({ reason: "Duplicate entry" }),
+    });
+    assert.equal(rejectRes.status, 200);
+    const rejectData = await rejectRes.json();
+    assert.equal(rejectData.promotedCount, 1);
+    assert.equal(String(rejectData.promotedRegistrations[0].id), String(w1.id));
+
+    const w1StatusRes = await fetch(`${baseUrl}/registrations/${w1.id}`, {
+      headers: { "x-registration-token": w1.accessToken },
+    });
+    const w1Status = await w1StatusRes.json();
+    assert.equal(w1Status.status, "approved");
+    assert.ok(w1Status.regNo, "Promoted registration should be assigned a regNo");
+    assert.ok(w1Status.promotedAt, "Promoted registration should record promotedAt");
+
+    // Participant s2 self-cancels -> w2 must be automatically promoted to approved!
+    const selfCancelRes = await fetch(`${baseUrl}/registrations/${s2.id}/cancel`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-registration-token": s2.accessToken,
+      },
+      body: JSON.stringify({ reason: "Cannot attend" }),
+    });
+    assert.equal(selfCancelRes.status, 200);
+    const selfCancelData = await selfCancelRes.json();
+    assert.equal(selfCancelData.status, "cancelled");
+    assert.equal(selfCancelData.promotedCount, 1);
+    assert.equal(String(selfCancelData.promotedRegistrations[0].id), String(w2.id));
+
+    const w2StatusRes = await fetch(`${baseUrl}/registrations/${w2.id}`, {
+      headers: { "x-registration-token": w2.accessToken },
+    });
+    const w2Status = await w2StatusRes.json();
+    assert.equal(w2Status.status, "approved");
+    assert.ok(w2Status.regNo);
+
+    // Final event counters: 2 approved, 0 waitlisted
+    detailRes = await fetch(`${baseUrl}/events/waitlist-free-summit?club=${club.slug}`);
+    detail = await detailRes.json();
+    assert.equal(detail.approvedCount, 2);
+    assert.equal(detail.waitlistedCount, 0);
+    assert.equal(detail.remainingCapacity, 0);
+  });
+
+  it("2. Paid event waitlist promotion transitions to needs_correction -> resubmit -> approve, and respects waitlistEnabled=false", async () => {
+    const futureDate = new Date(Date.now() + 20 * 24 * 60 * 60 * 1000).toISOString();
+
+    const paidEvent = await Event.create({
+      name: "Paid Cap Event",
+      slug: "paid-cap-event",
+      date: futureDate,
+      fee: 100,
+      capacity: 1,
+      waitlistEnabled: true,
+      club: club._id,
+    });
+
+    // Submit & approve p1
+    const p1Res = await fetch(`${baseUrl}/registrations`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        studentName: "Paid One",
+        studentEmail: "paid1@example.com",
+        studentPhone: "9876543401",
+        college: "MIT",
+        amount: 100,
+        clubSlug: club.slug,
+        eventSlug: paidEvent.slug,
+        paymentScreenshot: "https://res.cloudinary.com/demo/image/upload/v1/zephyr-payments/p1.png",
+        paymentScreenshotPublicId: "zephyr-payments/p1",
+      }),
+    });
+    const p1 = await p1Res.json();
+    await fetch(`${baseUrl}/registrations/${p1.id}/approve`, {
+      method: "PATCH",
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+
+    // Waitlist p2 without payment proof
+    const p2Res = await fetch(`${baseUrl}/registrations`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        studentName: "Paid Waitlist",
+        studentEmail: "paid2@example.com",
+        studentPhone: "9876543402",
+        college: "MIT",
+        amount: 100,
+        clubSlug: club.slug,
+        eventSlug: paidEvent.slug,
+      }),
+    });
+    assert.equal(p2Res.status, 201);
+    const p2 = await p2Res.json();
+    assert.equal(p2.status, "waitlisted");
+
+    // Admin cancels p1 -> p2 promoted to needs_correction (awaiting payment proof)
+    const cancelRes = await fetch(`${baseUrl}/registrations/${p1.id}/cancel`, {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({ reason: "Admin cancelled" }),
+    });
+    assert.equal(cancelRes.status, 200);
+    const cancelBody = await cancelRes.json();
+    assert.equal(cancelBody.promotedCount, 1);
+    assert.equal(cancelBody.promotedRegistrations[0].status, "needs_correction");
+
+    // p2 submits payment proof -> resubmitted -> approved
+    const resubmitRes = await fetch(`${baseUrl}/registrations/${p2.id}/resubmit`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-registration-token": p2.accessToken,
+      },
+      body: JSON.stringify({
+        utr: "WAITLISTUTR123",
+        paymentScreenshot: "https://res.cloudinary.com/demo/image/upload/v1/zephyr-payments/p2proof.png",
+        paymentScreenshotPublicId: "zephyr-payments/p2proof",
+      }),
+    });
+    assert.equal(resubmitRes.status, 200);
+
+    const approveP2Res = await fetch(`${baseUrl}/registrations/${p2.id}/approve`, {
+      method: "PATCH",
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.equal(approveP2Res.status, 200);
+
+    // Disable waitlist and verify new registration is blocked with 400 EVENT_FULL
+    await Event.findByIdAndUpdate(paidEvent._id, { waitlistEnabled: false });
+    const blockedRes = await fetch(`${baseUrl}/registrations`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        studentName: "Blocked User",
+        studentEmail: "blocked@example.com",
+        studentPhone: "9876543403",
+        college: "MIT",
+        amount: 100,
+        clubSlug: club.slug,
+        eventSlug: paidEvent.slug,
+        paymentScreenshot: "https://res.cloudinary.com/demo/image/upload/v1/zephyr-payments/p3.png",
+        paymentScreenshotPublicId: "zephyr-payments/p3",
+      }),
+    });
+    assert.equal(blockedRes.status, 400);
+    const blockedBody = await blockedRes.json();
+    assert.equal(blockedBody.code, "EVENT_FULL");
+  });
+
+  it("3. Admin capacity override requires reason, records audit history, auto-promotes waitlist, and handles downward overrides", async () => {
+    const futureDate = new Date(Date.now() + 25 * 24 * 60 * 60 * 1000).toISOString();
+
+    const evCreateRes = await fetch(`${baseUrl}/events`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({
+        name: "Override Arena",
+        slug: "override-arena",
+        date: futureDate,
+        fee: 0,
+        capacity: 1,
+      }),
+    });
+    const ev = await evCreateRes.json();
+
+    // Fill initial capacity=1 and add 2 waitlisted
+    const r1 = await (
+      await fetch(`${baseUrl}/registrations`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          studentName: "Arena 1",
+          studentEmail: "arena1@example.com",
+          clubSlug: club.slug,
+          eventSlug: ev.slug,
+          paymentScreenshot: "https://res.cloudinary.com/demo/image/upload/v1/zephyr-payments/a1.png",
+          paymentScreenshotPublicId: "zephyr-payments/a1",
+        }),
+      })
+    ).json();
+    await fetch(`${baseUrl}/registrations/${r1.id}/approve`, {
+      method: "PATCH",
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+
+    const w1 = await (
+      await fetch(`${baseUrl}/registrations`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          studentName: "Arena Wait 1",
+          studentEmail: "arenaw1@example.com",
+          clubSlug: club.slug,
+          eventSlug: ev.slug,
+        }),
+      })
+    ).json();
+    const w2 = await (
+      await fetch(`${baseUrl}/registrations`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          studentName: "Arena Wait 2",
+          studentEmail: "arenaw2@example.com",
+          clubSlug: club.slug,
+          eventSlug: ev.slug,
+        }),
+      })
+    ).json();
+    assert.equal(w1.status, "waitlisted");
+    assert.equal(w2.status, "waitlisted");
+
+    // Missing reason rejected with 400
+    const missingReasonRes = await fetch(`${baseUrl}/events/${ev._id}/capacity`, {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({ capacity: 3, reason: "" }),
+    });
+    assert.equal(missingReasonRes.status, 400);
+
+    // Upward override from 1 -> 3 auto-promotes both w1 and w2
+    const upOverrideRes = await fetch(`${baseUrl}/events/${ev._id}/capacity`, {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({
+        capacity: 3,
+        reason: "Expanded to Main Auditorium (+2 seats)",
+        override: true,
+        promoteWaitlist: true,
+      }),
+    });
+    assert.equal(upOverrideRes.status, 200);
+    const upOverrideBody = await upOverrideRes.json();
+    assert.equal(upOverrideBody.promotedCount, 2);
+    assert.equal(upOverrideBody.event.capacity, 3);
+    assert.equal(upOverrideBody.event.approvedCount, 3);
+    assert.equal(upOverrideBody.event.waitlistedCount, 0);
+
+    // Downward override below approvedCount (3 -> 2) allowed with audit reason
+    const downOverrideRes = await fetch(`${baseUrl}/events/${ev._id}/capacity`, {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({
+        capacity: 2,
+        reason: "Safety cap adjustment",
+        override: true,
+      }),
+    });
+    assert.equal(downOverrideRes.status, 200);
+    const downOverrideBody = await downOverrideRes.json();
+    assert.equal(downOverrideBody.event.capacity, 2);
+    assert.equal(downOverrideBody.event.approvedCount, 3);
+    assert.equal(downOverrideBody.event.isFull, true);
+    assert.equal(downOverrideBody.event.remainingCapacity, 0);
+
+    // Fetch capacity audit history
+    const historyRes = await fetch(`${baseUrl}/events/${ev._id}/capacity-history`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.equal(historyRes.status, 200);
+    const historyBody = await historyRes.json();
+    assert.equal(historyBody.capacityHistory.length, 3); // created, upward override, downward override
+    assert.equal(historyBody.capacityHistory[0].action, "capacity_override");
+    assert.equal(historyBody.capacityHistory[0].previousCapacity, 3);
+    assert.equal(historyBody.capacityHistory[0].newCapacity, 2);
+    assert.equal(historyBody.capacityHistory[0].approvedCountAtChange, 3);
+    assert.equal(historyBody.capacityHistory[0].reason, "Safety cap adjustment");
+    assert.equal(historyBody.capacityHistory[0].isOverride, true);
+  });
+});

@@ -35,6 +35,8 @@ function getEventDetailState({
       hasCapacityLimit: false,
       capacity: null,
       approvedCount: 0,
+      waitlistedCount: 0,
+      waitlistEnabled: false,
       remainingSpots: null,
       capacityPercentage: 0,
       capacityLabel: "Unlimited",
@@ -43,6 +45,7 @@ function getEventDetailState({
       registrationStatusLabel: "Registration Closed",
       registrationStatusDescription: "This event could not be found.",
       canRegister: false,
+      canJoinWaitlist: false,
       ctaLabel: "Registration Closed",
       preservedReferralCode: normalizeReferralCode(referralCode),
       registerHref: "/clubs",
@@ -77,6 +80,8 @@ function getEventDetailState({
     Number.isFinite(Number(event.capacity));
   const capacity = hasCapacityLimit ? Math.max(0, Number(event.capacity)) : null;
   const approvedCount = Math.max(0, Number(event.approvedCount ?? 0) || 0);
+  const waitlistedCount = Math.max(0, Number(event.waitlistedCount ?? 0) || 0);
+  const waitlistEnabled = event.waitlistEnabled !== false;
   const remainingSpots =
     hasCapacityLimit && capacity !== null
       ? Math.max(0, capacity - approvedCount)
@@ -127,9 +132,10 @@ function getEventDetailState({
 
   if (registrationStatus === "full") {
     registrationStatusLabel = "Capacity Full";
-    registrationStatusDescription =
-      "All available spots for this event have been filled.";
-    ctaLabel = "Registration Full";
+    registrationStatusDescription = waitlistEnabled
+      ? "All confirmed seats are currently filled. You can join the waitlist and be promoted automatically if a spot opens."
+      : "All available spots for this event have been filled.";
+    ctaLabel = waitlistEnabled ? "Join Waitlist" : "Registration Full";
   } else if (registrationStatus === "closed") {
     registrationStatusLabel = "Registration Closed";
     registrationStatusDescription =
@@ -152,11 +158,13 @@ function getEventDetailState({
   }
 
   const canRegister = registrationStatus === "open";
+  const canJoinWaitlist = registrationStatus === "full" && waitlistEnabled;
   const preservedReferralCode = normalizeReferralCode(referralCode);
 
   const registerParams = new URLSearchParams();
   if (event.slug) registerParams.set("event", event.slug);
   if (preservedReferralCode) registerParams.set("ref", preservedReferralCode);
+  if (canJoinWaitlist) registerParams.set("waitlist", "1");
   const queryStr = registerParams.toString();
 
   const registerHref = clubSlug
@@ -178,6 +186,8 @@ function getEventDetailState({
     hasCapacityLimit,
     capacity,
     approvedCount,
+    waitlistedCount,
+    waitlistEnabled,
     remainingSpots,
     capacityPercentage,
     capacityLabel,
@@ -186,6 +196,7 @@ function getEventDetailState({
     registrationStatusLabel,
     registrationStatusDescription,
     canRegister,
+    canJoinWaitlist,
     ctaLabel,
     preservedReferralCode,
     registerHref,

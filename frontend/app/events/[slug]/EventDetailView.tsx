@@ -96,6 +96,7 @@ export default function EventDetailView({
     initialData: initialEvent,
     initialDataUpdatedAt: 0,
     staleTime: 10_000,
+    refetchInterval: 15_000,
     refetchOnWindowFocus: true,
   });
 
@@ -193,7 +194,7 @@ export default function EventDetailView({
               )}
             </button>
 
-            {detail.canRegister ? (
+            {detail.canRegister || detail.canJoinWaitlist ? (
               <Link
                 href={detail.registerHref}
                 className="btn-primary px-5 py-2.5 text-xs font-semibold"
@@ -297,6 +298,7 @@ export default function EventDetailView({
                     </div>
                     <p className="font-mono text-[11px] text-zinc-500">
                       {detail.approvedCount} / {detail.capacity} approved
+                      {detail.waitlistedCount > 0 ? ` · ${detail.waitlistedCount} waitlisted` : ""}
                     </p>
                   </div>
                 ) : (
@@ -354,6 +356,14 @@ export default function EventDetailView({
                     : "Unlimited"}
                 </span>
               </div>
+              {detail.waitlistedCount > 0 && (
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-zinc-500">Waitlist Queue</span>
+                  <span className="font-mono font-semibold text-purple-700">
+                    {detail.waitlistedCount} waiting
+                  </span>
+                </div>
+              )}
               {detail.clubName && (
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-zinc-500">Organizer</span>
@@ -374,7 +384,7 @@ export default function EventDetailView({
             )}
 
             <div className="space-y-2.5">
-              {detail.canRegister ? (
+              {detail.canRegister || detail.canJoinWaitlist ? (
                 <Link
                   href={detail.registerHref}
                   className="btn-primary w-full py-3 text-sm font-semibold"

@@ -136,6 +136,8 @@ export function getEventRegistrationStatus(event, now = new Date()) {
   const hasCapacity = event?.capacity !== null && event?.capacity !== undefined;
   const capacity = hasCapacity ? Number(event.capacity) : null;
   const approvedCount = Math.max(0, Number(event?.approvedCount ?? 0));
+  const waitlistedCount = Math.max(0, Number(event?.waitlistedCount ?? 0));
+  const waitlistEnabled = event?.waitlistEnabled !== false;
   const remainingCapacity =
     hasCapacity && Number.isFinite(capacity)
       ? Math.max(0, capacity - approvedCount)
@@ -149,6 +151,8 @@ export function getEventRegistrationStatus(event, now = new Date()) {
       registrationStatus: "closed",
       capacity: null,
       approvedCount: 0,
+      waitlistedCount: 0,
+      waitlistEnabled: false,
       remainingCapacity: null,
       isFull: false,
     };
@@ -175,6 +179,8 @@ export function getEventRegistrationStatus(event, now = new Date()) {
     registrationStatus,
     capacity: hasCapacity && Number.isFinite(capacity) ? capacity : null,
     approvedCount,
+    waitlistedCount,
+    waitlistEnabled,
     remainingCapacity,
     isFull,
   };

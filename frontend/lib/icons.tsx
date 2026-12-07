@@ -53,11 +53,25 @@ export const STATUS_CONFIG = {
     badgeClass: "badge-pending",
     iconColor: "text-amber-600",
   },
+  waitlisted: {
+    icon: Clock,
+    label: "Waitlisted",
+    badgeClass:
+      "rounded font-mono text-[11px] font-semibold px-2 py-0.5 border border-purple-300 bg-purple-50 text-purple-800 inline-flex items-center gap-1",
+    iconColor: "text-purple-600",
+  },
   rejected: {
     icon: XCircle,
     label: "Rejected",
     badgeClass: "badge-rejected",
     iconColor: "text-rose-600",
+  },
+  cancelled: {
+    icon: XCircle,
+    label: "Cancelled",
+    badgeClass:
+      "rounded font-mono text-[11px] font-semibold px-2 py-0.5 border border-zinc-300 bg-zinc-100 text-zinc-700 inline-flex items-center gap-1",
+    iconColor: "text-zinc-500",
   },
   needs_correction: {
     icon: AlertTriangle,

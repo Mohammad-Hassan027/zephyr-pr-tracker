@@ -28,7 +28,7 @@ export function useRegistrationStatus(id: string, initialToken?: string) {
         if (!activeRef.current) return;
         setData(res);
 
-        if (res.status === "pending") {
+        if (!["approved", "rejected", "cancelled"].includes(res.status)) {
           pollIntervalMs = Math.min(30000, Math.floor(pollIntervalMs * 1.3));
           fallbackPollTimer = setTimeout(startFallbackPolling, pollIntervalMs);
         } else {
@@ -63,7 +63,7 @@ export function useRegistrationStatus(id: string, initialToken?: string) {
             const payload: RegistrationStatus = JSON.parse(event.data);
             setData(payload);
 
-            if (payload.status !== "pending") {
+            if (["approved", "rejected", "cancelled"].includes(payload.status)) {
               setSseState("settled");
               eventSource?.close();
             }

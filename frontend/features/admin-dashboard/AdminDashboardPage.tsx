@@ -17,6 +17,7 @@ export function AdminDashboardPage() {
     members,
     events,
     stats,
+    eventStatsMap,
     msg,
     eventForm,
     setEventForm,
@@ -27,6 +28,14 @@ export function AdminDashboardPage() {
     setEditEventModal,
     editEventForm,
     setEditEventForm,
+    capacityModal,
+    setCapacityModal,
+    capacityForm,
+    setCapacityForm,
+    capacityHistory,
+    capacityLoading,
+    capacitySaving,
+    capacityMsg,
     editMemberModal,
     setEditMemberModal,
     editMemberName,
@@ -42,6 +51,8 @@ export function AdminDashboardPage() {
     settingsMsg,
     createEvent,
     openEditEvent,
+    openCapacityOverride,
+    handleSaveCapacityOverride,
     handleSaveEvent,
     handleDeleteEvent,
     createMember,
@@ -76,10 +87,12 @@ export function AdminDashboardPage() {
         <AdminLeaderboard
           events={events}
           stats={stats}
+          eventStatsMap={eventStatsMap}
           eventForm={eventForm}
           onEventFormChange={setEventForm}
           onCreateEvent={createEvent}
           onOpenEditEvent={openEditEvent}
+          onOpenCapacityOverride={openCapacityOverride}
           onDeleteEvent={handleDeleteEvent}
         />
 
@@ -247,6 +260,210 @@ export function AdminDashboardPage() {
                   </button>
                 </div>
               </form>
+            </div>
+          </div>
+        )}
+
+        {/* Capacity Override & Audit History Modal */}
+        {capacityModal.isOpen && capacityModal.event && (
+          <div
+            className="modal-backdrop"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="capacity-override-title"
+          >
+            <div className="modal-panel max-w-lg space-y-4 shadow-elevated">
+              <div className="flex items-start justify-between gap-3 border-b border-zinc-100 pb-3">
+                <div className="min-w-0">
+                  <span className="pill-chip">Admin Capacity Override</span>
+                  <h3
+                    id="capacity-override-title"
+                    className="mt-1.5 min-w-0 break-words text-sm font-bold text-zinc-900"
+                  >
+                    {capacityModal.event.name}
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setCapacityModal({ isOpen: false, event: null })}
+                  className="inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center rounded-lg text-xs text-zinc-400 hover:bg-zinc-100 hover:text-zinc-600 focus:outline-none focus:ring-2 focus:ring-zinc-900/10"
+                  aria-label="Close capacity override dialog"
+                >
+                  ✕
+                </button>
+              </div>
+
+              {/* Current Metrics */}
+              <div className="grid grid-cols-3 gap-2 rounded-lg border border-zinc-200/80 bg-zinc-50 p-3 text-center text-xs font-mono">
+                <div>
+                  <div className="text-[10px] uppercase text-zinc-400">Approved</div>
+                  <div className="mt-0.5 font-bold text-zinc-900">
+                    {capacityModal.event.approvedCount ?? 0}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[10px] uppercase text-zinc-400">Capacity</div>
+                  <div className="mt-0.5 font-bold text-zinc-900">
+                    {capacityModal.event.capacity !== null &&
+                    capacityModal.event.capacity !== undefined
+                      ? capacityModal.event.capacity
+                      : "∞"}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[10px] uppercase text-zinc-400">Waitlisted</div>
+                  <div className="mt-0.5 font-bold text-purple-700">
+                    {capacityModal.event.waitlistedCount ?? 0}
+                  </div>
+                </div>
+              </div>
+
+              <form onSubmit={handleSaveCapacityOverride} className="space-y-3">
+                <div>
+                  <label className="block text-[10px] font-mono uppercase text-zinc-400 mb-1">
+                    New Maximum Capacity (Leave blank for unlimited)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    placeholder="Unlimited"
+                    value={capacityForm.capacity}
+                    onChange={(e) =>
+                      setCapacityForm({ ...capacityForm, capacity: e.target.value })
+                    }
+                    className="field-input text-xs font-mono"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-mono uppercase text-zinc-400 mb-1">
+                    Override Reason (Required for audit trail) *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. Expanded to Main Auditorium (+25 seats)"
+                    value={capacityForm.reason}
+                    onChange={(e) =>
+                      setCapacityForm({ ...capacityForm, reason: e.target.value })
+                    }
+                    className="field-input text-xs"
+                  />
+                </div>
+
+                <div className="space-y-2 rounded-lg border border-zinc-200/70 bg-zinc-50/70 p-3 text-xs">
+                  <label className="flex items-center gap-2 text-zinc-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={capacityForm.waitlistEnabled}
+                      onChange={(e) =>
+                        setCapacityForm({
+                          ...capacityForm,
+                          waitlistEnabled: e.target.checked,
+                        })
+                      }
+                      className="h-4 w-4 rounded border-zinc-300 text-brand-600"
+                    />
+                    <span>Allow waitlist registrations when event is full</span>
+                  </label>
+                  <label className="flex items-center gap-2 text-zinc-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={capacityForm.promoteWaitlist}
+                      onChange={(e) =>
+                        setCapacityForm({
+                          ...capacityForm,
+                          promoteWaitlist: e.target.checked,
+                        })
+                      }
+                      className="h-4 w-4 rounded border-zinc-300 text-brand-600"
+                    />
+                    <span>Automatically promote waitlisted attendees when capacity increases</span>
+                  </label>
+                </div>
+
+                {capacityMsg && (
+                  <div
+                    className={`rounded-lg border px-3 py-2 text-xs font-medium ${
+                      capacityMsg.type === "success"
+                        ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                        : "border-rose-200 bg-rose-50 text-rose-700"
+                    }`}
+                  >
+                    {capacityMsg.text}
+                  </div>
+                )}
+
+                <div className="flex flex-col-reverse gap-2 border-t border-zinc-100 pt-2 min-[400px]:flex-row min-[400px]:justify-end">
+                  <button
+                    type="button"
+                    onClick={() => setCapacityModal({ isOpen: false, event: null })}
+                    className="btn-secondary px-3 py-2 text-xs"
+                  >
+                    Close
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={capacitySaving}
+                    className="btn-primary px-4 py-2 text-xs"
+                  >
+                    {capacitySaving ? "Saving Override..." : "Apply Capacity Override"}
+                  </button>
+                </div>
+              </form>
+
+              {/* Capacity Audit History */}
+              <div className="border-t border-zinc-100 pt-3 space-y-2">
+                <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-wider text-zinc-400">
+                  <span>Capacity Audit History</span>
+                  <span>{capacityHistory.length} entries</span>
+                </div>
+
+                {capacityLoading ? (
+                  <p className="text-xs text-zinc-400 font-mono">Loading audit history...</p>
+                ) : capacityHistory.length === 0 ? (
+                  <p className="text-xs text-zinc-400">No capacity changes recorded yet.</p>
+                ) : (
+                  <div className="max-h-44 overflow-y-auto space-y-2 pr-1">
+                    {capacityHistory.map((entry, idx) => (
+                      <div
+                        key={entry._id || `${entry.timestamp}-${idx}`}
+                        className="rounded-lg border border-zinc-200/80 bg-zinc-50/70 p-2.5 text-xs space-y-1"
+                      >
+                        <div className="flex items-center justify-between gap-2 font-mono text-[11px]">
+                          <span
+                            className={`font-semibold ${
+                              entry.isOverride ? "text-amber-700" : "text-zinc-800"
+                            }`}
+                          >
+                            {entry.action.replace(/_/g, " ").toUpperCase()}
+                          </span>
+                          <span className="text-[10px] text-zinc-400">
+                            {entry.timestamp
+                              ? new Date(entry.timestamp).toLocaleString()
+                              : "—"}
+                          </span>
+                        </div>
+                        <div className="font-mono text-[11px] text-zinc-700">
+                          {entry.previousCapacity === null ? "Unlimited" : entry.previousCapacity}{" "}
+                          → {entry.newCapacity === null ? "Unlimited" : entry.newCapacity}{" "}
+                          <span className="text-zinc-400">
+                            (approved at change: {entry.approvedCountAtChange})
+                          </span>
+                        </div>
+                        {entry.reason && (
+                          <p className="text-[11px] text-zinc-600">{entry.reason}</p>
+                        )}
+                        {entry.performedBy && (
+                          <p className="font-mono text-[10px] text-zinc-400">
+                            By: {entry.performedBy}
+                          </p>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         )}

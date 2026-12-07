@@ -40,6 +40,7 @@ export function ReviewQueue({ code }: { code?: string }) {
     handleToggleSelect,
     handleToggleSelectAll,
     handleApprove,
+    handlePromote,
     openRejectModal,
     openCorrectionModal,
     openBulkRejectModal,
@@ -84,6 +85,7 @@ export function ReviewQueue({ code }: { code?: string }) {
         onToggleSelect={handleToggleSelect}
         onToggleSelectAll={handleToggleSelectAll}
         onApprove={handleApprove}
+        onPromote={handlePromote}
         onOpenRejectModal={openRejectModal}
         onOpenCorrectionModal={openCorrectionModal}
         onZoom={setZoomed}

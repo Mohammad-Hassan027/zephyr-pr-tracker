@@ -1,9 +1,10 @@
-import { Calendar, MapPin } from "@/lib/icons";
-import type { EventItem } from "./admin-dashboard.types";
+import { Calendar, MapPin, SlidersHorizontal, Users } from "@/lib/icons";
+import type { EventItem, EventStat } from "./admin-dashboard.types";
 
 interface AdminLeaderboardProps {
   events: EventItem[];
   stats: Record<string, number>;
+  eventStatsMap?: Record<string, EventStat>;
   eventForm: {
     name: string;
     slug: string;
@@ -16,16 +17,19 @@ interface AdminLeaderboardProps {
   onEventFormChange: (form: any) => void;
   onCreateEvent: (e: React.FormEvent) => void;
   onOpenEditEvent: (ev: EventItem) => void;
+  onOpenCapacityOverride?: (ev: EventItem) => void;
   onDeleteEvent: (id?: string, name?: string) => void;
 }
 
 export function AdminLeaderboard({
   events,
   stats,
+  eventStatsMap = {},
   eventForm,
   onEventFormChange,
   onCreateEvent,
   onOpenEditEvent,
+  onOpenCapacityOverride,
   onDeleteEvent,
 }: AdminLeaderboardProps) {
   return (
@@ -119,11 +123,22 @@ export function AdminLeaderboard({
         ) : (
           <div className="space-y-3">
             {events.map((e) => {
-              const registeredCount = stats[e.slug] ?? (e._id ? stats[e._id] : 0) ?? 0;
-              const capacity = e.capacity || null;
-              const fillPercent = capacity
-                ? Math.min(100, Math.round((registeredCount / capacity) * 100))
-                : null;
+              const statItem = eventStatsMap[e.slug] || (e._id ? eventStatsMap[e._id] : undefined);
+              const registeredCount =
+                e.approvedCount ?? stats[e.slug] ?? (e._id ? stats[e._id] : 0) ?? 0;
+              const waitlistedCount =
+                e.waitlistedCount ?? statItem?.waitlistedCount ?? 0;
+              const hasCap = e.capacity !== null && e.capacity !== undefined;
+              const capacity = hasCap ? Number(e.capacity) : null;
+              const remaining =
+                capacity !== null ? Math.max(0, capacity - registeredCount) : null;
+              const isFull = capacity !== null && registeredCount >= capacity;
+              const fillPercent =
+                capacity !== null && capacity > 0
+                  ? Math.min(100, Math.round((registeredCount / capacity) * 100))
+                  : capacity === 0
+                    ? 100
+                    : null;
 
               return (
                 <div
@@ -137,6 +152,17 @@ export function AdminLeaderboard({
                         <span className="min-w-0 break-all font-mono text-[11px] text-zinc-400">
                           /{e.slug}
                         </span>
+                        {isFull && (
+                          <span className="rounded border border-rose-200 bg-rose-50 px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase text-rose-700">
+                            Full
+                          </span>
+                        )}
+                        {waitlistedCount > 0 && (
+                          <span className="inline-flex items-center gap-1 rounded border border-purple-200 bg-purple-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-purple-700">
+                            <Users size={10} aria-hidden="true" />
+                            {waitlistedCount} waitlisted
+                          </span>
+                        )}
                       </div>
                       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1 text-xs text-zinc-500 font-mono">
                         <span className="rounded border border-brand-200/60 bg-brand-50 px-1.5 py-0.5 font-semibold text-brand-700">
@@ -162,7 +188,17 @@ export function AdminLeaderboard({
                       )}
                     </div>
 
-                    <div className="grid grid-cols-2 gap-2 sm:flex sm:shrink-0 sm:items-center">
+                    <div className="grid grid-cols-3 gap-2 sm:flex sm:shrink-0 sm:items-center">
+                      {onOpenCapacityOverride && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenCapacityOverride(e)}
+                          className="btn-secondary inline-flex items-center justify-center gap-1 px-2.5 py-2 text-xs"
+                        >
+                          <SlidersHorizontal size={12} aria-hidden="true" />
+                          <span>Capacity</span>
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => onOpenEditEvent(e)}
@@ -184,9 +220,11 @@ export function AdminLeaderboard({
                   <div className="rounded-lg border border-zinc-200/80 bg-white p-3">
                     <div className="mb-1.5 flex flex-col gap-1 text-xs font-mono min-[420px]:flex-row min-[420px]:items-center min-[420px]:justify-between">
                       <span className="min-w-0 break-words text-zinc-600">
-                        Registrations:{" "}
+                        Approved:{" "}
                         <strong className="text-zinc-900">{registeredCount}</strong>
-                        {capacity ? ` / ${capacity}` : " (Unlimited)"}
+                        {capacity !== null
+                          ? ` / ${capacity} (${remaining} remaining)`
+                          : " (Unlimited)"}
                       </span>
                       {fillPercent !== null && (
                         <span
@@ -202,7 +240,7 @@ export function AdminLeaderboard({
                         </span>
                       )}
                     </div>
-                    {capacity && (
+                    {capacity !== null && (
                       <div className="h-1.5 w-full overflow-hidden rounded-full bg-zinc-100">
                         <div
                           className={`h-full transition-all duration-500 ${

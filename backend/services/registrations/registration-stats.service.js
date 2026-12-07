@@ -5,7 +5,13 @@ import { AppError } from "../../utils/errors.js";
 
 export const registrationStatsService = {
   async getPendingQueue({ auth, query }) {
-    const validStatuses = ["pending", "resubmitted", "under_review", "needs_correction"];
+    const validStatuses = [
+      "pending",
+      "resubmitted",
+      "under_review",
+      "needs_correction",
+      "waitlisted",
+    ];
     const filter = {};
     if (query.status && validStatuses.includes(query.status)) {
       filter.status = query.status;
@@ -83,7 +89,7 @@ export const registrationStatsService = {
     const clubObjId = new mongoose.Types.ObjectId(String(clubId));
 
     const events = await registrationRepository.findEventsByClub(clubId);
-    const [approvedCounts, attendanceCounts] = await Promise.all([
+    const [approvedCounts, attendanceCounts, waitlistedCounts] = await Promise.all([
       registrationRepository.aggregate([
         { $match: { status: "approved", club: clubObjId } },
         { $group: { _id: "$event", count: { $sum: 1 } } },
@@ -91,6 +97,10 @@ export const registrationStatsService = {
       registrationRepository.aggregate([
         { $match: { status: "approved", attendanceStatus: "present", club: clubObjId } },
         { $group: { _id: "$event", checkedInCount: { $sum: 1 } } },
+      ]),
+      registrationRepository.aggregate([
+        { $match: { status: "waitlisted", club: clubObjId } },
+        { $group: { _id: "$event", waitlistedCount: { $sum: 1 } } },
       ]),
     ]);
 
@@ -100,17 +110,28 @@ export const registrationStatsService = {
     const attendanceMap = Object.fromEntries(
       attendanceCounts.map((item) => [String(item._id), item.checkedInCount])
     );
+    const waitlistMap = Object.fromEntries(
+      waitlistedCounts.map((item) => [String(item._id), item.waitlistedCount])
+    );
 
     const stats = events.map((ev) => {
       const count = countsMap[String(ev._id)] || 0;
       const checkedInCount = attendanceMap[String(ev._id)] || 0;
+      const waitlistedCount = waitlistMap[String(ev._id)] ?? ev.waitlistedCount ?? 0;
       const attendanceRate = count > 0 ? Math.round((checkedInCount / count) * 100) : 0;
+      const capacity = ev.capacity ?? null;
+      const remainingCapacity = capacity === null ? null : Math.max(0, capacity - count);
 
       return {
         eventId: ev._id,
         name: ev.name,
         slug: ev.slug,
-        capacity: ev.capacity,
+        capacity,
+        approvedCount: count,
+        remainingCapacity,
+        waitlistedCount,
+        waitlistEnabled: ev.waitlistEnabled !== false,
+        isFull: capacity !== null && count >= capacity,
         count,
         checkedInCount,
         attendanceRate,
@@ -204,11 +225,11 @@ export const registrationStatsService = {
   async getAuditLog({ auth, query }) {
     const clubId = auth.clubId;
     const filter = {
-      status: { $in: ["approved", "rejected"] },
+      status: { $in: ["approved", "rejected", "cancelled"] },
       club: clubId,
     };
 
-    if (query.status && ["approved", "rejected"].includes(query.status)) {
+    if (query.status && ["approved", "rejected", "cancelled"].includes(query.status)) {
       filter.status = query.status;
     }
 
