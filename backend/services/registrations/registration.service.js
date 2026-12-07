@@ -240,9 +240,14 @@ export const registrationService = {
       }
 
       // Dispatch asynchronous confirmation email non-blockingly
-      emailService.sendRegistrationSubmitted(registration, event, club).catch((emailErr) => {
-        console.error("Non-blocking email dispatch failed for registration submission:", emailErr?.message || emailErr);
-      });
+      emailService
+        .sendRegistrationSubmitted(registration, event, club, { accessToken: rawToken })
+        .catch((emailErr) => {
+          console.error(
+            "Non-blocking email dispatch failed for registration submission:",
+            emailErr?.message || emailErr,
+          );
+        });
 
       // Return the raw token once. Never persist or log it.
       return {

@@ -11,46 +11,72 @@ function formatAmount(amount) {
 }
 
 /**
- * 1. Registration Submitted (Initial submission awaiting payment review)
+ * 1. Registration Submitted (Initial submission awaiting payment review or waitlist)
  */
-export function buildRegistrationSubmittedTemplate({ registration, event, club, statusUrl }) {
+export function buildRegistrationSubmittedTemplate({ registration, event, club, statusUrl, accessToken = null }) {
   const clubName = club?.name || "Event Organizers";
   const eventName = event?.name || "Event";
-  const title = `Registration Received for ${eventName}`;
+  const isWaitlisted = registration?.status === "waitlisted";
+  const title = isWaitlisted
+    ? `Waitlist Confirmed for ${eventName}`
+    : `Registration Received for ${eventName}`;
+  const statusLabel = isWaitlisted ? "Waitlisted" : "Pending Verification";
 
   const contentHtml = `
     <p>Hi <strong>${registration.studentName || "Participant"}</strong>,</p>
-    <p>Thank you for registering for <strong>${eventName}</strong> organized by <strong>${clubName}</strong>. We have received your submission and payment proof.</p>
+    <p>${
+      isWaitlisted
+        ? `<strong>${eventName}</strong> organized by <strong>${clubName}</strong> is currently at capacity. Your waitlist entry has been recorded.`
+        : `Thank you for registering for <strong>${eventName}</strong> organized by <strong>${clubName}</strong>. We have received your submission and payment proof.`
+    }</p>
     
     <div style="background-color: #f9fafb; border: 1px solid #e5e7eb; border-radius: 6px; padding: 16px; margin: 20px 0;">
-      <h3 style="margin: 0 0 12px 0; font-size: 14px; text-transform: uppercase; color: #4b5563;">Registration Details</h3>
+      <h3 style="margin: 0 0 12px 0; font-size: 14px; text-transform: uppercase; color: #4b5563;">Registration Confirmation &amp; Credentials</h3>
       <table role="presentation" border="0" cellpadding="4" cellspacing="0" width="100%" style="font-size: 14px;">
         <tr><td style="color: #6b7280; width: 35%;">Registration ID:</td><td style="font-weight: 600; font-family: monospace;">${registration._id || registration.id}</td></tr>
+        ${accessToken ? `<tr><td style="color: #6b7280;">Access Token:</td><td style="font-weight: 600; font-family: monospace; word-break: break-all;">${accessToken}</td></tr>` : ""}
         <tr><td style="color: #6b7280;">Event:</td><td style="font-weight: 500;">${eventName}</td></tr>
         <tr><td style="color: #6b7280;">Club:</td><td style="font-weight: 500;">${clubName}</td></tr>
+        ${event?.venue ? `<tr><td style="color: #6b7280;">Venue:</td><td style="font-weight: 500;">${event.venue}</td></tr>` : ""}
         <tr><td style="color: #6b7280;">Amount Paid:</td><td style="font-weight: 500;">${formatAmount(registration.amount)}</td></tr>
         ${registration.utr ? `<tr><td style="color: #6b7280;">UTR / Ref:</td><td style="font-weight: 500;">${registration.utr}</td></tr>` : ""}
-        <tr><td style="color: #6b7280;">Current Status:</td><td><strong style="color: #4f46e5;">Pending Verification</strong></td></tr>
+        <tr><td style="color: #6b7280;">Verification Status:</td><td><strong style="color: ${isWaitlisted ? "#7e22ce" : "#4f46e5"};">${statusLabel}</strong></td></tr>
       </table>
     </div>
 
-    <p>Our team is currently reviewing your payment details. You will receive another notification once your registration is verified and approved.</p>
-    <p>You can check the real-time status of your registration anytime using the link below.</p>
+    <div style="background-color: #f3f4f6; border-radius: 6px; padding: 14px 16px; margin: 16px 0; font-size: 13px; color: #374151;">
+      <strong style="display: block; margin-bottom: 6px; color: #111827;">What happens next?</strong>
+      ${
+        isWaitlisted
+          ? `<ol style="margin: 0; padding-left: 18px; line-height: 1.6;">
+              <li>Your waitlist position is saved using your Registration ID and Access Token.</li>
+              <li>If a seat opens up via cancellation, rejection, or capacity update, you will be promoted automatically.</li>
+              <li>Once confirmed, your official QR Entry Pass will unlock on your status page.</li>
+            </ol>`
+          : `<ol style="margin: 0; padding-left: 18px; line-height: 1.6;">
+              <li>The organizing team will verify your UPI payment proof and transaction reference.</li>
+              <li>Once approved, your official Registration Number and QR Entry Pass will appear automatically on your status page.</li>
+              <li>Keep your Registration ID and Access Token safe to access your pass or download your receipt from any device.</li>
+            </ol>`
+      }
+    </div>
   `;
 
   const html = renderEmailTemplate({
     title,
     contentHtml,
-    statusBadge: "Pending Verification",
+    statusBadge: statusLabel,
     statusType: "pending",
     actionUrl: statusUrl,
-    actionText: "View Registration Status",
+    actionText: "View Live Confirmation & Pass",
     clubName,
     eventName,
   });
 
   return {
-    subject: `[${clubName}] Registration Received: ${eventName}`,
+    subject: isWaitlisted
+      ? `[${clubName}] Waitlist Confirmed: ${eventName}`
+      : `[${clubName}] Registration Received: ${eventName}`,
     html,
     text: htmlToPlainText(html),
   };

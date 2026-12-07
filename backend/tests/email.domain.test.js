@@ -102,15 +102,37 @@ test("Email Service Domain Suite", async (t) => {
       slug: "css",
     };
 
-    const statusUrl = "https://zephyr.local/status/65f01a2b3c4d5e6f7a8b9c0d";
+    const statusUrl = "https://zephyr.local/status/65f01a2b3c4d5e6f7a8b9c0d#token=test_token_123";
     const adminUrl = "https://zephyr.local/admin/css/events/hackathon-2026";
 
-    // 1. Registration Submitted
-    const t1 = templates.buildRegistrationSubmittedTemplate({ registration: dummyReg, event: dummyEvent, club: dummyClub, statusUrl });
+    // 1. Registration Submitted (Pending + Access Token)
+    const t1 = templates.buildRegistrationSubmittedTemplate({
+        registration: dummyReg,
+        event: dummyEvent,
+        club: dummyClub,
+        statusUrl,
+        accessToken: "test_token_123",
+    });
     assert.ok(t1.subject.includes("Registration Received"));
     assert.ok(t1.html.includes("Ada Lovelace"));
     assert.ok(t1.html.includes("₹250"));
+    assert.ok(t1.html.includes("test_token_123"));
+    assert.ok(t1.html.includes("What happens next?"));
     assert.ok(t1.text.includes(statusUrl));
+    assert.ok(t1.text.includes("test_token_123"));
+
+    // 1b. Registration Submitted (Waitlisted)
+    const t1Wait = templates.buildRegistrationSubmittedTemplate({
+        registration: { ...dummyReg, status: "waitlisted" },
+        event: dummyEvent,
+        club: dummyClub,
+        statusUrl,
+        accessToken: "wait_token_456",
+    });
+    assert.ok(t1Wait.subject.includes("Waitlist Confirmed"));
+    assert.ok(t1Wait.html.includes("Waitlisted"));
+    assert.ok(t1Wait.html.includes("wait_token_456"));
+    assert.ok(t1Wait.html.includes("What happens next?"));
 
     // 2. Payment Proof Resubmitted
     const t2 = templates.buildPaymentProofUploadedTemplate({ registration: dummyReg, event: dummyEvent, club: dummyClub, statusUrl });

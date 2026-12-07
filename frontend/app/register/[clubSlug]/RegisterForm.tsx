@@ -263,9 +263,9 @@ export default function RegisterForm({
 
       if (res.accessToken) {
         saveRegistrationToken(res.id, res.accessToken);
-        router.push(`/status/${res.id}#token=${res.accessToken}`);
+        router.push(`/status/${res.id}?submitted=1#token=${res.accessToken}`);
       } else {
-        router.push(`/status/${res.id}`);
+        router.push(`/status/${res.id}?submitted=1`);
       }
     } catch (err: any) {
       isSubmittingRef.current = false;

@@ -41,11 +41,13 @@ export class EmailService {
   /**
    * Builds attendee status tracking URL
    * @param {string} registrationId
+   * @param {string} [accessToken]
    * @returns {string}
    */
-  getStatusUrl(registrationId) {
+  getStatusUrl(registrationId, accessToken = null) {
     const origin = this.getClientOrigin();
-    return `${origin}/status/${registrationId}`;
+    const base = `${origin}/status/${registrationId}`;
+    return accessToken ? `${base}#token=${encodeURIComponent(accessToken)}` : base;
   }
 
   /**
@@ -99,17 +101,19 @@ export class EmailService {
   /**
    * 1. Registration Submitted
    */
-  async sendRegistrationSubmitted(registration, event, club) {
+  async sendRegistrationSubmitted(registration, event, club, options = {}) {
     if (!registration?.studentEmail) {
       return { enqueued: false, reason: "missing_recipient_email" };
     }
 
-    const statusUrl = this.getStatusUrl(registration._id || registration.id);
+    const accessToken = options?.accessToken || null;
+    const statusUrl = this.getStatusUrl(registration._id || registration.id, accessToken);
     const template = templates.buildRegistrationSubmittedTemplate({
       registration,
       event,
       club,
       statusUrl,
+      accessToken,
     });
 
     return this._dispatch({

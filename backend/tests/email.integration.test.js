@@ -102,6 +102,10 @@ test("Email Integration & Workflow Trigger Suite", async (t) => {
     assert.ok(sent.html.includes("Nikola Tesla"));
     assert.ok(sent.html.includes("Pending Verification"));
     assert.ok(sent.html.includes(result.id));
+    assert.ok(result.accessToken, "Registration should return raw accessToken");
+    assert.ok(sent.html.includes(result.accessToken));
+    assert.ok(sent.html.includes(`#token=${result.accessToken}`));
+    assert.ok(sent.html.includes("What happens next?"));
   });
 
   await t.test("2. Approval triggers registration_approved email and capacity alert when threshold met", async () => {
