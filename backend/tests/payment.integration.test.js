@@ -1,0 +1,1259 @@
+/**
+ * payment.integration.test.js
+ *
+ * Comprehensive integration test suite covering all 20 payment, webhook,
+ * worker, reconciliation, refund, dispute, and tenant isolation requirements
+ * using MongoMemoryServer and mocked Razorpay API responses (no live secrets).
+ */
+
+import test from "node:test";
+import assert from "node:assert/strict";
+import crypto from "node:crypto";
+import http from "node:http";
+import mongoose from "mongoose";
+import { setupTestDb, teardownTestDb } from "./setup-test-db.js";
+import app from "../server.js";
+import Club from "../models/Club.js";
+import Event from "../models/Event.js";
+import Registration from "../models/Registration.js";
+import Payment from "../models/Payment.js";
+import WebhookEvent from "../models/WebhookEvent.js";
+import { createSessionToken } from "../utils/auth.js";
+import { RazorpayProvider } from "../services/payments/razorpay.provider.js";
+import {
+  registerPaymentProvider,
+  resetPaymentProviders,
+} from "../services/payments/payment.service.js";
+import {
+  ingestWebhook,
+  webhookWorker,
+} from "../services/payments/payment-webhook-worker.service.js";
+import paymentReconciliationService from "../services/payments/payment-reconciliation.service.js";
+import registrationReviewService from "../services/registrations/registration-review.service.js";
+import checkInService from "../services/registrations/check-in.service.js";
+import { emailService } from "../services/email/email.service.js";
+import { notificationQueue } from "../services/email/notification-queue.service.js";
+import {
+  clearPaymentAlerts,
+  getRecentPaymentAlerts,
+} from "../services/payments/payment-logger.js";
+
+const TEST_KEY_ID = "rzp_test_mock_key_id";
+const TEST_KEY_SECRET = "rzp_test_mock_key_secret_123456";
+const TEST_WEBHOOK_SECRET = "whsec_test_mock_secret_123456";
+
+function signWebhook(rawBody, secret = TEST_WEBHOOK_SECRET) {
+  return crypto.createHmac("sha256", secret).update(rawBody).digest("hex");
+}
+
+function signCallback(orderId, paymentId, secret = TEST_KEY_SECRET) {
+  return crypto
+    .createHmac("sha256", secret)
+    .update(`${orderId}|${paymentId}`)
+    .digest("hex");
+}
+
+function createMockGatewayState() {
+  let seq = 1;
+  const orders = new Map();
+  const payments = new Map();
+  const refunds = new Map();
+  let forceNextFetchFail = false;
+
+  const mockFetch = async (url, init = {}) => {
+    const parsed = new URL(url);
+    const path = parsed.pathname;
+    const method = (init.method || "GET").toUpperCase();
+    const body = init.body ? JSON.parse(init.body) : {};
+
+    if (forceNextFetchFail) {
+      forceNextFetchFail = false;
+      return {
+        ok: false,
+        status: 503,
+        json: async () => ({ error: { code: "SERVER_ERROR", description: "Temporary gateway outage" } }),
+      };
+    }
+
+    if (method === "POST" && path.endsWith("/orders")) {
+      const orderId = `order_mock_${seq++}`;
+      const order = {
+        id: orderId,
+        entity: "order",
+        amount: body.amount,
+        amount_paid: 0,
+        amount_due: body.amount,
+        currency: body.currency || "INR",
+        receipt: body.receipt,
+        status: "created",
+        notes: body.notes || {},
+      };
+      orders.set(orderId, order);
+      return { ok: true, status: 200, json: async () => order };
+    }
+
+    const orderPaymentsMatch = path.match(/\/orders\/([^/]+)\/payments$/);
+    if (method === "GET" && orderPaymentsMatch) {
+      const orderId = decodeURIComponent(orderPaymentsMatch[1]);
+      const items = [...payments.values()].filter((p) => p.order_id === orderId);
+      return { ok: true, status: 200, json: async () => ({ entity: "collection", items }) };
+    }
+
+    const orderGetMatch = path.match(/\/orders\/([^/]+)$/);
+    if (method === "GET" && orderGetMatch) {
+      const orderId = decodeURIComponent(orderGetMatch[1]);
+      const order = orders.get(orderId);
+      if (!order) {
+        return { ok: false, status: 404, json: async () => ({ error: { code: "BAD_REQUEST_ERROR", description: "Order not found" } }) };
+      }
+      return { ok: true, status: 200, json: async () => order };
+    }
+
+    const refundMatch = path.match(/\/payments\/([^/]+)\/refund$/);
+    if (method === "POST" && refundMatch) {
+      const paymentId = decodeURIComponent(refundMatch[1]);
+      const payment = payments.get(paymentId);
+      if (!payment) {
+        return { ok: false, status: 404, json: async () => ({ error: { code: "BAD_REQUEST_ERROR", description: "Payment not found" } }) };
+      }
+      const refundId = `rfnd_mock_${seq++}`;
+      const refundAmount = body.amount ?? payment.amount;
+      payment.amount_refunded = (payment.amount_refunded || 0) + refundAmount;
+      if (payment.amount_refunded >= payment.amount) {
+        payment.status = "refunded";
+      }
+      const refund = {
+        id: refundId,
+        entity: "refund",
+        amount: refundAmount,
+        currency: payment.currency,
+        payment_id: paymentId,
+        status: "processed",
+        notes: body.notes || {},
+      };
+      refunds.set(refundId, refund);
+      return { ok: true, status: 200, json: async () => refund };
+    }
+
+    const paymentGetMatch = path.match(/\/payments\/([^/]+)$/);
+    if (method === "GET" && paymentGetMatch) {
+      const paymentId = decodeURIComponent(paymentGetMatch[1]);
+      const payment = payments.get(paymentId);
+      if (!payment) {
+        return { ok: false, status: 404, json: async () => ({ error: { code: "BAD_REQUEST_ERROR", description: "Payment not found" } }) };
+      }
+      return { ok: true, status: 200, json: async () => payment };
+    }
+
+    return { ok: false, status: 404, json: async () => ({ error: { description: "Unhandled mock endpoint" } }) };
+  };
+
+  return {
+    orders,
+    payments,
+    refunds,
+    mockFetch,
+    setForceNextFetchFail: (val) => {
+      forceNextFetchFail = val;
+    },
+    seedPayment(paymentObj) {
+      payments.set(paymentObj.id, paymentObj);
+      const order = orders.get(paymentObj.order_id);
+      if (order && paymentObj.status === "captured") {
+        order.status = "paid";
+        order.amount_paid = paymentObj.amount;
+        order.amount_due = 0;
+      }
+    },
+  };
+}
+
+test("Razorpay Payment Gateway & Webhook Reconciliation Integration Suite", async (t) => {
+  await setupTestDb();
+
+  process.env.PAYMENT_PROVIDER = "razorpay";
+  process.env.RAZORPAY_MODE = "test";
+  process.env.RAZORPAY_KEY_ID = TEST_KEY_ID;
+  process.env.RAZORPAY_KEY_SECRET = TEST_KEY_SECRET;
+  process.env.RAZORPAY_WEBHOOK_SECRET = TEST_WEBHOOK_SECRET;
+
+  const gateway = createMockGatewayState();
+  const mockProvider = new RazorpayProvider({
+    keyId: TEST_KEY_ID,
+    keySecret: TEST_KEY_SECRET,
+    webhookSecret: TEST_WEBHOOK_SECRET,
+    fetchImpl: gateway.mockFetch,
+  });
+  registerPaymentProvider("razorpay", mockProvider);
+
+  const server = http.createServer(app);
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const baseUrl = `http://127.0.0.1:${server.address().port}/api`;
+
+  await Club.deleteMany({});
+  await Event.deleteMany({});
+  await Registration.deleteMany({});
+  await Payment.deleteMany({});
+  await WebhookEvent.deleteMany({});
+
+  const clubA = await Club.create({
+    name: "Club Alpha",
+    slug: "club-alpha-pay",
+    email: "alpha@paytest.local",
+    passwordHash: "hash",
+    status: "approved",
+  });
+  const clubB = await Club.create({
+    name: "Club Beta",
+    slug: "club-beta-pay",
+    email: "beta@paytest.local",
+    passwordHash: "hash",
+    status: "approved",
+  });
+
+  const adminTokenA = createSessionToken({
+    role: "club",
+    clubId: clubA._id.toString(),
+    clubSlug: clubA.slug,
+  });
+  const adminTokenB = createSessionToken({
+    role: "club",
+    clubId: clubB._id.toString(),
+    clubSlug: clubB.slug,
+  });
+
+  const futureDate = new Date(Date.now() + 10 * 24 * 60 * 60 * 1000);
+  const pastDate = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
+
+  const paidEvent = await Event.create({
+    name: "Zephyr Paid Hackathon",
+    slug: "zephyr-paid-hack",
+    club: clubA._id,
+    date: futureDate,
+    venue: "Auditorium",
+    fee: 150,
+    capacity: 100,
+    status: "open",
+  });
+
+  const expiredEvent = await Event.create({
+    name: "Expired Event",
+    slug: "expired-event",
+    club: clubA._id,
+    date: pastDate,
+    venue: "Hall B",
+    fee: 100,
+    capacity: 50,
+    status: "open",
+  });
+
+  const closedEvent = await Event.create({
+    name: "Closed Event",
+    slug: "closed-event",
+    club: clubA._id,
+    date: futureDate,
+    venue: "Hall C",
+    fee: 200,
+    capacity: 50,
+    status: "closed",
+  });
+
+  async function registerParticipant(email, eventSlug = paidEvent.slug, clubSlug = clubA.slug) {
+    const res = await fetch(`${baseUrl}/registrations`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        studentName: "Participant One",
+        studentEmail: email,
+        studentPhone: "9876543210",
+        college: "Test Institute",
+        amount: 1, // deliberately wrong client amount to ensure server ignores it
+        eventSlug,
+        clubSlug,
+        paymentMethod: "razorpay",
+      }),
+    });
+    const data = await res.json();
+    assert.equal(res.status, 201, `Registration failed: ${JSON.stringify(data)}`);
+    return data;
+  }
+
+  async function postWebhook(payloadObj, eventId, signatureOverride = null) {
+    const rawBody = Buffer.from(JSON.stringify(payloadObj), "utf8");
+    const sig = signatureOverride ?? signWebhook(rawBody);
+    const res = await fetch(`${baseUrl}/webhooks/razorpay`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Razorpay-Signature": sig,
+        "x-razorpay-event-id": eventId,
+      },
+      body: rawBody,
+    });
+    const json = await res.json();
+    return { status: res.status, body: json };
+  }
+
+  try {
+    // 1 & 2. Valid Razorpay order creation & event fee used instead of client amount
+    await t.test("1-2. Creates Razorpay order using server MongoDB event fee (ignoring client amount) and exposes no secrets", async () => {
+      const reg = await registerParticipant("p1@example.com");
+      const orderRes = await fetch(`${baseUrl}/registrations/${reg.id}/payment/order`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-registration-token": reg.accessToken,
+        },
+        body: JSON.stringify({
+          amount: 1,
+          amountMinor: 100,
+          currency: "USD",
+          status: "captured",
+        }),
+      });
+      const orderData = await orderRes.json();
+      assert.equal(orderRes.status, 201);
+      assert.equal(orderData.amountMinor, 15000);
+      assert.equal(orderData.currency, "INR");
+      assert.equal(orderData.keyId, TEST_KEY_ID);
+      assert.ok(orderData.orderId.startsWith("order_mock_"));
+      const serialized = JSON.stringify(orderData);
+      assert.ok(!serialized.includes(TEST_KEY_SECRET));
+      assert.ok(!serialized.includes(TEST_WEBHOOK_SECRET));
+
+      // Reusing active order on repeat call returns 200 with same orderId
+      const reuseRes = await fetch(`${baseUrl}/registrations/${reg.id}/payment/order`, {
+        method: "POST",
+        headers: { "x-registration-token": reg.accessToken },
+      });
+      const reuseData = await reuseRes.json();
+      assert.equal(reuseRes.status, 200);
+      assert.equal(reuseData.reused, true);
+      assert.equal(reuseData.orderId, orderData.orderId);
+    });
+
+    // 3. Invalid or expired event cannot create an order
+    await t.test("3. Invalid, closed, or expired event cannot create an order", async () => {
+      const regExpired = await Registration.create({
+        studentName: "Expired User",
+        studentEmail: "expired@example.com",
+        event: expiredEvent._id,
+        club: clubA._id,
+        amount: 100,
+        status: "pending",
+        paymentState: "pending",
+      });
+      const resExpired = await fetch(`${baseUrl}/registrations/${regExpired._id}/payment/order`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${adminTokenA}` },
+      });
+      assert.equal(resExpired.status, 422);
+
+      const regClosed = await Registration.create({
+        studentName: "Closed User",
+        studentEmail: "closed@example.com",
+        event: closedEvent._id,
+        club: clubA._id,
+        amount: 200,
+        status: "pending",
+        paymentState: "pending",
+      });
+      const resClosed = await fetch(`${baseUrl}/registrations/${regClosed._id}/payment/order`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${adminTokenA}` },
+      });
+      assert.equal(resClosed.status, 422);
+    });
+
+    // 4, 5, 6. Browser callback signature acceptance/rejection using DB order ID, never marking paid alone
+    await t.test("4-6. Browser callback verifies signature against DB order ID and keeps payment pending until webhook", async () => {
+      const reg = await registerParticipant("cb1@example.com");
+      const orderRes = await fetch(`${baseUrl}/registrations/${reg.id}/payment/order`, {
+        method: "POST",
+        headers: { "x-registration-token": reg.accessToken },
+      });
+      const orderData = await orderRes.json();
+
+      const payId = "pay_cb_valid_1";
+      gateway.seedPayment({
+        id: payId,
+        order_id: orderData.orderId,
+        amount: 15000,
+        currency: "INR",
+        status: "captured",
+        captured: true,
+        notes: {
+          registrationId: reg.id,
+          eventId: paidEvent._id.toString(),
+          clubId: clubA._id.toString(),
+        },
+      });
+
+      // Invalid signature rejected with 400
+      const badCb = await fetch(`${baseUrl}/registrations/${reg.id}/payment/confirm-attempt`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-registration-token": reg.accessToken,
+        },
+        body: JSON.stringify({
+          razorpay_order_id: orderData.orderId,
+          razorpay_payment_id: payId,
+          razorpay_signature: "0".repeat(64),
+        }),
+      });
+      assert.equal(badCb.status, 400);
+
+      // Valid callback signature accepted, yet registration remains pending webhook!
+      const goodCb = await fetch(`${baseUrl}/registrations/${reg.id}/payment/confirm-attempt`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-registration-token": reg.accessToken,
+        },
+        body: JSON.stringify({
+          razorpay_order_id: orderData.orderId,
+          razorpay_payment_id: payId,
+          razorpay_signature: signCallback(orderData.orderId, payId),
+        }),
+      });
+      const goodCbBody = await goodCb.json();
+      assert.equal(goodCb.status, 200);
+      assert.equal(goodCbBody.verificationPending, true);
+      assert.equal(goodCbBody.paymentState, "pending");
+
+      const regInDb = await Registration.findById(reg.id);
+      assert.equal(regInDb.paymentState, "pending");
+      assert.equal(regInDb.status, "pending");
+    });
+
+    // 7 & 8. Invalid webhook signature rejected with 400; duplicate webhook event processed once
+    await t.test("7-8. Invalid webhook signature rejected with 400 and duplicate webhook event is processed once", async () => {
+      clearPaymentAlerts();
+      const reg = await registerParticipant("dupwhk@example.com");
+      const orderRes = await fetch(`${baseUrl}/registrations/${reg.id}/payment/order`, {
+        method: "POST",
+        headers: { "x-registration-token": reg.accessToken },
+      });
+      const orderData = await orderRes.json();
+
+      const payId = "pay_whk_dup_1";
+      gateway.seedPayment({
+        id: payId,
+        order_id: orderData.orderId,
+        amount: 15000,
+        currency: "INR",
+        status: "captured",
+        captured: true,
+        notes: {
+          registrationId: reg.id,
+          eventId: paidEvent._id.toString(),
+          clubId: clubA._id.toString(),
+        },
+      });
+
+      const payload = {
+        event: "payment.captured",
+        created_at: Math.floor(Date.now() / 1000),
+        payload: {
+          payment: {
+            entity: {
+              id: payId,
+              order_id: orderData.orderId,
+              amount: 15000,
+              currency: "INR",
+              status: "captured",
+              captured: true,
+              notes: {
+                registrationId: reg.id,
+                eventId: paidEvent._id.toString(),
+                clubId: clubA._id.toString(),
+              },
+            },
+          },
+        },
+      };
+
+      const badRes = await postWebhook(payload, "evt_bad_sig_1", "f".repeat(64));
+      assert.equal(badRes.status, 400);
+      assert.ok(getRecentPaymentAlerts().some((a) => a.alertType === "WEBHOOK_SIGNATURE_FAILURE"));
+
+      const firstRes = await postWebhook(payload, "evt_dup_once_1");
+      assert.equal(firstRes.status, 200);
+      assert.equal(firstRes.body.duplicate, false);
+
+      const secondRes = await postWebhook(payload, "evt_dup_once_1");
+      assert.equal(secondRes.status, 200);
+      assert.equal(secondRes.body.duplicate, true);
+
+      await webhookWorker.drain();
+
+      const updatedReg = await Registration.findById(reg.id);
+      assert.equal(updatedReg.paymentState, "paid");
+      assert.equal(updatedReg.status, "pending"); // organizer approval remains separate!
+      assert.equal(await WebhookEvent.countDocuments({ providerEventId: "evt_dup_once_1" }), 1);
+    });
+
+    // 9. Duplicate payment ID cannot be attached to another registration
+    await t.test("9. Duplicate payment ID belonging to another registration flags reconciliation_required", async () => {
+      const regA = await registerParticipant("ownerA@example.com");
+      const orderA = await (await fetch(`${baseUrl}/registrations/${regA.id}/payment/order`, {
+        method: "POST",
+        headers: { "x-registration-token": regA.accessToken },
+      })).json();
+
+      const sharedPayId = "pay_shared_collision_1";
+      gateway.seedPayment({
+        id: sharedPayId,
+        order_id: orderA.orderId,
+        amount: 15000,
+        currency: "INR",
+        status: "captured",
+        captured: true,
+        notes: {
+          registrationId: regA.id,
+          eventId: paidEvent._id.toString(),
+          clubId: clubA._id.toString(),
+        },
+      });
+
+      await postWebhook(
+        {
+          event: "payment.captured",
+          payload: {
+            payment: {
+              entity: {
+                id: sharedPayId,
+                order_id: orderA.orderId,
+                amount: 15000,
+                currency: "INR",
+                status: "captured",
+                captured: true,
+                notes: {
+                  registrationId: regA.id,
+                  eventId: paidEvent._id.toString(),
+                  clubId: clubA._id.toString(),
+                },
+              },
+            },
+          },
+        },
+        "evt_owner_a_1",
+      );
+      await webhookWorker.drain();
+
+      const regB = await registerParticipant("ownerB@example.com");
+      const orderB = await (await fetch(`${baseUrl}/registrations/${regB.id}/payment/order`, {
+        method: "POST",
+        headers: { "x-registration-token": regB.accessToken },
+      })).json();
+
+      await postWebhook(
+        {
+          event: "payment.captured",
+          payload: {
+            payment: {
+              entity: {
+                id: sharedPayId,
+                order_id: orderB.orderId,
+                amount: 15000,
+                currency: "INR",
+                status: "captured",
+                captured: true,
+                notes: {
+                  registrationId: regB.id,
+                  eventId: paidEvent._id.toString(),
+                  clubId: clubA._id.toString(),
+                },
+              },
+            },
+          },
+        },
+        "evt_collision_b_1",
+      );
+      await webhookWorker.drain();
+
+      const payB = await Payment.findOne({ registrationId: regB.id });
+      const regBDoc = await Registration.findById(regB.id);
+      assert.equal(payB.status, "reconciliation_required");
+      assert.equal(payB.providerPaymentId, null);
+      assert.equal(regBDoc.paymentState, "manual_review");
+    });
+
+    // 10 & 11. Amount mismatch and currency mismatch never mark payment captured
+    await t.test("10-11. Amount mismatch and currency mismatch never mark payment captured", async () => {
+      // Amount mismatch
+      const regAmt = await registerParticipant("amt-mismatch@example.com");
+      const ordAmt = await (await fetch(`${baseUrl}/registrations/${regAmt.id}/payment/order`, {
+        method: "POST",
+        headers: { "x-registration-token": regAmt.accessToken },
+      })).json();
+
+      gateway.seedPayment({
+        id: "pay_amt_mismatch_1",
+        order_id: ordAmt.orderId,
+        amount: 100, // tampered 1 INR instead of 150 INR
+        currency: "INR",
+        status: "captured",
+        captured: true,
+      });
+
+      await postWebhook(
+        {
+          event: "payment.captured",
+          payload: {
+            payment: {
+              entity: {
+                id: "pay_amt_mismatch_1",
+                order_id: ordAmt.orderId,
+                amount: 100,
+                currency: "INR",
+                status: "captured",
+                captured: true,
+              },
+            },
+          },
+        },
+        "evt_amt_mismatch_1",
+      );
+      await webhookWorker.drain();
+
+      const payAmt = await Payment.findOne({ registrationId: regAmt.id });
+      const regAmtDoc = await Registration.findById(regAmt.id);
+      assert.equal(payAmt.status, "reconciliation_required");
+      assert.equal(regAmtDoc.paymentState, "manual_review");
+
+      // Currency mismatch
+      const regCur = await registerParticipant("cur-mismatch@example.com");
+      const ordCur = await (await fetch(`${baseUrl}/registrations/${regCur.id}/payment/order`, {
+        method: "POST",
+        headers: { "x-registration-token": regCur.accessToken },
+      })).json();
+
+      gateway.seedPayment({
+        id: "pay_cur_mismatch_1",
+        order_id: ordCur.orderId,
+        amount: 15000,
+        currency: "USD",
+        status: "captured",
+        captured: true,
+      });
+
+      await postWebhook(
+        {
+          event: "payment.captured",
+          payload: {
+            payment: {
+              entity: {
+                id: "pay_cur_mismatch_1",
+                order_id: ordCur.orderId,
+                amount: 15000,
+                currency: "USD",
+                status: "captured",
+                captured: true,
+              },
+            },
+          },
+        },
+        "evt_cur_mismatch_1",
+      );
+      await webhookWorker.drain();
+
+      const payCur = await Payment.findOne({ registrationId: regCur.id });
+      const regCurDoc = await Registration.findById(regCur.id);
+      assert.equal(payCur.status, "reconciliation_required");
+      assert.equal(regCurDoc.paymentState, "manual_review");
+    });
+
+    // 12, 13, 14. Authorized does not fulfill; captured marks paid once; out-of-order safe
+    await t.test("12-14. Authorized does not fulfill; out-of-order captured before authorized reconciles safely without downgrade", async () => {
+      const regAuth = await registerParticipant("auth-only@example.com");
+      const ordAuth = await (await fetch(`${baseUrl}/registrations/${regAuth.id}/payment/order`, {
+        method: "POST",
+        headers: { "x-registration-token": regAuth.accessToken },
+      })).json();
+
+      await postWebhook(
+        {
+          event: "payment.authorized",
+          payload: {
+            payment: {
+              entity: {
+                id: "pay_auth_only_1",
+                order_id: ordAuth.orderId,
+                amount: 15000,
+                currency: "INR",
+                status: "authorized",
+              },
+            },
+          },
+        },
+        "evt_auth_only_1",
+      );
+      await webhookWorker.drain();
+
+      const regAuthDoc = await Registration.findById(regAuth.id);
+      const payAuthDoc = await Payment.findOne({ registrationId: regAuth.id });
+      assert.equal(payAuthDoc.status, "authorized");
+      assert.equal(regAuthDoc.paymentState, "pending");
+
+      // Approving an online registration before capture is blocked
+      await assert.rejects(
+        () =>
+          registrationReviewService.approveRegistration({
+            id: regAuth.id,
+            auth: { role: "club", clubId: clubA._id.toString() },
+          }),
+        (err) => err.details?.code === "PAYMENT_NOT_CAPTURED" || err.code === "PAYMENT_NOT_CAPTURED",
+      );
+
+      // Out-of-order: payment.captured arrives BEFORE payment.authorized
+      const regOop = await registerParticipant("out-of-order@example.com");
+      const ordOop = await (await fetch(`${baseUrl}/registrations/${regOop.id}/payment/order`, {
+        method: "POST",
+        headers: { "x-registration-token": regOop.accessToken },
+      })).json();
+
+      gateway.seedPayment({
+        id: "pay_oop_1",
+        order_id: ordOop.orderId,
+        amount: 15000,
+        currency: "INR",
+        status: "captured",
+        captured: true,
+        notes: {
+          registrationId: regOop.id,
+          eventId: paidEvent._id.toString(),
+          clubId: clubA._id.toString(),
+        },
+      });
+
+      await postWebhook(
+        {
+          event: "payment.captured",
+          payload: {
+            payment: {
+              entity: {
+                id: "pay_oop_1",
+                order_id: ordOop.orderId,
+                amount: 15000,
+                currency: "INR",
+                status: "captured",
+                captured: true,
+              },
+            },
+          },
+        },
+        "evt_oop_captured_1",
+      );
+      await webhookWorker.drain();
+
+      // Late payment.authorized arrives AFTER capture — must NOT downgrade!
+      await postWebhook(
+        {
+          event: "payment.authorized",
+          payload: {
+            payment: {
+              entity: {
+                id: "pay_oop_1",
+                order_id: ordOop.orderId,
+                amount: 15000,
+                currency: "INR",
+                status: "authorized",
+              },
+            },
+          },
+        },
+        "evt_oop_late_auth_1",
+      );
+      await webhookWorker.drain();
+
+      const payOop = await Payment.findOne({ registrationId: regOop.id });
+      const regOopDoc = await Registration.findById(regOop.id);
+      assert.equal(payOop.status, "captured");
+      assert.equal(regOopDoc.paymentState, "paid");
+    });
+
+    // 15. Failed payment can be retried safely with a new attempt
+    await t.test("15. Failed payment can be retried safely with new attempt without altering old attempt", async () => {
+      const regRetry = await registerParticipant("retry@example.com");
+      const ord1 = await (await fetch(`${baseUrl}/registrations/${regRetry.id}/payment/order`, {
+        method: "POST",
+        headers: { "x-registration-token": regRetry.accessToken },
+      })).json();
+
+      await postWebhook(
+        {
+          event: "payment.failed",
+          payload: {
+            payment: {
+              entity: {
+                id: "pay_fail_1",
+                order_id: ord1.orderId,
+                amount: 15000,
+                currency: "INR",
+                status: "failed",
+                error_code: "BAD_REQUEST_ERROR",
+                error_description: "Insufficient funds",
+              },
+            },
+          },
+        },
+        "evt_fail_retry_1",
+      );
+      await webhookWorker.drain();
+
+      const oldAttempt = await Payment.findById(ord1.paymentId);
+      assert.equal(oldAttempt.status, "failed");
+
+      const ord2Res = await fetch(`${baseUrl}/registrations/${regRetry.id}/payment/order`, {
+        method: "POST",
+        headers: { "x-registration-token": regRetry.accessToken },
+      });
+      const ord2 = await ord2Res.json();
+      assert.equal(ord2Res.status, 201);
+      assert.notEqual(ord2.paymentId, ord1.paymentId);
+      assert.notEqual(ord2.orderId, ord1.orderId);
+
+      const oldAttemptReloaded = await Payment.findById(ord1.paymentId);
+      assert.equal(oldAttemptReloaded.status, "failed");
+      assert.equal(oldAttemptReloaded.attemptNumber, 1);
+
+      const newAttempt = await Payment.findById(ord2.paymentId);
+      assert.equal(newAttempt.attemptNumber, 2);
+      assert.equal(newAttempt.status, "checkout_started");
+    });
+
+    // 16. Refund and dispute events update state & block entry pass
+    await t.test("16. Refund and dispute events update state, preserve history, and suspend entry pass", async () => {
+      const regRef = await registerParticipant("refund@example.com");
+      const ordRef = await (await fetch(`${baseUrl}/registrations/${regRef.id}/payment/order`, {
+        method: "POST",
+        headers: { "x-registration-token": regRef.accessToken },
+      })).json();
+
+      const payId = "pay_to_refund_1";
+      gateway.seedPayment({
+        id: payId,
+        order_id: ordRef.orderId,
+        amount: 15000,
+        currency: "INR",
+        status: "captured",
+        captured: true,
+      });
+
+      await postWebhook(
+        {
+          event: "order.paid",
+          payload: {
+            order: {
+              entity: {
+                id: ordRef.orderId,
+                amount: 15000,
+                amount_paid: 15000,
+                currency: "INR",
+                status: "paid",
+              },
+            },
+            payment: {
+              entity: {
+                id: payId,
+                order_id: ordRef.orderId,
+                amount: 15000,
+                currency: "INR",
+                status: "captured",
+                captured: true,
+              },
+            },
+          },
+        },
+        "evt_order_paid_ref_1",
+      );
+      await webhookWorker.drain();
+
+      // Approve registration so entry pass exists prior to refund
+      await registrationReviewService.approveRegistration({
+        id: regRef.id,
+        auth: { role: "club", clubId: clubA._id.toString() },
+      });
+
+      // Issue full refund via admin API
+      const refundRes = await fetch(`${baseUrl}/admin/payments/${ordRef.paymentId}/refund`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${adminTokenA}`,
+        },
+        body: JSON.stringify({ reason: "Participant requested valid cancellation refund" }),
+      });
+      const refundBody = await refundRes.json();
+      assert.equal(refundRes.status, 200);
+      assert.equal(refundBody.payment.status, "refunded");
+
+      const regAfterRefund = await Registration.findById(regRef.id);
+      assert.equal(regAfterRefund.paymentState, "refunded");
+      assert.ok(regAfterRefund.history.some((h) => h.action === "payment_refunded"));
+
+      // Entry pass and check-in must be blocked for refunded registrations
+      await assert.rejects(
+        () => checkInService.getEntryPassForRegistration(regRef.id),
+        (err) => err.code === "PAYMENT_INVALID_FOR_PASS",
+      );
+
+      // Dispute flow
+      const regDisp = await registerParticipant("dispute@example.com");
+      const ordDisp = await (await fetch(`${baseUrl}/registrations/${regDisp.id}/payment/order`, {
+        method: "POST",
+        headers: { "x-registration-token": regDisp.accessToken },
+      })).json();
+      const payDispId = "pay_disp_1";
+      gateway.seedPayment({
+        id: payDispId,
+        order_id: ordDisp.orderId,
+        amount: 15000,
+        currency: "INR",
+        status: "captured",
+        captured: true,
+      });
+
+      await postWebhook(
+        {
+          event: "payment.captured",
+          payload: {
+            payment: {
+              entity: {
+                id: payDispId,
+                order_id: ordDisp.orderId,
+                amount: 15000,
+                currency: "INR",
+                status: "captured",
+                captured: true,
+              },
+            },
+          },
+        },
+        "evt_disp_cap_1",
+      );
+      await webhookWorker.drain();
+
+      await postWebhook(
+        {
+          event: "payment.dispute.created",
+          payload: {
+            dispute: {
+              entity: {
+                id: "disp_1",
+                payment_id: payDispId,
+                amount: 15000,
+                currency: "INR",
+                status: "open",
+                reason_code: "fraudulent",
+              },
+            },
+            payment: {
+              entity: {
+                id: payDispId,
+                order_id: ordDisp.orderId,
+                amount: 15000,
+                currency: "INR",
+              },
+            },
+          },
+        },
+        "evt_disp_created_1",
+      );
+      await webhookWorker.drain();
+
+      const payDisp = await Payment.findById(ordDisp.paymentId);
+      const regDispDoc = await Registration.findById(regDisp.id);
+      assert.equal(payDisp.status, "disputed");
+      assert.equal(payDisp.disputeId, "disp_1");
+      assert.equal(regDispDoc.paymentState, "disputed");
+    });
+
+    // 17. Worker retry and dead-letter behavior
+    await t.test("17. Worker retries transient errors with backoff and moves exhausted/permanent failures to dead_letter", async () => {
+      clearPaymentAlerts();
+      const reg = await registerParticipant("worker-dlq@example.com");
+      const ord = await (await fetch(`${baseUrl}/registrations/${reg.id}/payment/order`, {
+        method: "POST",
+        headers: { "x-registration-token": reg.accessToken },
+      })).json();
+
+      // Transient failure when fetching payment during capture
+      gateway.setForceNextFetchFail(true);
+
+      const evtRes = await ingestWebhook({
+        providerName: "razorpay",
+        rawBodyBuffer: Buffer.from(
+          JSON.stringify({
+            event: "payment.captured",
+            payload: {
+              payment: {
+                entity: {
+                  id: "pay_worker_retry_1",
+                  order_id: ord.orderId,
+                  amount: 15000,
+                  currency: "INR",
+                  status: "captured",
+                  captured: true,
+                },
+              },
+            },
+          }),
+        ),
+        headers: {
+          "x-razorpay-signature": signWebhook(
+            Buffer.from(
+              JSON.stringify({
+                event: "payment.captured",
+                payload: {
+                  payment: {
+                    entity: {
+                      id: "pay_worker_retry_1",
+                      order_id: ord.orderId,
+                      amount: 15000,
+                      currency: "INR",
+                      status: "captured",
+                      captured: true,
+                    },
+                  },
+                },
+              }),
+            ),
+          ),
+          "x-razorpay-event-id": "evt_worker_retry_1",
+        },
+        enqueueAsync: false,
+      });
+      assert.equal(evtRes.ok, true);
+
+      // First processing attempt hits 503 -> marked failed with backoff
+      const attempt1 = await webhookWorker.processNextEvent({ baseRetryDelayMs: 1 });
+      assert.equal(attempt1.status, "failed");
+
+      // Now seed the authoritative payment & fast-forward nextAttemptAt
+      gateway.seedPayment({
+        id: "pay_worker_retry_1",
+        order_id: ord.orderId,
+        amount: 15000,
+        currency: "INR",
+        status: "captured",
+        captured: true,
+      });
+      await WebhookEvent.updateOne(
+        { providerEventId: "evt_worker_retry_1" },
+        { $set: { nextAttemptAt: new Date(Date.now() - 1000) } },
+      );
+
+      const attempt2 = await webhookWorker.processNextEvent({ baseRetryDelayMs: 1 });
+      assert.equal(attempt2.status, "processed");
+
+      // Exhausted retries -> dead_letter
+      await WebhookEvent.create({
+        provider: "razorpay",
+        providerEventId: "evt_dlq_exhausted_1",
+        eventType: "payment.captured",
+        signatureVerified: false, // permanent verification failure
+        payloadHash: "abc",
+        status: "received",
+        attempts: 0,
+        maxAttempts: 3,
+        nextAttemptAt: new Date(Date.now() - 1000),
+      });
+
+      const dlqOutcome = await webhookWorker.processNextEvent();
+      assert.equal(dlqOutcome.status, "dead_letter");
+      assert.ok(getRecentPaymentAlerts().some((a) => a.alertType === "WEBHOOK_DEAD_LETTER"));
+    });
+
+    // 18. Email is queued only after successful database commit
+    await t.test("18. Email is queued only after successful database commit", async () => {
+      notificationQueue.clear();
+      const origSend = emailService.sendPaymentCaptured.bind(emailService);
+      let sendCalledCount = 0;
+      emailService.sendPaymentCaptured = async (...args) => {
+        sendCalledCount++;
+        return origSend(...args);
+      };
+
+      try {
+        const reg = await registerParticipant("email-commit@example.com");
+        const ord = await (await fetch(`${baseUrl}/registrations/${reg.id}/payment/order`, {
+          method: "POST",
+          headers: { "x-registration-token": reg.accessToken },
+        })).json();
+
+        // Force a mismatch so payment is NOT captured -> email must NOT be queued
+        gateway.seedPayment({
+          id: "pay_email_fail_1",
+          order_id: ord.orderId,
+          amount: 500, // wrong amount
+          currency: "INR",
+          status: "captured",
+          captured: true,
+        });
+
+        await postWebhook(
+          {
+            event: "payment.captured",
+            payload: {
+              payment: {
+                entity: {
+                  id: "pay_email_fail_1",
+                  order_id: ord.orderId,
+                  amount: 500,
+                  currency: "INR",
+                  status: "captured",
+                  captured: true,
+                },
+              },
+            },
+          },
+          "evt_email_abort_1",
+        );
+        await webhookWorker.drain();
+        assert.equal(sendCalledCount, 0);
+
+        // Now valid registration + capture -> email queued exactly once
+        const regOk = await registerParticipant("email-ok@example.com");
+        const ordOk = await (await fetch(`${baseUrl}/registrations/${regOk.id}/payment/order`, {
+          method: "POST",
+          headers: { "x-registration-token": regOk.accessToken },
+        })).json();
+        gateway.seedPayment({
+          id: "pay_email_ok_1",
+          order_id: ordOk.orderId,
+          amount: 15000,
+          currency: "INR",
+          status: "captured",
+          captured: true,
+        });
+
+        await postWebhook(
+          {
+            event: "payment.captured",
+            payload: {
+              payment: {
+                entity: {
+                  id: "pay_email_ok_1",
+                  order_id: ordOk.orderId,
+                  amount: 15000,
+                  currency: "INR",
+                  status: "captured",
+                  captured: true,
+                },
+              },
+            },
+          },
+          "evt_email_ok_1",
+        );
+        await webhookWorker.drain();
+        await notificationQueue.drain();
+        assert.equal(sendCalledCount, 1);
+      } finally {
+        emailService.sendPaymentCaptured = origSend;
+      }
+    });
+
+    // 19. Manual reconciliation repairs a missed webhook
+    await t.test("19. Manual reconciliation repairs a missed webhook and exposes safe admin queue fields", async () => {
+      const regMissed = await registerParticipant("missed-whk@example.com");
+      const ordMissed = await (await fetch(`${baseUrl}/registrations/${regMissed.id}/payment/order`, {
+        method: "POST",
+        headers: { "x-registration-token": regMissed.accessToken },
+      })).json();
+
+      // Provider captured the payment, but webhook was never delivered
+      gateway.seedPayment({
+        id: "pay_missed_whk_1",
+        order_id: ordMissed.orderId,
+        amount: 15000,
+        currency: "INR",
+        status: "captured",
+        captured: true,
+        notes: {
+          registrationId: regMissed.id,
+          eventId: paidEvent._id.toString(),
+          clubId: clubA._id.toString(),
+        },
+      });
+
+      const recRes = await fetch(`${baseUrl}/admin/payments/${ordMissed.paymentId}/reconcile`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${adminTokenA}`,
+        },
+        body: JSON.stringify({ reason: "Syncing missed webhook after user support ticket" }),
+      });
+      const recBody = await recRes.json();
+      assert.equal(recRes.status, 200);
+      assert.equal(recBody.outcome, "processed");
+
+      const regDoc = await Registration.findById(regMissed.id);
+      const payDoc = await Payment.findById(ordMissed.paymentId);
+      assert.equal(payDoc.status, "captured");
+      assert.equal(regDoc.paymentState, "paid");
+
+      const queueRes = await fetch(`${baseUrl}/admin/payments/reconciliation-queue`, {
+        headers: { Authorization: `Bearer ${adminTokenA}` },
+      });
+      const queueBody = await queueRes.json();
+      assert.equal(queueRes.status, 200);
+      assert.ok(queueBody.items.some((item) => item.id === ordMissed.paymentId));
+      const row = queueBody.items.find((item) => item.id === ordMissed.paymentId);
+      assert.equal(row.expectedAmountMinor, 15000);
+      assert.equal(row.receivedAmountMinor, 15000);
+      assert.equal(row.currency, "INR");
+      assert.equal(row.providerOrderId, ordMissed.orderId);
+      assert.equal(row.providerPaymentId, "pay_missed_whk_1");
+    });
+
+    // 20. Tenant isolation prevents one club from accessing another club's payments
+    await t.test("20. Tenant isolation blocks Club B from reconciling, refunding, or viewing Club A payments", async () => {
+      const paymentA = await Payment.findOne({ clubId: clubA._id });
+      assert.ok(paymentA);
+
+      const recCross = await fetch(`${baseUrl}/admin/payments/${paymentA._id}/reconcile`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${adminTokenB}`,
+        },
+        body: JSON.stringify({ reason: "Cross-tenant probe" }),
+      });
+      assert.equal(recCross.status, 403);
+
+      const refCross = await fetch(`${baseUrl}/admin/payments/${paymentA._id}/refund`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${adminTokenB}`,
+        },
+        body: JSON.stringify({ reason: "Cross-tenant refund probe" }),
+      });
+      assert.equal(refCross.status, 403);
+
+      const queueCross = await fetch(`${baseUrl}/admin/payments/reconciliation-queue`, {
+        headers: { Authorization: `Bearer ${adminTokenB}` },
+      });
+      const queueCrossBody = await queueCross.json();
+      assert.equal(queueCross.status, 200);
+      assert.equal(queueCrossBody.items.length, 0);
+
+      // Participant status endpoint blocks wrong registration token
+      const statusCross = await fetch(`${baseUrl}/registrations/${paymentA.registrationId}/payment/status`, {
+        headers: { "x-registration-token": "invalid-token" },
+      });
+      assert.equal(statusCross.status, 404);
+    });
+  } finally {
+    paymentReconciliationService.stopScheduler();
+    webhookWorker.stopPolling();
+    resetPaymentProviders();
+    server.closeAllConnections?.();
+    await new Promise((resolve) => server.close(resolve));
+    await teardownTestDb();
+  }
+});

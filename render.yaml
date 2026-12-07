@@ -59,3 +59,23 @@ services:
         sync: false
       - key: SMTP_SECURE
         value: "false"
+      - key: PAYMENT_PROVIDER
+        value: razorpay
+      - key: RAZORPAY_MODE
+        value: test
+      - key: RAZORPAY_KEY_ID
+        sync: false
+      - key: RAZORPAY_KEY_SECRET
+        sync: false
+      - key: RAZORPAY_WEBHOOK_SECRET
+        sync: false
+      - key: RAZORPAY_WEBHOOK_SECRET_PREVIOUS
+        sync: false
+      - key: PAYMENT_WEBHOOK_TOLERANCE_SECONDS
+        value: "300"
+      - key: PAYMENT_RECONCILIATION_ENABLED
+        value: "true"
+      - key: PAYMENT_MANUAL_FALLBACK_ENABLED
+        value: "true"
+      - key: PAYMENT_QUEUE_DRIVER
+        value: mongodb

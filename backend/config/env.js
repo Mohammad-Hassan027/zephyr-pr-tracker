@@ -96,6 +96,67 @@ export function validateEnv(options = {}) {
     if (!smtpPass && smtpUser) warnings.push("SMTP_PASSWORD is not set while SMTP_USER is specified.");
   }
 
+  // 7. Payment Gateway Configuration (Razorpay / Manual / Future Stripe)
+  const paymentProvider = (process.env.PAYMENT_PROVIDER || "razorpay").toLowerCase().trim();
+  const validPaymentProviders = ["razorpay", "manual", "stripe"];
+  if (!validPaymentProviders.includes(paymentProvider)) {
+    errors.push(`Invalid PAYMENT_PROVIDER '${paymentProvider}'. Must be one of: ${validPaymentProviders.join(", ")}`);
+  }
+
+  const razorpayKeyId = (process.env.RAZORPAY_KEY_ID || "").trim();
+  const razorpayKeySecret = (process.env.RAZORPAY_KEY_SECRET || "").trim();
+  const razorpayWebhookSecret = (process.env.RAZORPAY_WEBHOOK_SECRET || "").trim();
+  const razorpayMode = (
+    process.env.RAZORPAY_MODE ||
+    (razorpayKeyId.startsWith("rzp_live_") ? "live" : "test")
+  )
+    .toLowerCase()
+    .trim();
+
+  if (process.env.RAZORPAY_MODE && !["test", "live"].includes(razorpayMode)) {
+    errors.push(`Invalid RAZORPAY_MODE '${razorpayMode}'. Must be 'test' or 'live'.`);
+  }
+
+  if (razorpayMode === "live" && razorpayKeyId.startsWith("rzp_test_")) {
+    errors.push("RAZORPAY_MODE is 'live' but RAZORPAY_KEY_ID is a test key (rzp_test_*).");
+  }
+  if (razorpayMode === "test" && razorpayKeyId.startsWith("rzp_live_")) {
+    errors.push("RAZORPAY_MODE is 'test' but RAZORPAY_KEY_ID is a live key (rzp_live_*).");
+  }
+
+  const hasAnyRazorpayKeys = Boolean(razorpayKeyId || razorpayKeySecret);
+  const hasFullRazorpayKeys = Boolean(razorpayKeyId && razorpayKeySecret);
+  if (hasAnyRazorpayKeys && !hasFullRazorpayKeys) {
+    warnings.push("Partial Razorpay credentials configured. Set both RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET.");
+  }
+  if (paymentProvider === "razorpay" && !hasFullRazorpayKeys) {
+    warnings.push("RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET not configured; Razorpay checkout creation will return 503 until set.");
+  }
+  if (paymentProvider === "razorpay" && !razorpayWebhookSecret) {
+    warnings.push("RAZORPAY_WEBHOOK_SECRET is not configured; incoming Razorpay webhooks will be rejected.");
+  }
+
+  const webhookToleranceRaw = process.env.PAYMENT_WEBHOOK_TOLERANCE_SECONDS;
+  if (webhookToleranceRaw !== undefined && webhookToleranceRaw !== "") {
+    const tol = Number(webhookToleranceRaw);
+    if (!Number.isFinite(tol) || tol < 0) {
+      errors.push(`PAYMENT_WEBHOOK_TOLERANCE_SECONDS must be a non-negative number. Received: ${webhookToleranceRaw}`);
+    }
+  }
+
+  const reconciliationEnabled =
+    process.env.PAYMENT_RECONCILIATION_ENABLED !== undefined
+      ? process.env.PAYMENT_RECONCILIATION_ENABLED === "true"
+      : !isTest;
+  const manualFallbackEnabled =
+    process.env.PAYMENT_MANUAL_FALLBACK_ENABLED !== undefined
+      ? process.env.PAYMENT_MANUAL_FALLBACK_ENABLED !== "false"
+      : true;
+  const queueDriver = (process.env.PAYMENT_QUEUE_DRIVER || "mongodb").toLowerCase().trim();
+  if (!["mongodb", "bullmq", "sqs"].includes(queueDriver)) {
+    errors.push(`Invalid PAYMENT_QUEUE_DRIVER '${queueDriver}'. Must be one of: mongodb, bullmq, sqs`);
+  }
+
   if (errors.length > 0) {
     const diagnosticMessage = [
       "============================================================",
@@ -133,6 +194,15 @@ export function validateEnv(options = {}) {
       user: process.env.SMTP_USER,
       pass: process.env.SMTP_PASSWORD || process.env.SMTP_PASS,
       secure: process.env.SMTP_SECURE === "true" || process.env.SMTP_PORT === "465",
+    },
+    payment: {
+      provider: paymentProvider,
+      mode: razorpayMode,
+      configured: paymentProvider === "manual" ? true : hasFullRazorpayKeys,
+      webhookConfigured: Boolean(razorpayWebhookSecret),
+      reconciliationEnabled,
+      manualFallbackEnabled,
+      queueDriver,
     },
   };
 }

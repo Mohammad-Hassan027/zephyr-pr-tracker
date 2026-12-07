@@ -381,6 +381,69 @@ export class EmailService {
       status: "cancelled",
     });
   }
+
+  /**
+   * 11. Online Payment Captured
+   */
+  async sendPaymentCaptured(registration, event, club, payment) {
+    if (!registration?.studentEmail) {
+      return { enqueued: false, reason: "missing_recipient_email" };
+    }
+
+    const statusUrl = this.getStatusUrl(registration._id || registration.id);
+    const template = templates.buildPaymentCapturedTemplate({
+      registration,
+      event,
+      club,
+      statusUrl,
+      payment,
+    });
+
+    return this._dispatch({
+      to: registration.studentEmail,
+      subject: template.subject,
+      html: template.html,
+      text: template.text,
+      entityType: "payment",
+      entityId: String(payment?._id || registration._id || registration.id),
+      eventType: "payment_captured",
+      status: "captured",
+      dedupKey: `payment:${String(payment?._id || registration._id)}:captured`,
+    });
+  }
+
+  /**
+   * 12. Payment Refunded or Disputed
+   */
+  async sendPaymentRefundOrDispute(registration, event, club, payment, reason = "") {
+    if (!registration?.studentEmail) {
+      return { enqueued: false, reason: "missing_recipient_email" };
+    }
+
+    const statusUrl = this.getStatusUrl(registration._id || registration.id);
+    const template = templates.buildPaymentRefundedTemplate({
+      registration,
+      event,
+      club,
+      statusUrl,
+      payment,
+      reason,
+    });
+
+    const eventType = payment?.status === "disputed" ? "payment_disputed" : "payment_refunded";
+
+    return this._dispatch({
+      to: registration.studentEmail,
+      subject: template.subject,
+      html: template.html,
+      text: template.text,
+      entityType: "payment",
+      entityId: String(payment?._id || registration._id || registration.id),
+      eventType,
+      status: payment?.status || "refunded",
+      dedupKey: `payment:${String(payment?._id || registration._id)}:${eventType}:${payment?.refundIds?.length || 0}`,
+    });
+  }
 }
 
 export const emailService = new EmailService();

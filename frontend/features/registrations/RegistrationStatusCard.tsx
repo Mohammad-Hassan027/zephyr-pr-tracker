@@ -18,12 +18,23 @@ import {
 } from "@/lib/icons";
 import StatusIcon from "@/components/icons/StatusIcon";
 import RegistrationTimeline from "@/components/RegistrationTimeline";
-import type { EntryPassData, RegistrationStatus } from "@/lib/api/types";
+import type { EntryPassData, PaymentState, RegistrationStatus } from "@/lib/api/types";
 import {
   cancelRegistrationByParticipant,
   resubmitRegistration,
   uploadPaymentScreenshot,
 } from "@/lib/api/registrations";
+import {
+  confirmPaymentAttempt,
+  createPaymentOrder,
+  getPublicPaymentConfig,
+  getRegistrationPaymentStatus,
+} from "@/lib/api/payments";
+import { openRazorpayCheckoutModal } from "@/lib/razorpay-checkout";
+import {
+  getPaymentStateDisplay,
+  sanitizeClientPaymentError,
+} from "@/lib/payment-flow";
 import { getEntryPass } from "@/lib/api/check-in";
 import { resolveRegistrationToken } from "@/lib/registration-token";
 import {
@@ -81,16 +92,146 @@ export function RegistrationStatusCard({
   const [showToken, setShowToken] = useState(Boolean(justSubmitted));
   const [showTimeline, setShowTimeline] = useState(false);
 
+  // Gateway payment status & retry state
+  const [livePaymentState, setLivePaymentState] = useState<PaymentState | null>(null);
+  const [gatewayBusy, setGatewayBusy] = useState(false);
+  const [gatewayMessage, setGatewayMessage] = useState<string | null>(null);
+  const [gatewayError, setGatewayError] = useState<string | null>(null);
+  const [razorpayConfigured, setRazorpayConfigured] = useState(false);
+
   const effectiveData = localCancelledData || data;
   const resolvedToken =
     accessToken ||
     (effectiveData.id ? resolveRegistrationToken(effectiveData.id) : "") ||
     "";
+  const effectivePaymentState =
+    livePaymentState || effectiveData.paymentState || "pending";
 
-  const vm = getConfirmationFlowViewModel(effectiveData, {
-    accessToken: resolvedToken,
-    justSubmitted,
-  });
+  const vm = getConfirmationFlowViewModel(
+    { ...effectiveData, paymentState: effectivePaymentState },
+    {
+      accessToken: resolvedToken,
+      justSubmitted,
+    },
+  );
+
+  useEffect(() => {
+    getPublicPaymentConfig()
+      .then((cfg) => setRazorpayConfigured(Boolean(cfg?.configured)))
+      .catch(() => setRazorpayConfigured(false));
+  }, []);
+
+  useEffect(() => {
+    if (
+      !effectiveData.id ||
+      Number(effectiveData.amount ?? 0) <= 0 ||
+      !["pending", "manual_review"].includes(effectivePaymentState) ||
+      ["cancelled", "rejected", "waitlisted"].includes(effectiveData.status)
+    ) {
+      return;
+    }
+
+    let active = true;
+    const poll = async () => {
+      try {
+        const st = await getRegistrationPaymentStatus(
+          effectiveData.id!,
+          resolvedToken || undefined,
+        );
+        if (!active) return;
+        if (st.paymentState) {
+          setLivePaymentState(st.paymentState);
+        }
+      } catch {
+        // Ignore silent background poll failures
+      }
+    };
+
+    const timer = setInterval(poll, 5000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [
+    effectiveData.id,
+    effectiveData.amount,
+    effectiveData.status,
+    effectivePaymentState,
+    resolvedToken,
+  ]);
+
+  async function handleGatewayRetryPayment() {
+    if (!effectiveData.id || gatewayBusy) return;
+    setGatewayBusy(true);
+    setGatewayError(null);
+    setGatewayMessage("Creating secure Razorpay payment order...");
+
+    try {
+      const orderRes = await createPaymentOrder(
+        effectiveData.id,
+        resolvedToken || undefined,
+      );
+      let callbackHandled = false;
+      const opened = await openRazorpayCheckoutModal(
+        {
+          key: orderRes.keyId,
+          amount: orderRes.amountMinor,
+          currency: orderRes.currency,
+          name: orderRes.checkout.name,
+          description: orderRes.checkout.description,
+          order_id: orderRes.orderId,
+          prefill: orderRes.checkout.prefill,
+          notes: orderRes.checkout.notes,
+          handler: async (rzpResponse) => {
+            callbackHandled = true;
+            setGatewayMessage("Verifying payment callback...");
+            try {
+              const confirmRes = await confirmPaymentAttempt(
+                effectiveData.id!,
+                rzpResponse,
+                resolvedToken || undefined,
+              );
+              setLivePaymentState(confirmRes.paymentState);
+              setGatewayMessage(
+                confirmRes.paymentState === "paid"
+                  ? "Payment verified and captured."
+                  : "Payment verification pending",
+              );
+            } catch (cbErr) {
+              setGatewayError(sanitizeClientPaymentError(cbErr));
+              setGatewayMessage(null);
+            } finally {
+              setGatewayBusy(false);
+            }
+          },
+          modal: {
+            ondismiss: () => {
+              if (!callbackHandled) {
+                setGatewayBusy(false);
+                setGatewayMessage("Checkout cancelled. You can retry payment anytime.");
+              }
+            },
+          },
+        },
+        (failMsg) => {
+          callbackHandled = true;
+          setGatewayBusy(false);
+          setGatewayError(sanitizeClientPaymentError(failMsg));
+          setGatewayMessage(null);
+        },
+      );
+
+      if (!opened) {
+        setGatewayBusy(false);
+        setGatewayError("Unable to load Razorpay Checkout script.");
+        setGatewayMessage(null);
+      }
+    } catch (err) {
+      setGatewayBusy(false);
+      setGatewayError(sanitizeClientPaymentError(err));
+      setGatewayMessage(null);
+    }
+  }
 
   useEffect(() => {
     if (effectiveData.status === "approved" && effectiveData.id) {
@@ -352,6 +493,47 @@ export function RegistrationStatusCard({
           <p className="text-xs leading-relaxed text-zinc-600">
             {vm.paymentStatus.summary}
           </p>
+
+          {razorpayConfigured &&
+            Number(effectiveData.amount ?? 0) > 0 &&
+            ["pending", "failed"].includes(effectivePaymentState) &&
+            !["cancelled", "rejected", "waitlisted", "approved"].includes(
+              effectiveData.status,
+            ) && (
+              <div className="rounded-lg border border-zinc-200 bg-white p-3 space-y-2 print:hidden">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-zinc-700">
+                    {
+                      getPaymentStateDisplay(effectivePaymentState, {
+                        isFree: Number(effectiveData.amount ?? 0) <= 0,
+                      }).label
+                    }
+                  </span>
+                  <button
+                    type="button"
+                    disabled={gatewayBusy}
+                    onClick={handleGatewayRetryPayment}
+                    className="btn-primary px-3 py-1.5 text-xs disabled:opacity-50"
+                  >
+                    {gatewayBusy
+                      ? "Opening Checkout..."
+                      : effectivePaymentState === "failed"
+                        ? "Retry Razorpay Payment →"
+                        : "Complete Razorpay Payment →"}
+                  </button>
+                </div>
+                {gatewayMessage && (
+                  <p className="text-[11px] font-medium text-amber-800">
+                    {gatewayMessage}
+                  </p>
+                )}
+                {gatewayError && (
+                  <p className="text-[11px] font-medium text-rose-700">
+                    {gatewayError}
+                  </p>
+                )}
+              </div>
+            )}
 
           <dl className="grid grid-cols-2 gap-3 border-t border-zinc-200/70 pt-3 text-xs sm:grid-cols-4">
             <div>

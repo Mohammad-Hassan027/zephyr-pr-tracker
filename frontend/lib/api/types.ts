@@ -78,6 +78,27 @@ export type HistoryItem = {
   timestamp: string;
 };
 
+export type PaymentState =
+  | "not_required"
+  | "pending"
+  | "paid"
+  | "failed"
+  | "refunded"
+  | "disputed"
+  | "manual_review";
+
+export type PaymentStatus =
+  | "created"
+  | "checkout_started"
+  | "authorized"
+  | "captured"
+  | "failed"
+  | "cancelled"
+  | "refunded"
+  | "partially_refunded"
+  | "disputed"
+  | "reconciliation_required";
+
 export type WorkflowStatus =
   | "pending"
   | "waitlisted"
@@ -94,6 +115,9 @@ export type WorkflowStatus =
 export type RegistrationStatus = {
   id?: string;
   status: WorkflowStatus;
+  paymentState?: PaymentState;
+  paymentId?: string | null;
+  paidAt?: string | null;
   rejectionReason: string | null;
   correctionNote?: string | null;
   lastCorrectionRequestedAt?: string | null;
@@ -162,6 +186,7 @@ export type SubmitRegistrationForm = {
   paymentScreenshot?: string;
   paymentScreenshotPublicId?: string;
   joinWaitlist?: boolean;
+  paymentMethod?: "razorpay" | "manual";
 };
 
 export type ResubmitRegistrationForm = {
@@ -177,6 +202,7 @@ export type ResubmitRegistrationForm = {
 export type SubmitRegistrationResponse = {
   id: string;
   status: string;
+  paymentState?: PaymentState;
   waitlisted?: boolean;
   waitlistPosition?: number | null;
   accessToken: string;
@@ -491,4 +517,141 @@ export type AttendeeLookupItem = {
     name?: string;
     slug?: string;
   };
+};
+
+/**
+ * Payment & Reconciliation Domain Types
+ */
+export type PublicPaymentConfig = {
+  ok: boolean;
+  provider: string;
+  mode: string;
+  configured: boolean;
+  currency: string;
+  keyId: string | null;
+  manualFallbackEnabled: boolean;
+};
+
+export type CreatePaymentOrderResponse = {
+  ok: boolean;
+  reused: boolean;
+  paymentId: string;
+  registrationId: string;
+  provider: string;
+  keyId: string;
+  mode: string;
+  orderId: string;
+  amountMinor: number;
+  amountMajor: number;
+  currency: string;
+  receipt: string;
+  status: PaymentStatus;
+  paymentState: PaymentState;
+  checkout: {
+    name: string;
+    description: string;
+    order_id: string;
+    amount: number;
+    currency: string;
+    prefill: {
+      name: string;
+      email: string;
+      contact: string;
+    };
+    notes: {
+      registrationId: string;
+      eventId: string;
+      clubId: string;
+    };
+  };
+};
+
+export type ConfirmPaymentAttemptParams = {
+  razorpay_order_id: string;
+  razorpay_payment_id: string;
+  razorpay_signature: string;
+};
+
+export type ConfirmPaymentAttemptResponse = {
+  ok: boolean;
+  verificationPending: boolean;
+  message: string;
+  paymentState: PaymentState;
+  paymentStatus: PaymentStatus;
+  registrationStatus: WorkflowStatus;
+  paymentId: string;
+};
+
+export type RegistrationPaymentStatusResponse = {
+  ok: boolean;
+  registrationId: string;
+  regNo: string | null;
+  registrationStatus: WorkflowStatus;
+  paymentState: PaymentState;
+  paidAt: string | null;
+  amountMajor: number;
+  amountMinor: number;
+  currency: string;
+  verificationPending: boolean;
+  payment: {
+    id: string;
+    provider: string;
+    status: PaymentStatus;
+    providerOrderId: string | null;
+    providerPaymentId: string | null;
+    providerStatus: string | null;
+    amountMinor: number;
+    amountReceivedMinor: number | null;
+    currency: string;
+    attemptNumber: number;
+    failureCode: string | null;
+    failureMessageSafe: string | null;
+    reconciliationReasonSafe: string | null;
+    capturedAt: string | null;
+    refundedAt: string | null;
+    refundAmountMinor: number;
+    lastProviderSyncAt: string | null;
+  } | null;
+};
+
+export type ReconciliationQueueItem = {
+  id: string;
+  registrationId: string | null;
+  regNo: string | null;
+  participantName: string;
+  participantIdentifier: string;
+  registrationStatus: WorkflowStatus | null;
+  registrationPaymentState: PaymentState | null;
+  event: { id: string; name: string; slug: string; fee?: number } | null;
+  club: { id: string; name: string; slug: string } | null;
+  provider: string;
+  expectedAmountMinor: number;
+  expectedAmountMajor: number;
+  receivedAmountMinor: number | null;
+  receivedAmountMajor: number | null;
+  currency: string;
+  providerOrderId: string | null;
+  providerPaymentId: string | null;
+  internalStatus: PaymentStatus;
+  providerStatus: string | null;
+  lastWebhookEvent: {
+    providerEventId: string;
+    eventType?: string;
+    status?: string;
+    attempts?: number;
+    receivedAt?: string;
+  } | null;
+  attemptNumber: number;
+  attempts: number;
+  lastReconciliationAt: string | null;
+  mismatchReason: string | null;
+  refundAmountMinor: number;
+  refundIds: string[];
+  disputeId: string | null;
+  updatedAt: string;
+  createdAt: string;
+};
+
+export type ReconciliationQueueResponse = PaginatedResponse<ReconciliationQueueItem> & {
+  ok: boolean;
 };

@@ -69,6 +69,10 @@ const nextConfig = {
         source: "/api/uploads/:path*",
         destination: `${baseUrl}/api/uploads/:path*`,
       },
+      {
+        source: "/api/payments/:path*",
+        destination: `${baseUrl}/api/payments/:path*`,
+      },
     ];
   },
   async headers() {
@@ -85,6 +89,8 @@ const nextConfig = {
       "https://vercel.live",
       "https://api.cloudinary.com",
       "https://*.onrender.com",
+      "https://api.razorpay.com",
+      "https://lumberjack.razorpay.com",
       backendOrigin,
       "wss://ws-us3.pusher.com",
       "wss://*.pusher.com",
@@ -128,10 +134,10 @@ const nextConfig = {
               // 'unsafe-inline' is required for Next.js inline hydration scripts.
               // 'unsafe-eval' is required for Fast Refresh (HMR) in development only.
               // vercel.live is needed for the Vercel preview feedback widget.
-              `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""} https://vercel.live`,
+              `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""} https://vercel.live https://checkout.razorpay.com`,
               // localhost WebSocket is required for HMR in development only.
               `connect-src ${connectSrcOrigins}`,
-              "frame-src https://vercel.live",
+              "frame-src https://vercel.live https://api.razorpay.com https://checkout.razorpay.com",
               // vercel.live + assets.vercel.com required for Vercel Toolbar fonts
               "font-src 'self' https://vercel.live https://assets.vercel.com",
               "frame-ancestors 'self'",

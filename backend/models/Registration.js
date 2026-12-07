@@ -26,6 +26,27 @@ const registrationSchema = new mongoose.Schema(
     paymentScreenshot: { type: String, default: "" }, // secure_url
     paymentScreenshotPublicId: { type: String, default: "" }, // for cleanup on rejection
 
+    paymentState: {
+      type: String,
+      enum: [
+        "not_required",
+        "pending",
+        "paid",
+        "failed",
+        "refunded",
+        "disputed",
+        "manual_review",
+      ],
+      default: "pending",
+      index: true,
+    },
+    paymentId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Payment",
+      default: null,
+    },
+    paidAt: { type: Date, default: null },
+
     status: {
       type: String,
       enum: [
@@ -161,5 +182,6 @@ registrationSchema.index({ club: 1, attendanceStatus: 1 });
 registrationSchema.index({ club: 1, normalizedUtr: 1, status: 1 });
 registrationSchema.index({ normalizedUtr: 1, status: 1 });
 registrationSchema.index({ event: 1, "suspicionFlags.isSuspicious": 1 });
+registrationSchema.index({ club: 1, paymentState: 1 });
 
 export default mongoose.models.Registration || mongoose.model("Registration", registrationSchema);

@@ -17,6 +17,10 @@ import eventRoutes from "./routes/events.js";
 import memberRoutes from "./routes/members.js";
 import registrationRoutes from "./routes/registrations.js";
 import uploadRoutes from "./routes/uploads.js";
+import paymentRoutes from "./routes/payment.routes.js";
+import paymentWebhookRoutes from "./routes/payment-webhooks.js";
+import paymentReconciliationService from "./services/payments/payment-reconciliation.service.js";
+import { webhookWorker } from "./services/payments/payment-webhook-worker.service.js";
 import { getAuthSecret } from "./utils/auth.js";
 
 const app = express();
@@ -59,6 +63,9 @@ app.use(
   }),
 );
 
+// 2b. Mount Raw-Body Payment Webhooks BEFORE express.json()
+app.use("/api/webhooks", paymentWebhookRoutes);
+
 // 3. Body Parser with limit
 app.use(express.json({ limit: "5mb" }));
 
@@ -96,9 +103,20 @@ app.get(["/readyz", "/api/readyz"], (_req, res) => {
   );
 
   let isConfigValid = false;
+  let paymentConfigStatus = null;
   try {
-    validateEnv({ isTest: process.env.NODE_ENV === "test", silent: true });
+    const validated = validateEnv({ isTest: process.env.NODE_ENV === "test", silent: true });
     isConfigValid = true;
+    if (validated?.payment) {
+      paymentConfigStatus = {
+        provider: validated.payment.provider,
+        mode: validated.payment.mode,
+        configured: validated.payment.configured,
+        webhookConfigured: validated.payment.webhookConfigured,
+        reconciliationEnabled: validated.payment.reconciliationEnabled,
+        manualFallbackEnabled: validated.payment.manualFallbackEnabled,
+      };
+    }
   } catch (_err) {
     isConfigValid = false;
   }
@@ -115,6 +133,7 @@ app.get(["/readyz", "/api/readyz"], (_req, res) => {
     service: "zephyr-backend",
     status: isReady ? "ready" : "not_ready",
     checks,
+    ...(paymentConfigStatus ? { payment: paymentConfigStatus } : {}),
   });
 });
 
@@ -125,6 +144,7 @@ app.use("/api/events", eventRoutes);
 app.use("/api/members", memberRoutes);
 app.use("/api/registrations", registrationRoutes);
 app.use("/api/uploads", uploadRoutes);
+app.use("/api", paymentRoutes);
 
 // Base Routes
 app.get("/", (_req, res) => res.send("Zephyr PR tracker API running"));
@@ -169,6 +189,8 @@ if (isMainModule) {
   connectDB()
     .then(() => {
       getAuthSecret();
+      paymentReconciliationService.startScheduler();
+      webhookWorker.startPolling();
       app.listen(PORT, () => console.log(`Server running on port ${PORT}`));
     })
     .catch((err) => {

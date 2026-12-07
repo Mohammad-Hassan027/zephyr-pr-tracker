@@ -30,6 +30,40 @@ function getPaymentVerificationSummary(data) {
   const amount = Number(data?.amount ?? 0);
   const isFree = !Number.isFinite(amount) || amount <= 0;
   const hasProof = Boolean(data?.paymentScreenshot);
+  const paymentState = data?.paymentState;
+  const isGatewayFlow = Boolean(data?.paymentId) || (!hasProof && !isFree && paymentState && paymentState !== "manual_review");
+
+  if (paymentState === "refunded") {
+    return {
+      label: "Payment Refunded",
+      badgeClass: "pill-chip",
+      summary: "Your payment has been refunded. Entry pass access is disabled.",
+    };
+  }
+
+  if (paymentState === "disputed") {
+    return {
+      label: "Payment Disputed",
+      badgeClass: "badge-rejected",
+      summary: "A payment dispute is active for this registration. Entry pass access is suspended.",
+    };
+  }
+
+  if (paymentState === "failed" && data?.status !== "approved") {
+    return {
+      label: "Payment Failed",
+      badgeClass: "badge-rejected",
+      summary: "Your online payment attempt did not succeed. Retry payment below to continue.",
+    };
+  }
+
+  if (paymentState === "manual_review" && isGatewayFlow) {
+    return {
+      label: "Reconciliation In Progress",
+      badgeClass: "badge-pending",
+      summary: "Your payment is queued for verification and reconciliation by organizers.",
+    };
+  }
 
   switch (data?.status) {
     case "approved":
@@ -45,7 +79,7 @@ function getPaymentVerificationSummary(data) {
         label: data?.promotedAt ? "Payment Proof Needed" : "Correction Requested",
         badgeClass: "badge-pending",
         summary: data?.promotedAt
-          ? "Promoted from waitlist. Upload your UPI payment proof below to confirm your seat."
+          ? "Promoted from waitlist. Complete payment verification below to confirm your seat."
           : "Reviewer requested an updated payment screenshot or transaction reference.",
       };
     case "resubmitted":
@@ -86,6 +120,20 @@ function getPaymentVerificationSummary(data) {
       };
     case "pending":
     default:
+      if (paymentState === "paid") {
+        return {
+          label: "Paid · Awaiting Approval",
+          badgeClass: "badge-approved",
+          summary: `Payment of ₹${amount} confirmed via gateway. Awaiting organizer approval for your QR pass.`,
+        };
+      }
+      if (isGatewayFlow) {
+        return {
+          label: "Payment verification pending",
+          badgeClass: "badge-pending",
+          summary: "Payment verification pending. Once confirmed by the gateway webhook, your registration moves to organizer review.",
+        };
+      }
       return {
         label: isFree ? "Confirmation Pending" : "Pending Payment Verification",
         badgeClass: "badge-pending",
