@@ -224,4 +224,28 @@ test("Payment Domain Unit Tests", async (t) => {
     assert.equal(normalized[0].targetStatus, "captured");
     assert.equal(normalized[0].amountMinor, 15000);
   });
+
+  await t.test("enforces 100 paise minimum order amount and maps 401 auth errors", async () => {
+    const provider = new RazorpayProvider({
+      keyId: "rzp_test_key",
+      keySecret: "rzp_test_sec",
+      fetchImpl: async () => ({
+        ok: false,
+        status: 401,
+        json: async () => ({
+          error: { code: "BAD_REQUEST_ERROR", description: "Authentication failed" },
+        }),
+      }),
+    });
+
+    await assert.rejects(
+      () => provider.createPayment({ amountMinor: 99, currency: "INR", receipt: "r1" }),
+      (err) => err.statusCode === 400 && err.message.includes("100 paise"),
+    );
+
+    await assert.rejects(
+      () => provider.createPayment({ amountMinor: 100, currency: "INR", receipt: "r2" }),
+      (err) => err.statusCode === 401 && err.code === "RAZORPAY_AUTH_FAILED",
+    );
+  });
 });

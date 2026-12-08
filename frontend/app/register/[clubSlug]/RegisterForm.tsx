@@ -272,7 +272,7 @@ export default function RegisterForm({
       let settledFromModal = false;
       const opened = await openRazorpayCheckoutModal(
         {
-          key: orderRes.keyId,
+          key: orderRes.keyId || process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID || "",
           amount: orderRes.amountMinor,
           currency: orderRes.currency,
           name: orderRes.checkout.name,
