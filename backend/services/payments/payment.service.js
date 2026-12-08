@@ -271,6 +271,12 @@ export const paymentService = {
       });
     }
 
+    if (amountMinor < 100) {
+      throw new BadRequestError("Minimum payment amount is 100 paise (₹1.00)", {
+        code: "AMOUNT_BELOW_MINIMUM",
+      });
+    }
+
     const provider = getPaymentProvider(providerName);
     const publicConfig = provider.getPublicConfig();
 

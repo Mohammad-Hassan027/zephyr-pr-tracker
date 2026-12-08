@@ -174,7 +174,7 @@ export function RegistrationStatusCard({
       let callbackHandled = false;
       const opened = await openRazorpayCheckoutModal(
         {
-          key: orderRes.keyId,
+          key: orderRes.keyId || process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID || "",
           amount: orderRes.amountMinor,
           currency: orderRes.currency,
           name: orderRes.checkout.name,

@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import Razorpay from "razorpay";
 import { PaymentProvider } from "./payment.provider.js";
 import { AppError, BadRequestError, ProviderError } from "../../utils/errors.js";
 import { sanitizeFailureMessage, timingSafeHexEqual } from "./payment-state.js";
@@ -72,12 +73,56 @@ function normalizeRazorpayPaymentEntity(paymentEntity) {
 export class RazorpayProvider extends PaymentProvider {
   constructor(options = {}) {
     super("razorpay");
+    this.hasCustomFetch = Boolean(options.fetchImpl);
     this.fetchImpl = options.fetchImpl || globalThis.fetch;
     this.baseUrlOverride = options.baseUrl || null;
     this.keyIdOverride = options.keyId || null;
     this.keySecretOverride = options.keySecret || null;
     this.webhookSecretOverride = options.webhookSecret || null;
     this.previousWebhookSecretOverride = options.previousWebhookSecret || null;
+  }
+
+  _shouldUseSdk() {
+    return (
+      !this.hasCustomFetch &&
+      !this.baseUrlOverride &&
+      !process.env.RAZORPAY_API_BASE_URL
+    );
+  }
+
+  _getSdkClient() {
+    const { keyId, keySecret } = this._getCredentials();
+    if (!keyId || !keySecret) {
+      throw new AppError(
+        "Razorpay gateway credentials are not configured on the server",
+        503,
+        "PAYMENT_PROVIDER_UNCONFIGURED",
+      );
+    }
+    return new Razorpay({ key_id: keyId, key_secret: keySecret });
+  }
+
+  _mapGatewayError(err) {
+    const status = Number(err?.statusCode || err?.status || 500);
+    const errCode = err?.error?.code || err?.code || "RAZORPAY_API_ERROR";
+    const desc =
+      err?.error?.description ||
+      err?.error?.reason ||
+      err?.message ||
+      "Payment gateway error";
+    if (status === 401) {
+      return new AppError(
+        `Razorpay authentication failed: ${sanitizeFailureMessage(desc)}`,
+        401,
+        "RAZORPAY_AUTH_FAILED",
+      );
+    }
+    return new AppError(
+      `Razorpay API error (${errCode}): ${sanitizeFailureMessage(desc)}`,
+      500,
+      "RAZORPAY_API_ERROR",
+      { statusCode: status, providerCode: errCode },
+    );
   }
 
   _getCredentials() {
@@ -170,6 +215,13 @@ export class RazorpayProvider extends PaymentProvider {
     if (!response.ok) {
       const desc = data?.error?.description || data?.error?.reason || `HTTP ${response.status}`;
       const errCode = data?.error?.code || "RAZORPAY_API_ERROR";
+      if (response.status === 401) {
+        throw new AppError(
+          `Razorpay authentication failed: ${sanitizeFailureMessage(desc)}`,
+          401,
+          "RAZORPAY_AUTH_FAILED",
+        );
+      }
       throw new ProviderError(`Razorpay API rejected request (${errCode}): ${sanitizeFailureMessage(desc)}`, {
         statusCode: response.status,
         providerCode: errCode,
@@ -182,8 +234,8 @@ export class RazorpayProvider extends PaymentProvider {
   async createPayment({ amountMinor, currency = "INR", receipt, notes = {}, idempotencyKey }) {
     const normalizedCurrency = String(currency || "INR").toUpperCase();
     const numericAmount = Number(amountMinor);
-    if (!Number.isInteger(numericAmount) || numericAmount <= 0) {
-      throw new BadRequestError("Payment amount in minor units must be a positive integer");
+    if (!Number.isInteger(numericAmount) || numericAmount < 100) {
+      throw new BadRequestError("Minimum payment amount is 100 paise (₹1.00)");
     }
 
     const orderPayload = {
@@ -202,10 +254,21 @@ export class RazorpayProvider extends PaymentProvider {
       },
     };
 
-    const order = await this._request("POST", "/orders", {
-      body: orderPayload,
-      headers: idempotencyKey ? { "X-Razorpay-Idempotency": idempotencyKey } : {},
-    });
+    let order;
+    if (this._shouldUseSdk()) {
+      try {
+        const sdk = this._getSdkClient();
+        order = await sdk.orders.create(orderPayload);
+      } catch (sdkErr) {
+        if (sdkErr instanceof AppError) throw sdkErr;
+        throw this._mapGatewayError(sdkErr);
+      }
+    } else {
+      order = await this._request("POST", "/orders", {
+        body: orderPayload,
+        headers: idempotencyKey ? { "X-Razorpay-Idempotency": idempotencyKey } : {},
+      });
+    }
 
     if (!order || !order.id) {
       throw new ProviderError("Razorpay order creation returned no order ID");
@@ -376,10 +439,18 @@ export class RazorpayProvider extends PaymentProvider {
     if (!providerPaymentId) {
       throw new BadRequestError("providerPaymentId is required");
     }
-    const entity = await this._request(
-      "GET",
-      `/payments/${encodeURIComponent(String(providerPaymentId).trim())}`,
-    );
+    const id = String(providerPaymentId).trim();
+    let entity;
+    if (this._shouldUseSdk()) {
+      try {
+        entity = await this._getSdkClient().payments.fetch(id);
+      } catch (sdkErr) {
+        if (sdkErr instanceof AppError) throw sdkErr;
+        throw this._mapGatewayError(sdkErr);
+      }
+    } else {
+      entity = await this._request("GET", `/payments/${encodeURIComponent(id)}`);
+    }
     return normalizeRazorpayPaymentEntity(entity);
   }
 
@@ -387,10 +458,18 @@ export class RazorpayProvider extends PaymentProvider {
     if (!providerOrderId) {
       throw new BadRequestError("providerOrderId is required");
     }
-    const order = await this._request(
-      "GET",
-      `/orders/${encodeURIComponent(String(providerOrderId).trim())}`,
-    );
+    const id = String(providerOrderId).trim();
+    let order;
+    if (this._shouldUseSdk()) {
+      try {
+        order = await this._getSdkClient().orders.fetch(id);
+      } catch (sdkErr) {
+        if (sdkErr instanceof AppError) throw sdkErr;
+        throw this._mapGatewayError(sdkErr);
+      }
+    } else {
+      order = await this._request("GET", `/orders/${encodeURIComponent(id)}`);
+    }
     return {
       provider: "razorpay",
       providerOrderId: order.id,
@@ -408,10 +487,18 @@ export class RazorpayProvider extends PaymentProvider {
     if (!providerOrderId) {
       throw new BadRequestError("providerOrderId is required");
     }
-    const data = await this._request(
-      "GET",
-      `/orders/${encodeURIComponent(String(providerOrderId).trim())}/payments`,
-    );
+    const id = String(providerOrderId).trim();
+    let data;
+    if (this._shouldUseSdk()) {
+      try {
+        data = await this._getSdkClient().orders.fetchPayments(id);
+      } catch (sdkErr) {
+        if (sdkErr instanceof AppError) throw sdkErr;
+        throw this._mapGatewayError(sdkErr);
+      }
+    } else {
+      data = await this._request("GET", `/orders/${encodeURIComponent(id)}/payments`);
+    }
     const items = Array.isArray(data?.items) ? data.items : [];
     return items.map(normalizeRazorpayPaymentEntity).filter(Boolean);
   }
@@ -629,11 +716,22 @@ export class RazorpayProvider extends PaymentProvider {
       };
     }
 
-    const res = await this._request(
-      "POST",
-      `/payments/${encodeURIComponent(String(providerPaymentId).trim())}/refund`,
-      { body },
-    );
+    const id = String(providerPaymentId).trim();
+    let res;
+    if (this._shouldUseSdk()) {
+      try {
+        res = await this._getSdkClient().payments.refund(id, body);
+      } catch (sdkErr) {
+        if (sdkErr instanceof AppError) throw sdkErr;
+        throw this._mapGatewayError(sdkErr);
+      }
+    } else {
+      res = await this._request(
+        "POST",
+        `/payments/${encodeURIComponent(id)}/refund`,
+        { body },
+      );
+    }
 
     return {
       provider: "razorpay",
