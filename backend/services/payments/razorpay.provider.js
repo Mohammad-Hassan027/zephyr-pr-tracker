@@ -103,7 +103,13 @@ export class RazorpayProvider extends PaymentProvider {
   }
 
   _mapGatewayError(err) {
-    const status = Number(err?.statusCode || err?.status || 500);
+    if (err instanceof TypeError || !err?.statusCode) {
+      return new ProviderError(
+        `Unable to reach payment gateway: ${sanitizeFailureMessage(err?.message, "network error")}`,
+        { code: "RAZORPAY_NETWORK_ERROR" },
+      );
+    }
+    const status = Number(err.statusCode || err.status || 500);
     const errCode = err?.error?.code || err?.code || "RAZORPAY_API_ERROR";
     const desc =
       err?.error?.description ||

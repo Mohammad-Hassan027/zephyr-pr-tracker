@@ -22,6 +22,11 @@ const nextConfig = {
         hostname: "picsum.photos",
         pathname: "/**",
       },
+      {
+        protocol: "https",
+        hostname: "placehold.co",
+        pathname: "/**",
+      },
     ],
   },
   async rewrites() {
@@ -90,6 +95,7 @@ const nextConfig = {
       "https://api.cloudinary.com",
       "https://*.onrender.com",
       "https://api.razorpay.com",
+      "https://checkout.razorpay.com",
       "https://lumberjack.razorpay.com",
       backendOrigin,
       "wss://ws-us3.pusher.com",
@@ -128,7 +134,7 @@ const nextConfig = {
             value: [
               "default-src 'self'",
               // vercel.live + vercel.com required for Vercel Toolbar avatars/images (per Vercel docs)
-              "img-src 'self' res.cloudinary.com picsum.photos data: blob: https://vercel.live https://vercel.com",
+              "img-src 'self' res.cloudinary.com picsum.photos placehold.co data: blob: https://vercel.live https://vercel.com",
               // vercel.live required for Vercel Toolbar styles
               "style-src 'self' 'unsafe-inline' https://vercel.live",
               // 'unsafe-inline' is required for Next.js inline hydration scripts.
