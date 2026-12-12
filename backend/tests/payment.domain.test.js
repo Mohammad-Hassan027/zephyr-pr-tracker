@@ -247,5 +247,11 @@ test("Payment Domain Unit Tests", async (t) => {
       () => provider.createPayment({ amountMinor: 100, currency: "INR", receipt: "r2" }),
       (err) => err.statusCode === 401 && err.code === "RAZORPAY_AUTH_FAILED",
     );
+
+    const mappedNetwork = provider._mapGatewayError(
+      new TypeError("Cannot read properties of undefined (reading 'status')"),
+    );
+    assert.equal(mappedNetwork.statusCode, 502);
+    assert.equal(mappedNetwork.details?.code, "RAZORPAY_NETWORK_ERROR");
   });
 });

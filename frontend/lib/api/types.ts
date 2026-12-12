@@ -314,6 +314,9 @@ export type ResolveDuplicateResponse = {
 export type PendingRegistration = {
   _id: string;
   status?: WorkflowStatus;
+  paymentState?: PaymentState;
+  paymentId?: string | null;
+  paidAt?: string | null;
   studentName: string;
   studentEmail: string;
   studentPhone?: string;

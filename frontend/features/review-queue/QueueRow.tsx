@@ -93,6 +93,49 @@ export function QueueRow({
   const capacity = r.event?.capacity;
   const approvedCount = r.event?.approvedCount ?? 0;
   const isFull = capacity !== null && capacity !== undefined && approvedCount >= capacity;
+  const isGatewayUnpaid =
+    Boolean(r.paymentId) && !r.paymentScreenshot && r.paymentState !== "paid";
+
+  const paymentBadge = (() => {
+    if (!r.paymentState || r.paymentState === "not_required") return null;
+    if (r.paymentState === "paid") {
+      return {
+        label: "Payment Verified",
+        cls: "bg-emerald-50 border-emerald-200 text-emerald-700",
+      };
+    }
+    if (r.paymentState === "failed") {
+      return {
+        label: "Payment Failed",
+        cls: "bg-rose-50 border-rose-200 text-rose-700",
+      };
+    }
+    if (r.paymentState === "refunded") {
+      return {
+        label: "Refunded",
+        cls: "bg-zinc-100 border-zinc-300 text-zinc-700",
+      };
+    }
+    if (r.paymentState === "disputed") {
+      return {
+        label: "Disputed",
+        cls: "bg-rose-100 border-rose-300 text-rose-800",
+      };
+    }
+    if (r.paymentState === "manual_review") {
+      return {
+        label: "Manual Review",
+        cls: "bg-amber-50 border-amber-200 text-amber-800",
+      };
+    }
+    if (r.paymentId || !r.paymentScreenshot) {
+      return {
+        label: "Payment Pending",
+        cls: "bg-amber-50 border-amber-200 text-amber-800",
+      };
+    }
+    return null;
+  })();
 
   return (
     <div
@@ -115,6 +158,13 @@ export function QueueRow({
             <div className="flex flex-wrap items-center gap-2">
               <span className="min-w-0 break-words font-semibold text-zinc-900">{r.studentName}</span>
               <StatusIcon status={currentStatus} size={13} />
+              {paymentBadge && (
+                <span
+                  className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${paymentBadge.cls}`}
+                >
+                  {paymentBadge.label}
+                </span>
+              )}
               {r.event.fee !== undefined &&
                 r.amount !== undefined &&
                 r.amount !== r.event.fee && (
@@ -308,10 +358,45 @@ export function QueueRow({
               <span>Inspect</span>
             </div>
           </button>
-        ) : (
+        ) : currentStatus === "waitlisted" ? (
           <div className="flex h-20 w-20 shrink-0 flex-col items-center justify-center rounded-lg border border-dashed border-purple-200 bg-purple-50/70 p-2 text-center text-[10px] font-mono text-purple-700">
             <Clock size={14} className="mb-1 text-purple-500" aria-hidden="true" />
             <span>Waitlist</span>
+          </div>
+        ) : r.paymentState === "not_required" || Number(r.event?.fee ?? r.amount ?? 0) <= 0 ? (
+          <div className="flex h-20 w-20 shrink-0 flex-col items-center justify-center rounded-lg border border-dashed border-zinc-200 bg-zinc-50 p-2 text-center text-[10px] font-mono text-zinc-600">
+            <CheckCircle2 size={14} className="mb-1 text-emerald-500" aria-hidden="true" />
+            <span>Free</span>
+          </div>
+        ) : (
+          <div
+            className={`flex h-20 w-20 shrink-0 flex-col items-center justify-center rounded-lg border border-dashed p-2 text-center text-[10px] font-mono ${
+              r.paymentState === "paid"
+                ? "border-emerald-200 bg-emerald-50/70 text-emerald-700"
+                : r.paymentState === "failed" || r.paymentState === "disputed"
+                  ? "border-rose-200 bg-rose-50/70 text-rose-700"
+                  : "border-amber-200 bg-amber-50/70 text-amber-800"
+            }`}
+          >
+            {r.paymentState === "paid" ? (
+              <CheckCircle2 size={14} className="mb-1 text-emerald-600" aria-hidden="true" />
+            ) : r.paymentState === "failed" || r.paymentState === "disputed" ? (
+              <XCircle size={14} className="mb-1 text-rose-600" aria-hidden="true" />
+            ) : (
+              <Clock size={14} className="mb-1 text-amber-600" aria-hidden="true" />
+            )}
+            <span>Razorpay</span>
+            <span className="text-[9px] font-semibold uppercase">
+              {r.paymentState === "paid"
+                ? "Paid"
+                : r.paymentState === "failed"
+                  ? "Failed"
+                  : r.paymentState === "disputed"
+                    ? "Disputed"
+                    : r.paymentState === "manual_review"
+                      ? "Review"
+                      : "Pending"}
+            </span>
           </div>
         )}
       </div>
@@ -349,11 +434,17 @@ export function QueueRow({
           </button>
         ) : (
           <button
-            disabled={isActionDisabled || isFull}
+            disabled={isActionDisabled || isFull || isGatewayUnpaid}
             onClick={() => onApprove(r._id)}
-            title={isFull ? "Event has reached maximum capacity" : undefined}
-            className={`inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition ${
+            title={
               isFull
+                ? "Event has reached maximum capacity"
+                : isGatewayUnpaid
+                  ? "Online payment must be verified before approval"
+                  : undefined
+            }
+            className={`inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition ${
+              isFull || isGatewayUnpaid
                 ? "bg-zinc-100 border border-zinc-200 text-zinc-400 cursor-not-allowed"
                 : "btn-primary"
             }`}
@@ -367,6 +458,11 @@ export function QueueRow({
               <>
                 <Users size={14} className="shrink-0" aria-hidden="true" />
                 <span>Event Full</span>
+              </>
+            ) : isGatewayUnpaid ? (
+              <>
+                <Clock size={14} className="shrink-0" aria-hidden="true" />
+                <span>Awaiting Payment</span>
               </>
             ) : (
               <>
