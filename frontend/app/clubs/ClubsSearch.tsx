@@ -9,7 +9,7 @@ function formatEventDate(date: string | null) {
   if (!date) return null;
   const parsed = new Date(date);
   if (Number.isNaN(parsed.getTime())) return null;
-  return parsed.toLocaleDateString(undefined, {
+  return parsed.toLocaleDateString("en-US", {
     weekday: "short",
     month: "short",
     day: "numeric",
