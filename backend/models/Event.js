@@ -42,7 +42,7 @@ const eventSchema = new mongoose.Schema(
       default: "open",
     },
   },
-  { timestamps: true }
+  { timestamps: true },
 );
 
 eventSchema.index({ club: 1, slug: 1 }, { unique: true });
@@ -54,7 +54,7 @@ eventSchema.index({ club: 1, status: 1, date: 1 });
  * atomically in the repository layer via conditional findOneAndUpdate.
  * Allows approvedCount > capacity only when explicitly flagged as an admin capacity override.
  */
-eventSchema.pre("save", function (next) {
+eventSchema.pre("save", function () {
   if (this.approvedCount < 0) {
     this.approvedCount = 0;
   }
@@ -66,13 +66,10 @@ eventSchema.pre("save", function (next) {
     this.approvedCount > this.capacity &&
     !this.$locals?.allowCapacityOverride
   ) {
-    return next(
-      new Error(
-        `Event capacity invariant violated: approvedCount (${this.approvedCount}) exceeds capacity (${this.capacity})`
-      )
+    throw new Error(
+      `Event capacity invariant violated: approvedCount (${this.approvedCount}) exceeds capacity (${this.capacity})`,
     );
   }
-  next();
 });
 
 export default mongoose.model("Event", eventSchema);
