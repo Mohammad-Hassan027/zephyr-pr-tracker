@@ -1,5 +1,7 @@
 "use client";
 
+import { AlertTriangle } from "@/lib/icons";
+import { getWaitlistDisableWarning } from "@/lib/admin-event-lifecycle";
 import type { CapacityHistoryEntry, EventItem } from "../admin-dashboard.types";
 import { AdminModalFrame } from "./AdminModalFrame";
 
@@ -119,6 +121,20 @@ export function CapacityOverrideModal({
             />
             <span>Allow waitlist registrations when event is full</span>
           </label>
+          {!capacityForm.waitlistEnabled &&
+            getWaitlistDisableWarning(event.waitlistedCount) && (
+              <div
+                role="alert"
+                className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900"
+              >
+                <AlertTriangle
+                  size={14}
+                  className="mt-0.5 shrink-0 text-amber-600"
+                  aria-hidden="true"
+                />
+                <span>{getWaitlistDisableWarning(event.waitlistedCount)}</span>
+              </div>
+            )}
           <label className="flex cursor-pointer items-center gap-2 text-zinc-700">
             <input
               type="checkbox"

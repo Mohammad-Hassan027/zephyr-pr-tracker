@@ -4,6 +4,15 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getPendingQueue } from "@/lib/api/review-queue";
 import { getAdminReconciliationQueue } from "@/lib/api/payments";
+import {
+  executeAdminEventMutation,
+  getEventActionConfirmationSpec,
+  invalidateEventMutationQueries,
+  type EventActionConfirmationSpec,
+  type EventLifecycleAction,
+  type EventMutationAction,
+} from "@/lib/admin-event-lifecycle";
+import type { EditEventFormState } from "./modals/EditEventModal";
 import type {
   CapacityHistoryEntry,
   ClubInfo,
@@ -17,7 +26,17 @@ const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000";
 export function useAdminDashboard() {
   const queryClient = useQueryClient();
 
-  const [eventForm, setEventForm] = useState({
+  const [eventForm, setEventForm] = useState<{
+    name: string;
+    slug: string;
+    description: string;
+    venue: string;
+    fee: string;
+    date: string;
+    capacity: string;
+    status: "open" | "draft";
+    waitlistEnabled: boolean;
+  }>({
     name: "",
     slug: "",
     description: "",
@@ -25,6 +44,8 @@ export function useAdminDashboard() {
     fee: "",
     date: "",
     capacity: "",
+    status: "open",
+    waitlistEnabled: true,
   });
   const [memberForm, setMemberForm] = useState({
     name: "",
@@ -43,13 +64,39 @@ export function useAdminDashboard() {
     isOpen: boolean;
     event: EventItem | null;
   }>({ isOpen: false, event: null });
-  const [editEventForm, setEditEventForm] = useState({
+  const [editEventForm, setEditEventForm] = useState<EditEventFormState>({
     name: "",
     description: "",
     venue: "",
     fee: "",
     date: "",
     capacity: "",
+    status: "open",
+    waitlistEnabled: true,
+  });
+  const [isSavingEvent, setIsSavingEvent] = useState(false);
+  const [editEventError, setEditEventError] = useState<string | null>(null);
+
+  // Event Lifecycle & Waitlist Action State
+  const [busyEventId, setBusyEventId] = useState<string | null>(null);
+  const [busyEventAction, setBusyEventAction] = useState<string | null>(null);
+  const [lifecycleFeedback, setLifecycleFeedback] = useState<{
+    type: "success" | "error";
+    text: string;
+  } | null>(null);
+  const [lifecycleConfirm, setLifecycleConfirm] = useState<{
+    isOpen: boolean;
+    event: EventItem | null;
+    action: EventMutationAction | null;
+    payload?: { waitlistEnabled?: boolean };
+    spec: EventActionConfirmationSpec | null;
+    errorMsg: string | null;
+  }>({
+    isOpen: false,
+    event: null,
+    action: null,
+    spec: null,
+    errorMsg: null,
   });
 
   // Edit Member Modal State
@@ -113,7 +160,7 @@ export function useAdminDashboard() {
       fetch("/api/admin/members", { signal }).then((r) => (r.ok ? r.json() : [])),
   });
 
-  const { data: events = [] } = useQuery<EventItem[]>({
+  const { data: events = [], isFetching: isFetchingEvents } = useQuery<EventItem[]>({
     queryKey: ["admin-events"],
     queryFn: ({ signal }) =>
       fetch("/api/admin/events", { signal }).then((r) => (r.ok ? r.json() : [])),
@@ -185,11 +232,18 @@ export function useAdminDashboard() {
         }),
       });
       if (res.ok) {
-        setEventForm({ name: "", slug: "", description: "", venue: "", fee: "", date: "", capacity: "" });
-        queryClient.invalidateQueries({ queryKey: ["admin-events"] });
-        queryClient.invalidateQueries({ queryKey: ["admin-stats"] });
-        queryClient.invalidateQueries({ queryKey: ["clubs-directory"] });
-        queryClient.invalidateQueries({ queryKey: ["club-events"] });
+        setEventForm({
+          name: "",
+          slug: "",
+          description: "",
+          venue: "",
+          fee: "",
+          date: "",
+          capacity: "",
+          status: "open",
+          waitlistEnabled: true,
+        });
+        await invalidateEventMutationQueries(queryClient);
         return true;
       }
       const body = await res.json();
@@ -204,6 +258,7 @@ export function useAdminDashboard() {
   }
 
   function openEditEvent(ev: EventItem) {
+    setEditEventError(null);
     setEditEventForm({
       name: ev.name,
       description: ev.description || "",
@@ -214,6 +269,8 @@ export function useAdminDashboard() {
         ev.capacity !== null && ev.capacity !== undefined
           ? String(ev.capacity)
           : "",
+      status: ev.status || "open",
+      waitlistEnabled: ev.waitlistEnabled !== false,
     });
     setEditEventModal({ isOpen: true, event: ev });
   }
@@ -326,12 +383,7 @@ export function useAdminDashboard() {
             : "Capacity updated and recorded in audit history.",
       });
 
-      queryClient.invalidateQueries({ queryKey: ["admin-events"] });
-      queryClient.invalidateQueries({ queryKey: ["admin-stats"] });
-      queryClient.invalidateQueries({ queryKey: ["pr-queue"] });
-      queryClient.invalidateQueries({ queryKey: ["clubs-directory"] });
-      queryClient.invalidateQueries({ queryKey: ["club-events"] });
-      queryClient.invalidateQueries({ queryKey: ["public-event-detail"] });
+      await invalidateEventMutationQueries(queryClient);
     } catch {
       setCapacityMsg({
         type: "error",
@@ -345,23 +397,131 @@ export function useAdminDashboard() {
   async function handleSaveEvent(e: React.FormEvent) {
     e.preventDefault();
     if (!editEventModal.event?._id) return;
-    const res = await fetch(`/api/admin/events/${editEventModal.event._id}`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        ...editEventForm,
-        fee: editEventForm.fee ? Number(editEventForm.fee) : 0,
-        capacity: editEventForm.capacity ? Number(editEventForm.capacity) : null,
-      }),
+    setIsSavingEvent(true);
+    setEditEventError(null);
+    try {
+      const res = await fetch(`/api/admin/events/${editEventModal.event._id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...editEventForm,
+          fee: editEventForm.fee ? Number(editEventForm.fee) : 0,
+          capacity: editEventForm.capacity ? Number(editEventForm.capacity) : null,
+        }),
+      });
+      if (res.ok) {
+        setEditEventModal({ isOpen: false, event: null });
+        setLifecycleFeedback({
+          type: "success",
+          text: `"${editEventForm.name}" updated.`,
+        });
+        await invalidateEventMutationQueries(queryClient);
+      } else {
+        const body = await res.json().catch(() => ({}));
+        setEditEventError(body.error || "Failed to update event");
+      }
+    } catch {
+      setEditEventError("Network error while updating event.");
+    } finally {
+      setIsSavingEvent(false);
+    }
+  }
+
+  async function runEventMutation(
+    ev: EventItem,
+    action: EventMutationAction,
+    payload?: { waitlistEnabled?: boolean },
+  ) {
+    if (!ev._id) return { ok: false, error: "Event ID missing", message: null };
+    setBusyEventId(ev._id);
+    setBusyEventAction(action);
+    try {
+      const result = await executeAdminEventMutation({
+        queryClient,
+        event: ev,
+        action,
+        payload,
+      });
+      if (result.ok && result.message) {
+        setLifecycleFeedback({ type: "success", text: result.message });
+      } else if (!result.ok && result.error) {
+        setLifecycleFeedback({ type: "error", text: result.error });
+      }
+      return result;
+    } finally {
+      setBusyEventId(null);
+      setBusyEventAction(null);
+    }
+  }
+
+  function requestLifecycleAction(ev: EventItem, action: EventLifecycleAction) {
+    setLifecycleFeedback(null);
+    const spec = getEventActionConfirmationSpec(ev, action);
+    if (spec.requiresConfirmation) {
+      setLifecycleConfirm({
+        isOpen: true,
+        event: ev,
+        action,
+        spec,
+        errorMsg: null,
+      });
+      return;
+    }
+    void runEventMutation(ev, action);
+  }
+
+  function requestWaitlistToggle(ev: EventItem, nextEnabled: boolean) {
+    setLifecycleFeedback(null);
+    const payload = { waitlistEnabled: nextEnabled };
+    const spec = getEventActionConfirmationSpec(ev, "toggle_waitlist", payload);
+    if (spec.requiresConfirmation) {
+      setLifecycleConfirm({
+        isOpen: true,
+        event: ev,
+        action: "toggle_waitlist",
+        payload,
+        spec,
+        errorMsg: null,
+      });
+      return;
+    }
+    void runEventMutation(ev, "toggle_waitlist", payload);
+  }
+
+  function closeLifecycleConfirm() {
+    if (busyEventId) return;
+    setLifecycleConfirm({
+      isOpen: false,
+      event: null,
+      action: null,
+      spec: null,
+      errorMsg: null,
     });
-    if (res.ok) {
-      setEditEventModal({ isOpen: false, event: null });
-      queryClient.invalidateQueries({ queryKey: ["admin-events"] });
-      queryClient.invalidateQueries({ queryKey: ["clubs-directory"] });
-      queryClient.invalidateQueries({ queryKey: ["club-events"] });
+  }
+
+  async function confirmLifecycleAction() {
+    if (!lifecycleConfirm.event || !lifecycleConfirm.action) return;
+    const latestEvent =
+      events.find((item) => item._id === lifecycleConfirm.event?._id) ||
+      lifecycleConfirm.event;
+    const result = await runEventMutation(
+      latestEvent,
+      lifecycleConfirm.action,
+      lifecycleConfirm.payload,
+    );
+    if (result.ok) {
+      setLifecycleConfirm({
+        isOpen: false,
+        event: null,
+        action: null,
+        spec: null,
+        errorMsg: null,
+      });
     } else {
-      const body = await res.json();
-      alert(body.error || "Failed to update event");
+      setLifecycleConfirm((prev) => ({
+        ...prev,
+        errorMsg: result.error || "Failed to update event",
+      }));
     }
   }
 
@@ -370,10 +530,7 @@ export function useAdminDashboard() {
     if (!confirm(`Are you sure you want to delete "${name}"?`)) return;
     const res = await fetch(`/api/admin/events/${id}`, { method: "DELETE" });
     if (res.ok) {
-      queryClient.invalidateQueries({ queryKey: ["admin-events"] });
-      queryClient.invalidateQueries({ queryKey: ["admin-stats"] });
-      queryClient.invalidateQueries({ queryKey: ["clubs-directory"] });
-      queryClient.invalidateQueries({ queryKey: ["club-events"] });
+      await invalidateEventMutationQueries(queryClient);
     } else {
       const body = await res.json();
       alert(body.error || "Failed to delete event");
@@ -515,6 +672,7 @@ export function useAdminDashboard() {
     club,
     members,
     events,
+    isFetchingEvents,
     stats,
     eventStatsMap,
     pendingCount,
@@ -537,6 +695,24 @@ export function useAdminDashboard() {
     setEditEventModal,
     editEventForm,
     setEditEventForm,
+    isSavingEvent,
+    editEventError,
+    busyEventId,
+    busyEventAction,
+    lifecycleFeedback,
+    setLifecycleFeedback,
+    lifecycleConfirm: {
+      ...lifecycleConfirm,
+      event:
+        lifecycleConfirm.event?._id
+          ? events.find((item) => item._id === lifecycleConfirm.event?._id) ||
+            lifecycleConfirm.event
+          : lifecycleConfirm.event,
+    },
+    requestLifecycleAction,
+    requestWaitlistToggle,
+    closeLifecycleConfirm,
+    confirmLifecycleAction,
     capacityModal,
     setCapacityModal,
     capacityForm,

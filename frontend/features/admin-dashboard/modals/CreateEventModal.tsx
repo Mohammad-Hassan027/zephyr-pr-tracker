@@ -11,6 +11,8 @@ export type EventFormState = {
   fee: string;
   date: string;
   capacity: string;
+  status: "open" | "draft";
+  waitlistEnabled: boolean;
 };
 
 interface CreateEventModalProps {
@@ -140,6 +142,43 @@ export function CreateEventModal({
                 onEventFormChange({ ...eventForm, date: e.target.value })
               }
             />
+          </div>
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div>
+            <label className="mb-1 block font-mono text-[10px] uppercase text-zinc-400">
+              Initial Status
+            </label>
+            <select
+              value={eventForm.status}
+              onChange={(e) =>
+                onEventFormChange({
+                  ...eventForm,
+                  status: e.target.value as "open" | "draft",
+                })
+              }
+              className="field-input text-xs"
+            >
+              <option value="open">Open (Live immediately)</option>
+              <option value="draft">Draft (Hidden until published)</option>
+            </select>
+          </div>
+          <div className="flex items-end pb-1">
+            <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-zinc-200/80 bg-zinc-50/70 px-3 py-2 text-xs text-zinc-700 w-full min-h-10">
+              <input
+                type="checkbox"
+                checked={eventForm.waitlistEnabled}
+                onChange={(e) =>
+                  onEventFormChange({
+                    ...eventForm,
+                    waitlistEnabled: e.target.checked,
+                  })
+                }
+                className="h-4 w-4 rounded border-zinc-300 text-brand-600"
+              />
+              <span>Enable waitlist when full</span>
+            </label>
           </div>
         </div>
 
