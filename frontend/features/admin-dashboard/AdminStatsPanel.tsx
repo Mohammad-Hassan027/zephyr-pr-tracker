@@ -1,10 +1,18 @@
-import { Settings, Download } from "@/lib/icons";
+"use client";
+
+import Link from "next/link";
+import { Settings, Download, Ticket } from "@/lib/icons";
 import type { ClubInfo } from "./admin-dashboard.types";
+import type { AdminTabKey } from "./AdminTabBar";
 
 interface AdminStatsPanelProps {
   club: ClubInfo | null;
   eventCount: number;
   memberCount: number;
+  pendingCount: number | null;
+  paymentAlertCount: number | null;
+  activeTab: AdminTabKey;
+  onSelectTab: (tab: AdminTabKey) => void;
   onOpenSettings: () => void;
   onOpenExport?: () => void;
 }
@@ -13,12 +21,48 @@ export function AdminStatsPanel({
   club,
   eventCount,
   memberCount,
+  pendingCount,
+  paymentAlertCount,
+  activeTab,
+  onSelectTab,
   onOpenSettings,
   onOpenExport,
 }: AdminStatsPanelProps) {
+  const kpis: Array<{
+    tab: AdminTabKey;
+    label: string;
+    value: string | number;
+    tone: "amber" | "rose" | "neutral";
+  }> = [
+    {
+      tab: "approvals",
+      label: "Pending Reviews",
+      value: pendingCount ?? "—",
+      tone: pendingCount && pendingCount > 0 ? "amber" : "neutral",
+    },
+    {
+      tab: "events",
+      label: "Active Events",
+      value: eventCount,
+      tone: "neutral",
+    },
+    {
+      tab: "team",
+      label: "PR Members",
+      value: memberCount,
+      tone: "neutral",
+    },
+    {
+      tab: "payments",
+      label: "Payment Alerts",
+      value: paymentAlertCount ?? "—",
+      tone: paymentAlertCount && paymentAlertCount > 0 ? "rose" : "neutral",
+    },
+  ];
+
   return (
-    <section className="surface-card p-5 sm:p-7">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+    <section className="surface-card space-y-5 p-5 sm:p-7">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <span className="pill-chip">Admin Workspace</span>
@@ -32,26 +76,19 @@ export function AdminStatsPanel({
             {club ? `${club.name} Control Center` : "Manage events and approvals"}
           </h1>
           <p className="page-subtitle">
-            Publish events, manage PR member access codes, monitor seat capacity, and process the verification queue.
+            Review incoming registrations, publish events, manage PR access codes, and reconcile payments.
           </p>
         </div>
 
-        <div className="grid w-full grid-cols-2 gap-2 min-[480px]:flex min-[480px]:w-auto min-[480px]:items-center min-[480px]:gap-3">
-          <div className="rounded-lg border border-zinc-200 bg-zinc-50/70 px-3.5 py-2 text-center">
-            <p className="font-mono text-base font-bold text-zinc-900">{eventCount}</p>
-            <p className="text-[10px] font-mono uppercase text-zinc-400">Events</p>
-          </div>
-          <div className="rounded-lg border border-zinc-200 bg-zinc-50/70 px-3.5 py-2 text-center">
-            <p className="font-mono text-base font-bold text-zinc-900">{memberCount}</p>
-            <p className="text-[10px] font-mono uppercase text-zinc-400">PR Members</p>
-          </div>
-          <a
+        <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
+          <Link
             href="/admin/check-in"
-            className="btn-primary px-3 py-2 text-xs bg-indigo-600 hover:bg-indigo-700 text-white"
+            className="btn-brand px-3.5 py-2 text-xs"
             title="Gate Check-in Scanner"
           >
+            <Ticket size={14} className="shrink-0" aria-hidden="true" />
             Gate Check-in
-          </a>
+          </Link>
           {onOpenExport && (
             <button
               type="button"
@@ -73,6 +110,43 @@ export function AdminStatsPanel({
             Settings
           </button>
         </div>
+      </div>
+
+      {/* Interactive KPI Strip */}
+      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 sm:gap-3">
+        {kpis.map((kpi) => {
+          const isActive = activeTab === kpi.tab;
+          const borderTone = isActive
+            ? "border-zinc-900 bg-zinc-50 ring-1 ring-zinc-900/10"
+            : kpi.tone === "amber"
+              ? "border-amber-200/90 bg-amber-50/40 hover:border-amber-300"
+              : kpi.tone === "rose"
+                ? "border-rose-200/90 bg-rose-50/40 hover:border-rose-300"
+                : "border-zinc-200/90 bg-zinc-50/60 hover:border-zinc-300";
+
+          const valueTone =
+            kpi.tone === "amber"
+              ? "text-amber-700"
+              : kpi.tone === "rose"
+                ? "text-rose-700"
+                : "text-zinc-900";
+
+          return (
+            <button
+              key={kpi.tab}
+              type="button"
+              onClick={() => onSelectTab(kpi.tab)}
+              className={`rounded-lg border px-3.5 py-2.5 text-left transition focus:outline-none focus:ring-2 focus:ring-brand-500/20 ${borderTone}`}
+            >
+              <p className={`font-mono text-lg font-bold leading-tight ${valueTone}`}>
+                {kpi.value}
+              </p>
+              <p className="mt-0.5 font-mono text-[10px] uppercase tracking-wider text-zinc-500">
+                {kpi.label}
+              </p>
+            </button>
+          );
+        })}
       </div>
     </section>
   );

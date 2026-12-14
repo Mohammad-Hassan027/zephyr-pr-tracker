@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { getPendingQueue } from "@/lib/api/review-queue";
+import { getAdminReconciliationQueue } from "@/lib/api/payments";
 import type {
   CapacityHistoryEntry,
   ClubInfo,
@@ -31,6 +33,10 @@ export function useAdminDashboard() {
   });
   const [newPin, setNewPin] = useState<{ code: string; pin: string } | null>(null);
   const [msg, setMsg] = useState("");
+  const [showCreateEventModal, setShowCreateEventModal] = useState(false);
+  const [isCreatingEvent, setIsCreatingEvent] = useState(false);
+  const [showCreateMemberModal, setShowCreateMemberModal] = useState(false);
+  const [isCreatingMember, setIsCreatingMember] = useState(false);
 
   // Edit Event Modal State
   const [editEventModal, setEditEventModal] = useState<{
@@ -121,6 +127,29 @@ export function useAdminDashboard() {
         .then((s) => (Array.isArray(s) ? s : [])),
   });
 
+  const { data: pendingCountData } = useQuery({
+    queryKey: ["admin-pending-count"],
+    queryFn: ({ signal }) => getPendingQueue(undefined, { limit: 1 }, signal),
+    staleTime: 15_000,
+  });
+
+  const { data: reconciliationAlertData } = useQuery({
+    queryKey: ["admin-reconciliation-alert-count"],
+    queryFn: () =>
+      getAdminReconciliationQueue({ status: "reconciliation_required", limit: 1 }),
+    staleTime: 15_000,
+  });
+
+  const pendingCount: number | null =
+    typeof pendingCountData?.pagination?.total === "number"
+      ? pendingCountData.pagination.total
+      : null;
+
+  const paymentAlertCount: number | null =
+    typeof reconciliationAlertData?.pagination?.total === "number"
+      ? reconciliationAlertData.pagination.total
+      : null;
+
   const stats: Record<string, number> = {};
   const eventStatsMap: Record<string, EventStat> = {};
   statsData.forEach((item) => {
@@ -141,27 +170,36 @@ export function useAdminDashboard() {
 
   // ── Mutations ──────────────────────────────────────────────────────────────
 
-  async function createEvent(e: React.FormEvent) {
+  async function createEvent(e: React.FormEvent): Promise<boolean> {
     e.preventDefault();
     setMsg("");
-    const res = await fetch("/api/admin/events", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        ...eventForm,
-        fee: eventForm.fee ? Number(eventForm.fee) : 0,
-        capacity: eventForm.capacity ? Number(eventForm.capacity) : null,
-      }),
-    });
-    if (res.ok) {
-      setEventForm({ name: "", slug: "", description: "", venue: "", fee: "", date: "", capacity: "" });
-      queryClient.invalidateQueries({ queryKey: ["admin-events"] });
-      queryClient.invalidateQueries({ queryKey: ["admin-stats"] });
-      queryClient.invalidateQueries({ queryKey: ["clubs-directory"] });
-      queryClient.invalidateQueries({ queryKey: ["club-events"] });
-    } else {
+    setIsCreatingEvent(true);
+    try {
+      const res = await fetch("/api/admin/events", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...eventForm,
+          fee: eventForm.fee ? Number(eventForm.fee) : 0,
+          capacity: eventForm.capacity ? Number(eventForm.capacity) : null,
+        }),
+      });
+      if (res.ok) {
+        setEventForm({ name: "", slug: "", description: "", venue: "", fee: "", date: "", capacity: "" });
+        queryClient.invalidateQueries({ queryKey: ["admin-events"] });
+        queryClient.invalidateQueries({ queryKey: ["admin-stats"] });
+        queryClient.invalidateQueries({ queryKey: ["clubs-directory"] });
+        queryClient.invalidateQueries({ queryKey: ["club-events"] });
+        return true;
+      }
       const body = await res.json();
       setMsg(body.error || "Failed to create event");
+      return false;
+    } catch {
+      setMsg("Network error while creating event");
+      return false;
+    } finally {
+      setIsCreatingEvent(false);
     }
   }
 
@@ -342,22 +380,31 @@ export function useAdminDashboard() {
     }
   }
 
-  async function createMember(e: React.FormEvent) {
+  async function createMember(e: React.FormEvent): Promise<boolean> {
     e.preventDefault();
     setMsg("");
     setNewPin(null);
-    const res = await fetch("/api/admin/members", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(memberForm),
-    });
-    const body = await res.json();
-    if (res.ok) {
-      setMemberForm({ name: "", code: "", password: "" });
-      setNewPin({ code: body.code, pin: body.pin });
-      queryClient.invalidateQueries({ queryKey: ["admin-members"] });
-    } else {
+    setIsCreatingMember(true);
+    try {
+      const res = await fetch("/api/admin/members", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(memberForm),
+      });
+      const body = await res.json();
+      if (res.ok) {
+        setMemberForm({ name: "", code: "", password: "" });
+        setNewPin({ code: body.code, pin: body.pin });
+        queryClient.invalidateQueries({ queryKey: ["admin-members"] });
+        return true;
+      }
       setMsg(body.error || "Failed to create member");
+      return false;
+    } catch {
+      setMsg("Network error while creating member");
+      return false;
+    } finally {
+      setIsCreatingMember(false);
     }
   }
 
@@ -470,12 +517,22 @@ export function useAdminDashboard() {
     events,
     stats,
     eventStatsMap,
+    pendingCount,
+    paymentAlertCount,
     msg,
+    setMsg,
     eventForm,
     setEventForm,
+    showCreateEventModal,
+    setShowCreateEventModal,
+    isCreatingEvent,
     memberForm,
     setMemberForm,
+    showCreateMemberModal,
+    setShowCreateMemberModal,
+    isCreatingMember,
     newPin,
+    setNewPin,
     editEventModal,
     setEditEventModal,
     editEventForm,

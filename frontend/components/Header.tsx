@@ -48,6 +48,7 @@ export default function Header({ showNav = false }: { showNav?: boolean }) {
         { href: "/dashboard", label: "Participation" },
         { href: "/dashboard/leaderboard", label: "Leaderboard" },
         { href: "/admin", label: "Admin" },
+        { href: "/admin/check-in", label: "Check-in" },
         { href: "/admin/audit", label: "Audit" },
       ]
     : [

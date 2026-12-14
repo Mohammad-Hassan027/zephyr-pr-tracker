@@ -120,6 +120,9 @@ export function useReviewQueue(code?: string) {
   function invalidateQueue() {
     queryClient.invalidateQueries({ queryKey: ["pr-queue"] });
     queryClient.invalidateQueries({ queryKey: ["pr-stats"] });
+    queryClient.invalidateQueries({ queryKey: ["admin-pending-count"] });
+    queryClient.invalidateQueries({ queryKey: ["admin-events"] });
+    queryClient.invalidateQueries({ queryKey: ["admin-stats"] });
   }
 
   function handleToggleSelect(id: string) {

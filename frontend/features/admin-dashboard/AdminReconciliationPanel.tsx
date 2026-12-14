@@ -90,9 +90,14 @@ export function AdminReconciliationPanel() {
       setActionModal(null);
       setAuditReason("");
       setRefundAmountMajor("");
-      await queryClient.invalidateQueries({
-        queryKey: ["admin-reconciliation-queue"],
-      });
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: ["admin-reconciliation-queue"],
+        }),
+        queryClient.invalidateQueries({
+          queryKey: ["admin-reconciliation-alert-count"],
+        }),
+      ]);
     } catch (err: any) {
       setFeedback({
         type: "error",
