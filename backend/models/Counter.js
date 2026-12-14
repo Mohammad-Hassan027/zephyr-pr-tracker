@@ -57,7 +57,7 @@ export async function nextSequence(name, sessionOrOptions = null) {
   }
 
   const queryOptions = {
-    new: true, // Return modified document rather than original
+    returnDocument: "after", // Return modified document rather than original
     upsert: true, // Create counter doc if not present
     setDefaultsOnInsert: true,
   };

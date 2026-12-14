@@ -61,7 +61,7 @@ export const registrationRepository = {
    */
   async reserveEventCapacity(eventId, session = null) {
     if (!eventId) return null;
-    const queryOptions = { new: true };
+    const queryOptions = { returnDocument: "after" };
     if (session) queryOptions.session = session;
 
     return Event.findOneAndUpdate(
@@ -88,7 +88,7 @@ export const registrationRepository = {
    */
   async releaseEventCapacity(eventId, session = null) {
     if (!eventId) return null;
-    const queryOptions = { new: true };
+    const queryOptions = { returnDocument: "after" };
     if (session) queryOptions.session = session;
 
     return Event.findOneAndUpdate(
@@ -128,7 +128,7 @@ export const registrationRepository = {
 
   async incrementEventWaitlist(eventId, session = null) {
     if (!eventId) return null;
-    const queryOptions = { new: true };
+    const queryOptions = { returnDocument: "after" };
     if (session) queryOptions.session = session;
     return Event.findByIdAndUpdate(
       eventId,
@@ -139,7 +139,7 @@ export const registrationRepository = {
 
   async decrementEventWaitlist(eventId, session = null) {
     if (!eventId) return null;
-    const queryOptions = { new: true };
+    const queryOptions = { returnDocument: "after" };
     if (session) queryOptions.session = session;
     return Event.findOneAndUpdate(
       { _id: eventId, waitlistedCount: { $gt: 0 } },
@@ -438,7 +438,7 @@ export const registrationRepository = {
           "suspicionFlags.isSuspicious": resolutionData.status === "pending" || resolutionData.status === "confirmed_duplicate",
         },
       },
-      { new: true }
+      { returnDocument: "after" }
     );
     if (session) query.session(session);
     return query;
