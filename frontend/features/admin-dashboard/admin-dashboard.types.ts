@@ -1,6 +1,9 @@
-import type { CapacityHistoryEntry } from "@/lib/api/types";
+import type {
+  CapacityHistoryEntry,
+  EventRegistrationStatus,
+} from "@/lib/api/types";
 
-export type { CapacityHistoryEntry };
+export type { CapacityHistoryEntry, EventRegistrationStatus };
 
 export type Member = { _id?: string; name: string; code: string };
 
@@ -11,11 +14,13 @@ export type EventItem = {
   description?: string;
   venue?: string;
   fee?: number;
-  date?: string;
+  date?: string | null;
   capacity?: number | null;
   approvedCount?: number;
   waitlistedCount?: number;
   waitlistEnabled?: boolean;
+  status?: "draft" | "open" | "closed" | "completed";
+  registrationStatus?: EventRegistrationStatus;
   remainingCapacity?: number | null;
   isFull?: boolean;
   capacityHistory?: CapacityHistoryEntry[];
