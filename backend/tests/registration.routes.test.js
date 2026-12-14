@@ -2,6 +2,10 @@ import "dotenv/config";
 import assert from "node:assert/strict";
 import http from "node:http";
 import express from "express";
+import Club from "../models/Club.js";
+import Event from "../models/Event.js";
+import PRMember from "../models/PRMember.js";
+import Registration from "../models/Registration.js";
 import { createSessionToken } from "../utils/auth.js";
 import registrationRoutes from "../routes/registrations.js";
 import errorHandler from "../middleware/errorHandler.js";
@@ -139,6 +143,94 @@ async function runRouteSmokeTests() {
     });
     assert.equal(auditRes.status, 200);
     console.log(`✔ Audit log route responded (status ${auditRes.status})`);
+
+    // 11. GET /stats/member revenue aggregation with string clubId in JWT
+    console.log("\n[Smoke Test 11] GET /stats/member (revenue aggregation for approved referrals)");
+    const club = await Club.create({
+      name: "Revenue Test Club",
+      slug: `rev-club-${Date.now()}`,
+      email: `rev-${Date.now()}@test.com`,
+      passwordHash: "hash",
+      status: "approved",
+    });
+    const ev = await Event.create({
+      name: "Paid Coding Event",
+      slug: `paid-ev-${Date.now()}`,
+      fee: 100,
+      club: club._id,
+      status: "open",
+    });
+    await PRMember.create({
+      name: "Revenue Test PR",
+      code: "PRREV1",
+      passwordHash: "hash",
+      club: club._id,
+    });
+    await Registration.insertMany([
+      {
+        studentName: "Alice",
+        studentEmail: "alice@test.com",
+        amount: 100,
+        event: ev._id,
+        club: club._id,
+        referralCode: "PRREV1",
+        status: "approved",
+        regNo: `REG-REV-${Date.now()}-1`,
+      },
+      {
+        studentName: "Bob",
+        studentEmail: "bob@test.com",
+        amount: 100,
+        event: ev._id,
+        club: club._id,
+        referralCode: "PRREV1",
+        status: "approved",
+        regNo: `REG-REV-${Date.now()}-2`,
+      },
+      {
+        studentName: "Charlie",
+        studentEmail: "charlie@test.com",
+        amount: 100,
+        event: ev._id,
+        club: club._id,
+        referralCode: "PRREV1",
+        status: "approved",
+        regNo: `REG-REV-${Date.now()}-3`,
+      },
+      {
+        studentName: "Pending User",
+        studentEmail: "pending@test.com",
+        amount: 100,
+        event: ev._id,
+        club: club._id,
+        referralCode: "PRREV1",
+        status: "pending",
+      },
+    ]);
+
+    const prToken = createSessionToken({
+      role: "pr",
+      code: "PRREV1",
+      clubId: String(club._id),
+      clubSlug: club.slug,
+    });
+    const prStatsRes = await fetch(`${baseUrl}/stats/member`, {
+      headers: {
+        Authorization: `Bearer ${prToken}`,
+        Connection: "close",
+      },
+    });
+    assert.equal(prStatsRes.status, 200);
+    const prStatsBody = await prStatsRes.json();
+    assert.equal(prStatsBody.totalApproved, 3);
+    assert.equal(prStatsBody.totalPending, 1);
+    assert.equal(prStatsBody.totalRevenue, 300);
+    console.log("✔ Member stats returned totalApproved=3 and totalRevenue=300!");
+
+    await Registration.deleteMany({ club: club._id });
+    await PRMember.deleteMany({ club: club._id });
+    await Event.deleteMany({ club: club._id });
+    await Club.deleteMany({ _id: club._id });
 
     console.log("\n=== ALL REGISTRATION ROUTES SMOKE TESTS PASSED ===");
   } finally {

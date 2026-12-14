@@ -174,8 +174,10 @@ export const registrationStatsService = {
     }
 
     const filter = { referralCode: code };
+    const aggregateFilter = { referralCode: code };
     if (auth.clubId) {
       filter.club = auth.clubId;
+      aggregateFilter.club = new mongoose.Types.ObjectId(String(auth.clubId));
     }
 
     const [club, totalApproved, totalPending, totalRejected, revenueAgg, referrals] =
@@ -185,7 +187,7 @@ export const registrationStatsService = {
         registrationRepository.countDocuments({ ...filter, status: "pending" }),
         registrationRepository.countDocuments({ ...filter, status: "rejected" }),
         registrationRepository.aggregate([
-          { $match: { ...filter, status: "approved" } },
+          { $match: { ...aggregateFilter, status: "approved" } },
           { $group: { _id: null, total: { $sum: "$amount" } } },
         ]),
         registrationRepository.findWithFilter(filter, {
