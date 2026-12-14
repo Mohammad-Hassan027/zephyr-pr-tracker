@@ -16,6 +16,7 @@ import { AdminReconciliationPanel } from "./AdminReconciliationPanel";
 import { CreateEventModal } from "./modals/CreateEventModal";
 import { EditEventModal } from "./modals/EditEventModal";
 import { CapacityOverrideModal } from "./modals/CapacityOverrideModal";
+import { EventLifecycleConfirmModal } from "./modals/EventLifecycleConfirmModal";
 import { CreateMemberModal } from "./modals/CreateMemberModal";
 import { EditMemberModal } from "./modals/EditMemberModal";
 import { ResetPinModal } from "./modals/ResetPinModal";
@@ -47,6 +48,7 @@ function AdminDashboardContent() {
     club,
     members,
     events,
+    isFetchingEvents,
     stats,
     eventStatsMap,
     pendingCount,
@@ -69,6 +71,17 @@ function AdminDashboardContent() {
     setEditEventModal,
     editEventForm,
     setEditEventForm,
+    isSavingEvent,
+    editEventError,
+    busyEventId,
+    busyEventAction,
+    lifecycleFeedback,
+    setLifecycleFeedback,
+    lifecycleConfirm,
+    requestLifecycleAction,
+    requestWaitlistToggle,
+    closeLifecycleConfirm,
+    confirmLifecycleAction,
     capacityModal,
     setCapacityModal,
     capacityForm,
@@ -197,10 +210,17 @@ function AdminDashboardContent() {
               events={events}
               stats={stats}
               eventStatsMap={eventStatsMap}
+              isFetchingEvents={isFetchingEvents}
+              busyEventId={busyEventId}
+              busyEventAction={busyEventAction}
+              lifecycleFeedback={lifecycleFeedback}
+              onDismissLifecycleFeedback={() => setLifecycleFeedback(null)}
               onOpenCreateEvent={handleOpenCreateEvent}
               onOpenEditEvent={openEditEvent}
               onOpenCapacityOverride={openCapacityOverride}
               onDeleteEvent={handleDeleteEvent}
+              onLifecycleAction={requestLifecycleAction}
+              onToggleWaitlist={requestWaitlistToggle}
             />
           </div>
         )}
@@ -261,6 +281,18 @@ function AdminDashboardContent() {
           onEditEventFormChange={setEditEventForm}
           onClose={() => setEditEventModal({ isOpen: false, event: null })}
           onSaveEvent={handleSaveEvent}
+          isSubmitting={isSavingEvent}
+          errorMsg={editEventError}
+        />
+
+        <EventLifecycleConfirmModal
+          isOpen={lifecycleConfirm.isOpen}
+          event={lifecycleConfirm.event}
+          spec={lifecycleConfirm.spec}
+          isSubmitting={Boolean(busyEventId)}
+          errorMsg={lifecycleConfirm.errorMsg}
+          onClose={closeLifecycleConfirm}
+          onConfirm={confirmLifecycleAction}
         />
 
         <CapacityOverrideModal
