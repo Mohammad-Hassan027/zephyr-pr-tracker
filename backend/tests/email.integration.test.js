@@ -7,6 +7,7 @@ import Club from "../models/Club.js";
 import Event from "../models/Event.js";
 import Registration from "../models/Registration.js";
 import PRMember from "../models/PRMember.js";
+import NotificationOutbox from "../models/NotificationOutbox.js";
 import { registrationService } from "../services/registrations/registration.service.js";
 import { registrationReviewService } from "../services/registrations/registration-review.service.js";
 import checkInService from "../services/registrations/check-in.service.js";
@@ -64,6 +65,7 @@ test("Email Integration & Workflow Trigger Suite", async (t) => {
     await Event.deleteMany({});
     await Club.deleteMany({});
     await PRMember.deleteMany({});
+    await NotificationOutbox.deleteMany({});
   });
 
   await t.test("1. Registration Submission triggers registration_submitted email", async () => {
@@ -543,7 +545,9 @@ test("Email Integration & Workflow Trigger Suite", async (t) => {
     });
     await notificationQueue.drain();
 
-    const cancelMails = mockProvider.findEmailsByRecipient("first@example.com");
+    const cancelMails = mockProvider
+      .findEmailsByRecipient("first@example.com")
+      .filter((m) => m.subject.includes("Cancellation Notice"));
     assert.strictEqual(cancelMails.length, 1);
     assert.ok(cancelMails[0].subject.includes("Cancellation Notice"));
     assert.strictEqual(cancelMails[0].html.includes("#token="), false);

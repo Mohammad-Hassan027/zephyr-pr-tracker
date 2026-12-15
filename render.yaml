@@ -79,3 +79,7 @@ services:
         value: "true"
       - key: PAYMENT_QUEUE_DRIVER
         value: mongodb
+      - key: NOTIFICATION_QUEUE_DRIVER
+        value: mongodb
+      - key: NOTIFICATION_WORKER_ENABLED
+        value: "true"
