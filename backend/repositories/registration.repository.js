@@ -4,6 +4,7 @@ import Event from "../models/Event.js";
 import Club from "../models/Club.js";
 import PRMember from "../models/PRMember.js";
 import { nextSequence } from "../models/Counter.js";
+import { AUDIT_EVENT_LOOKUP_AND_PROJECT_STAGES } from "../utils/audit-events.js";
 
 export const registrationRepository = {
   async findClubBySlug(slug) {
@@ -19,6 +20,13 @@ export const registrationRepository = {
   async findEventBySlugAndClub(eventSlug, clubId) {
     if (!eventSlug || !clubId) return null;
     return Event.findOne({ slug: String(eventSlug).trim(), club: clubId });
+  },
+
+  async findEventByIdAndClub(eventId, clubId) {
+    if (!eventId || !clubId || !mongoose.Types.ObjectId.isValid(String(eventId))) {
+      return null;
+    }
+    return Event.findOne({ _id: eventId, club: clubId });
   },
 
   async findEventById(eventId, session = null) {
@@ -252,6 +260,30 @@ export const registrationRepository = {
     ]);
 
     return { total, items };
+  },
+
+  async findPaginatedAuditEvents(basePipeline, { skip = 0, limit = 20 } = {}) {
+    const [facetResult] = await Registration.aggregate([
+      ...basePipeline,
+      {
+        $facet: {
+          metadata: [{ $count: "total" }],
+          items: [
+            { $skip: skip },
+            { $limit: limit },
+            ...AUDIT_EVENT_LOOKUP_AND_PROJECT_STAGES,
+          ],
+        },
+      },
+    ]);
+
+    const total = facetResult?.metadata?.[0]?.total ?? 0;
+    const items = Array.isArray(facetResult?.items) ? facetResult.items : [];
+    return { total, items };
+  },
+
+  aggregateCursor(pipeline) {
+    return Registration.aggregate(pipeline).cursor();
   },
 
   async aggregate(pipeline) {

@@ -7,6 +7,10 @@ import PRMember from "../../models/PRMember.js";
 import { formatCsvRow, CSV_BOM } from "../../utils/csv-sanitizer.js";
 import { buildDateFilter } from "../../validators/registration.validators.js";
 import { ForbiddenError, BadRequestError } from "../../utils/errors.js";
+import {
+  buildAuditAggregationPipeline,
+  serializeAuditEvent,
+} from "../../utils/audit-events.js";
 
 /**
  * Builds the tenant-isolated Mongoose filter based on caller identity and query params.
@@ -424,9 +428,110 @@ export async function streamPaymentReconciliationCsv({ auth, query, res }) {
   res.end();
 }
 
+/**
+ * Streams flattened workflow audit events as CSV to the HTTP response.
+ * Enforces strict club admin role and club tenant isolation.
+ */
+export async function streamAuditEventsCsv({ auth, query = {}, res }) {
+  if (!auth || (auth.role !== "club" && auth.role !== "admin")) {
+    throw new ForbiddenError("Club admin access required for audit export");
+  }
+  if (!auth.clubId) {
+    throw new ForbiddenError("Club identity required");
+  }
+  if (
+    query.club &&
+    String(query.club) !== String(auth.clubId) &&
+    String(query.club) !== String(auth.clubSlug)
+  ) {
+    throw new ForbiddenError("Cannot export audit records from another club");
+  }
+
+  let scopedEventId = null;
+  let eventNotFound = false;
+  const eventParam =
+    typeof query.event === "string"
+      ? query.event.trim()
+      : typeof query.eventId === "string"
+        ? query.eventId.trim()
+        : "";
+  if (eventParam && eventParam.toLowerCase() !== "all") {
+    const ev = mongoose.Types.ObjectId.isValid(eventParam)
+      ? await Event.findOne({ _id: eventParam, club: auth.clubId }).select("_id").lean()
+      : await Event.findOne({ slug: eventParam, club: auth.clubId }).select("_id").lean();
+    if (!ev) {
+      eventNotFound = true;
+    } else {
+      scopedEventId = ev._id;
+    }
+  }
+
+  await writeChunk(res, CSV_BOM);
+
+  const headers = [
+    "Audit Event ID",
+    "Timestamp",
+    "Action",
+    "Registration ID",
+    "Registration Number",
+    "Student Name",
+    "Email",
+    "Phone",
+    "College",
+    "Event",
+    "Event Slug",
+    "Registration Status",
+    "Entry Status",
+    "Actor / Reviewer",
+    "Note",
+    "Changes",
+    "Amount (INR)",
+    "Payment State",
+  ];
+  await writeChunk(res, formatCsvRow(headers));
+
+  if (!eventNotFound) {
+    const pipeline = buildAuditAggregationPipeline({
+      clubId: auth.clubId,
+      query,
+      eventId: scopedEventId,
+    });
+    const cursor = Registration.aggregate(pipeline).cursor();
+
+    for await (const rawRow of cursor) {
+      const ev = serializeAuditEvent(rawRow);
+      const changesStr = ev.changes ? JSON.stringify(ev.changes) : "";
+      const row = [
+        ev.auditEventId,
+        ev.timestamp || "",
+        ev.action,
+        ev.registrationId,
+        ev.regNo || "",
+        ev.studentName,
+        ev.studentEmail,
+        ev.studentPhone,
+        ev.college,
+        ev.event?.name || "",
+        ev.event?.slug || "",
+        ev.registrationStatus,
+        ev.entryStatus,
+        ev.actor || "",
+        ev.note || "",
+        changesStr,
+        ev.amount ?? 0,
+        ev.paymentState,
+      ];
+      await writeChunk(res, formatCsvRow(row));
+    }
+  }
+
+  res.end();
+}
+
 export default {
   buildExportFilter,
   streamRegistrationsCsv,
   streamReferralPerformanceCsv,
   streamPaymentReconciliationCsv,
+  streamAuditEventsCsv,
 };
