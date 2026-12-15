@@ -141,6 +141,8 @@ const registrationSchema = new mongoose.Schema(
       default: null,
     },
     checkInNotes: { type: String, default: null },
+    qrPassIssuedAt: { type: Date, default: null },
+    qrPassNotificationSentAt: { type: Date, default: null },
     history: [
       {
         action: { type: String, required: true },

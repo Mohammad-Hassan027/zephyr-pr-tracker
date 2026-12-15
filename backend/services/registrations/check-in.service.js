@@ -1,3 +1,4 @@
+import Registration from "../../models/Registration.js";
 import registrationRepository from "../../repositories/registration.repository.js";
 import { issueEntryPassToken, verifyEntryPassToken, generatePassQrCodeDataUrl } from "./entry-pass.service.js";
 import { canReviewRegistration, getReviewerCode } from "../../policies/registration.policy.js";
@@ -5,6 +6,7 @@ import { withTransaction } from "../../utils/transaction.js";
 import { AppError, ConflictError, ForbiddenError, NotFoundError } from "../../utils/errors.js";
 import { statusEmitter } from "../../utils/statusEmitter.js";
 import { isValidRegistrationAccessToken } from "../../utils/registration-access.js";
+import { emailService } from "../email/email.service.js";
 
 /**
  * Check-in & Entry Pass Domain Service
@@ -58,6 +60,36 @@ export const checkInService = {
     });
 
     const qrCodeDataUrl = await generatePassQrCodeDataUrl(token, { width: 320 });
+
+    // Idempotent first-issue QR entry pass email notification
+    const now = new Date();
+    const claimedPassIssue = await Registration.findOneAndUpdate(
+      {
+        _id: reg._id,
+        status: "approved",
+        qrPassNotificationSentAt: null,
+      },
+      {
+        $set: {
+          qrPassIssuedAt: reg.qrPassIssuedAt || now,
+          qrPassNotificationSentAt: now,
+        },
+      },
+      { returnDocument: "after" },
+    );
+
+    if (claimedPassIssue) {
+      Promise.resolve(
+        emailService.sendQrEntryPassGenerated(reg, reg.event, reg.club, {
+          regNo: reg.regNo,
+        }),
+      ).catch((emailErr) => {
+        console.error(
+          "Non-blocking email dispatch failed for QR entry pass generation:",
+          emailErr?.message || emailErr,
+        );
+      });
+    }
 
     return {
       ok: true,
