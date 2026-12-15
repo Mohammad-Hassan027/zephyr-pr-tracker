@@ -5,6 +5,7 @@ import Club from "../models/Club.js";
 import PRMember from "../models/PRMember.js";
 import { nextSequence } from "../models/Counter.js";
 import { AUDIT_EVENT_LOOKUP_AND_PROJECT_STAGES } from "../utils/audit-events.js";
+import { ACCESS_TOKEN_SELECT } from "../utils/registration-access.js";
 
 export const registrationRepository = {
   async findClubBySlug(slug) {
@@ -212,7 +213,7 @@ export const registrationRepository = {
     { populate = true, session = null, selectAccessToken = false } = {},
   ) {
     let query = Registration.findById(id);
-    if (selectAccessToken) query = query.select("+accessTokenHash");
+    if (selectAccessToken) query = query.select(ACCESS_TOKEN_SELECT);
     if (populate) {
       query = query
         .populate("event", "name slug date venue fee description capacity approvedCount waitlistedCount waitlistEnabled")

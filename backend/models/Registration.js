@@ -21,6 +21,8 @@ const registrationSchema = new mongoose.Schema(
     referralCode: { type: String, uppercase: true, trim: true, default: null }, // PRMember.code, null if direct/organic
     accessTokenHash: { type: String, select: false, index: true },
     accessTokenIssuedAt: { type: Date, default: null },
+    accessTokenVersion: { type: Number, default: 1, min: 1, select: false },
+    accessTokenRevokedAt: { type: Date, default: null, select: false },
 
     // UPI payment proof, hosted on Cloudinary (optional when joining waitlist without immediate payment)
     paymentScreenshot: { type: String, default: "" }, // secure_url
