@@ -19,8 +19,10 @@ import registrationRoutes from "./routes/registrations.js";
 import uploadRoutes from "./routes/uploads.js";
 import paymentRoutes from "./routes/payment.routes.js";
 import paymentWebhookRoutes from "./routes/payment-webhooks.js";
+import notificationRoutes from "./routes/notification.routes.js";
 import paymentReconciliationService from "./services/payments/payment-reconciliation.service.js";
 import { webhookWorker } from "./services/payments/payment-webhook-worker.service.js";
+import { notificationOutboxWorker } from "./services/email/notification-outbox.service.js";
 import { getAuthSecret } from "./utils/auth.js";
 
 const app = express();
@@ -125,6 +127,7 @@ app.get(["/readyz", "/api/readyz"], (_req, res) => {
     database: isDbConnected ? "connected" : "disconnected",
     configuration: isConfigValid ? "valid" : "invalid",
   };
+  const notificationHealth = notificationOutboxWorker.getWorkerHealth();
 
   const isReady = isDbConnected && isConfigValid;
 
@@ -133,6 +136,13 @@ app.get(["/readyz", "/api/readyz"], (_req, res) => {
     service: "zephyr-backend",
     status: isReady ? "ready" : "not_ready",
     checks,
+    notifications: {
+      mode: notificationHealth.driver === "mongodb" ? "durable" : "memory",
+      enabled: notificationHealth.enabled,
+      polling: notificationHealth.polling,
+      shuttingDown: notificationHealth.shuttingDown,
+      activeJobs: notificationHealth.activeJobs,
+    },
     ...(paymentConfigStatus ? { payment: paymentConfigStatus } : {}),
   });
 });
@@ -145,6 +155,7 @@ app.use("/api/members", memberRoutes);
 app.use("/api/registrations", registrationRoutes);
 app.use("/api/uploads", uploadRoutes);
 app.use("/api", paymentRoutes);
+app.use("/api", notificationRoutes);
 
 // Base Routes
 app.get("/", (_req, res) => res.send("Zephyr PR tracker API running"));
@@ -191,7 +202,26 @@ if (isMainModule) {
       getAuthSecret();
       paymentReconciliationService.startScheduler();
       webhookWorker.startPolling();
-      app.listen(PORT, () => console.log(`Server running on port ${PORT}`));
+      notificationOutboxWorker.startPolling();
+      const httpServer = app.listen(PORT, () =>
+        console.log(`Server running on port ${PORT}`),
+      );
+
+      let shuttingDown = false;
+      const gracefulShutdown = async (signal) => {
+        if (shuttingDown) return;
+        shuttingDown = true;
+        console.log(`Received ${signal}; shutting down workers and HTTP server...`);
+        paymentReconciliationService.stopScheduler();
+        webhookWorker.stopPolling();
+        await notificationOutboxWorker.shutdown({ drainTimeoutMs: 5000 });
+        await new Promise((resolve) => httpServer.close(resolve));
+        await mongoose.connection.close(false).catch(() => {});
+        process.exit(0);
+      };
+
+      process.on("SIGTERM", () => void gracefulShutdown("SIGTERM"));
+      process.on("SIGINT", () => void gracefulShutdown("SIGINT"));
     })
     .catch((err) => {
       console.error("Mongo connection error:", err.message);
