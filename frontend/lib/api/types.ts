@@ -658,3 +658,82 @@ export type ReconciliationQueueItem = {
 export type ReconciliationQueueResponse = PaginatedResponse<ReconciliationQueueItem> & {
   ok: boolean;
 };
+
+/**
+ * Audit Log Domain Types
+ */
+export type AuditWorkflowAction =
+  | "submitted"
+  | "waitlisted"
+  | "waitlist_promoted"
+  | "requested_correction"
+  | "resubmitted"
+  | "approved"
+  | "rejected"
+  | "cancelled"
+  | "duplicate_flag_resolved"
+  | "check_in"
+  | "check_in_override";
+
+export type AuditPaymentAction =
+  | "payment_order_created"
+  | "payment_authorized"
+  | "payment_captured"
+  | "payment_failed"
+  | "payment_refunded"
+  | "payment_partially_refunded"
+  | "payment_disputed"
+  | "payment_reconciliation_required";
+
+export type AuditEventAction = AuditWorkflowAction | AuditPaymentAction | string;
+
+export type AuditEventSummary = {
+  _id?: string;
+  name: string;
+  slug?: string;
+  venue?: string;
+  fee?: number;
+  date?: string | null;
+};
+
+export type AuditEventItem = {
+  auditEventId: string;
+  _id: string;
+  registrationId: string;
+  regNo: string | null;
+  studentName: string;
+  studentEmail?: string;
+  studentPhone?: string;
+  college?: string;
+  amount?: number;
+  utr?: string;
+  referralCode?: string | null;
+  paymentScreenshot?: string;
+  paymentState?: PaymentState;
+  event: AuditEventSummary | null;
+  action: AuditEventAction;
+  rawAction?: string;
+  registrationStatus: WorkflowStatus;
+  status: WorkflowStatus;
+  entryStatus?: WorkflowStatus;
+  actor: string | null;
+  performedBy: string | null;
+  reviewedBy: string | null;
+  note: string | null;
+  changes?: Record<string, unknown> | null;
+  timestamp: string | null;
+  rejectionReason: string | null;
+  correctionNote?: string | null;
+  attendanceStatus?: "present" | "absent" | "not_marked";
+  checkedInAt?: string | null;
+  checkedInBy?: string | null;
+  checkInSource?: "qr_scan" | "manual" | "override" | null;
+  history?: HistoryItem[];
+  createdAt?: string | null;
+  updatedAt?: string | null;
+};
+
+export type AuditLogResponse = {
+  items: AuditEventItem[];
+  pagination: PaginatedResponse<AuditEventItem>["pagination"] | null;
+};
