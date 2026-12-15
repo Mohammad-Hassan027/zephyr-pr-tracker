@@ -1,4 +1,13 @@
 import registrationExportService from "../services/registrations/registration-export.service.js";
+import { ForbiddenError } from "../utils/errors.js";
+
+function setCsvDownloadHeaders(res, filename) {
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+  res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
+  res.setHeader("Pragma", "no-cache");
+  res.setHeader("Expires", "0");
+}
 
 /**
  * Controller for streaming registration data exports.
@@ -9,11 +18,19 @@ export async function exportRegistrations(req, res, next) {
     const dateStr = new Date().toISOString().split("T")[0];
     const filename = `zephyr-export-${exportType}-${dateStr}.csv`;
 
-    res.setHeader("Content-Type", "text/csv; charset=utf-8");
-    res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
-    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
-    res.setHeader("Pragma", "no-cache");
-    res.setHeader("Expires", "0");
+    if (exportType === "audit") {
+      if (!req.auth || (req.auth.role !== "club" && req.auth.role !== "admin")) {
+        throw new ForbiddenError("Club admin access required for audit export");
+      }
+      setCsvDownloadHeaders(res, filename);
+      return await registrationExportService.streamAuditEventsCsv({
+        auth: req.auth,
+        query: req.query,
+        res,
+      });
+    }
+
+    setCsvDownloadHeaders(res, filename);
 
     if (exportType === "referral_performance") {
       return await registrationExportService.streamReferralPerformanceCsv({
@@ -42,6 +59,27 @@ export async function exportRegistrations(req, res, next) {
   }
 }
 
+/**
+ * Dedicated controller for streaming flattened workflow audit CSV exports.
+ */
+export async function exportAuditLog(req, res, next) {
+  try {
+    if (!req.auth || (req.auth.role !== "club" && req.auth.role !== "admin")) {
+      throw new ForbiddenError("Club admin access required for audit export");
+    }
+    const dateStr = new Date().toISOString().split("T")[0];
+    setCsvDownloadHeaders(res, `zephyr-audit-log-${dateStr}.csv`);
+    return await registrationExportService.streamAuditEventsCsv({
+      auth: req.auth,
+      query: req.query,
+      res,
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
 export default {
   exportRegistrations,
+  exportAuditLog,
 };

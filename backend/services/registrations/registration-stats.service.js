@@ -1,7 +1,11 @@
 import mongoose from "mongoose";
 import registrationRepository from "../../repositories/registration.repository.js";
 import { parsePagination, buildDateFilter } from "../../validators/registration.validators.js";
-import { AppError } from "../../utils/errors.js";
+import { AppError, ForbiddenError } from "../../utils/errors.js";
+import {
+  buildAuditBasePipeline,
+  serializeAuditEvent,
+} from "../../utils/audit-events.js";
 
 export const registrationStatsService = {
   async getPendingQueue({ auth, query }) {
@@ -224,33 +228,56 @@ export const registrationStatsService = {
     };
   },
 
-  async getAuditLog({ auth, query }) {
+  async getAuditLog({ auth, query = {} }) {
+    if (!auth || (auth.role !== "club" && auth.role !== "admin")) {
+      throw new ForbiddenError("Club admin access required");
+    }
+    if (!auth.clubId) {
+      throw new ForbiddenError("Club identity required");
+    }
+
     const clubId = auth.clubId;
-    const filter = {
-      status: { $in: ["approved", "rejected", "cancelled"] },
-      club: clubId,
-    };
-
-    if (query.status && ["approved", "rejected", "cancelled"].includes(query.status)) {
-      filter.status = query.status;
-    }
-
-    if (query.reviewer) {
-      filter.reviewedBy = { $regex: String(query.reviewer).trim(), $options: "i" };
-    }
-
-    const dateFilter = buildDateFilter(query.from, query.to);
-    if (dateFilter) {
-      filter.updatedAt = dateFilter;
-    }
-
     const { page, limit, skip } = parsePagination(query);
 
-    const { total, items } = await registrationRepository.findPaginatedAudit(filter, {
-      skip,
-      limit,
+    let scopedEventId = null;
+    const eventParam =
+      typeof query.event === "string"
+        ? query.event.trim()
+        : typeof query.eventId === "string"
+          ? query.eventId.trim()
+          : "";
+    if (eventParam && eventParam.toLowerCase() !== "all") {
+      const ev = mongoose.Types.ObjectId.isValid(eventParam)
+        ? await registrationRepository.findEventByIdAndClub(eventParam, clubId)
+        : await registrationRepository.findEventBySlugAndClub(eventParam, clubId);
+      if (!ev) {
+        return {
+          items: [],
+          pagination: {
+            total: 0,
+            page,
+            limit,
+            totalPages: 0,
+            hasNextPage: false,
+            hasPrevPage: false,
+          },
+        };
+      }
+      scopedEventId = ev._id;
+    }
+
+    const basePipeline = buildAuditBasePipeline({
+      clubId,
+      query,
+      eventId: scopedEventId,
     });
 
+    const { total, items: rawItems } = await registrationRepository.findPaginatedAuditEvents(
+      basePipeline,
+      { skip, limit },
+    );
+
+    const items = rawItems.map(serializeAuditEvent);
     const totalPages = Math.ceil(total / limit);
 
     return {

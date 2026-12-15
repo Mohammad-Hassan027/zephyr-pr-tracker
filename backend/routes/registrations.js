@@ -35,7 +35,10 @@ import {
   checkCapacityConsistency,
   reconcileCapacityCounters,
 } from "../controllers/registration-capacity.controller.js";
-import { exportRegistrations } from "../controllers/registration-export.controller.js";
+import {
+  exportRegistrations,
+  exportAuditLog,
+} from "../controllers/registration-export.controller.js";
 import {
   getEntryPass,
   verifyCheckIn,
@@ -77,6 +80,7 @@ router.get("/stats/summary", requireClub, getStatsSummary);
 router.get("/stats/leaderboard", requireClub, getLeaderboard);
 router.get("/stats/member", requireClubOrPRMember, getMemberStats);
 router.get("/audit", requireClub, getAuditLog);
+router.get("/audit/export", requireClub, exportAuditLog);
 
 // Admin Capacity Monitoring & Counter Reconciliation
 router.get("/capacity/check", requireClub, checkCapacityConsistency);
