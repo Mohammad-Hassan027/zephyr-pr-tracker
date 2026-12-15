@@ -32,6 +32,7 @@ import paymentReconciliationService from "../services/payments/payment-reconcili
 import registrationReviewService from "../services/registrations/registration-review.service.js";
 import checkInService from "../services/registrations/check-in.service.js";
 import { emailService } from "../services/email/email.service.js";
+import { MockProvider } from "../services/email/providers/mock.provider.js";
 import { notificationQueue } from "../services/email/notification-queue.service.js";
 import {
   clearPaymentAlerts,
@@ -1247,6 +1248,307 @@ test("Razorpay Payment Gateway & Webhook Reconciliation Integration Suite", asyn
         headers: { "x-registration-token": "invalid-token" },
       });
       assert.equal(statusCross.status, 404);
+    });
+
+    // 21. Payment capture, refund, dispute emails & duplicate webhook suppression
+    await t.test("21. Capture, refund, and dispute trigger emails once and suppress duplicate webhooks", async () => {
+      const origProvider = emailService.getProvider();
+      const mockMail = new MockProvider();
+      emailService.setProvider(mockMail);
+      notificationQueue.clear();
+
+      try {
+        // 21a. Capture + duplicate capture webhook (same & different providerEventId)
+        const regCap = await registerParticipant("pay-email-cap@example.com");
+        const ordCap = await (await fetch(`${baseUrl}/registrations/${regCap.id}/payment/order`, {
+          method: "POST",
+          headers: { "x-registration-token": regCap.accessToken },
+        })).json();
+        const payCapId = "pay_mail_cap_1";
+        gateway.seedPayment({
+          id: payCapId,
+          order_id: ordCap.orderId,
+          amount: 15000,
+          currency: "INR",
+          status: "captured",
+          captured: true,
+        });
+
+        await postWebhook(
+          {
+            event: "payment.captured",
+            payload: {
+              payment: {
+                entity: {
+                  id: payCapId,
+                  order_id: ordCap.orderId,
+                  amount: 15000,
+                  currency: "INR",
+                  status: "captured",
+                  captured: true,
+                },
+              },
+            },
+          },
+          "evt_mail_cap_1",
+        );
+        await webhookWorker.drain();
+        await notificationQueue.drain();
+
+        // Duplicate capture with new eventId (and clear dedupCache to prove DB idempotency)
+        notificationQueue.clear();
+        await postWebhook(
+          {
+            event: "payment.captured",
+            payload: {
+              payment: {
+                entity: {
+                  id: payCapId,
+                  order_id: ordCap.orderId,
+                  amount: 15000,
+                  currency: "INR",
+                  status: "captured",
+                  captured: true,
+                },
+              },
+            },
+          },
+          "evt_mail_cap_dup_2",
+        );
+        await webhookWorker.drain();
+        await notificationQueue.drain();
+
+        const capMails = mockMail
+          .findEmailsByRecipient("pay-email-cap@example.com")
+          .filter((m) => m.subject.includes("Payment Confirmed"));
+        assert.equal(capMails.length, 1);
+        assert.ok(capMails[0].html.includes(payCapId));
+        assert.equal(capMails[0].html.includes("#token="), false);
+
+        // 21b. Refund email + duplicate refund webhook suppression
+        const refundRes = await fetch(`${baseUrl}/admin/payments/${ordCap.paymentId}/refund`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${adminTokenA}`,
+          },
+          body: JSON.stringify({ reason: "Event slot cancelled by attendee" }),
+        });
+        assert.equal(refundRes.status, 200);
+        const refundBody = await refundRes.json();
+        await notificationQueue.drain();
+
+        // Duplicate refund.processed webhook with same refundId after clearing in-memory queue
+        notificationQueue.clear();
+        await postWebhook(
+          {
+            event: "refund.processed",
+            payload: {
+              refund: {
+                entity: {
+                  id: refundBody.refundId,
+                  payment_id: payCapId,
+                  amount: 15000,
+                  currency: "INR",
+                  status: "processed",
+                },
+              },
+              payment: {
+                entity: {
+                  id: payCapId,
+                  order_id: ordCap.orderId,
+                  amount: 15000,
+                  amount_refunded: 15000,
+                  currency: "INR",
+                  status: "refunded",
+                },
+              },
+            },
+          },
+          "evt_mail_ref_dup_1",
+        );
+        await webhookWorker.drain();
+        await notificationQueue.drain();
+
+        const refMails = mockMail
+          .findEmailsByRecipient("pay-email-cap@example.com")
+          .filter((m) => m.subject.includes("Refund Notice"));
+        assert.equal(refMails.length, 1);
+        assert.ok(refMails[0].html.includes("Event slot cancelled by attendee"));
+
+        // 21c. Dispute email + duplicate dispute webhook suppression
+        const regDisp = await registerParticipant("pay-email-disp@example.com");
+        const ordDisp = await (await fetch(`${baseUrl}/registrations/${regDisp.id}/payment/order`, {
+          method: "POST",
+          headers: { "x-registration-token": regDisp.accessToken },
+        })).json();
+        const payDispId = "pay_mail_disp_1";
+        gateway.seedPayment({
+          id: payDispId,
+          order_id: ordDisp.orderId,
+          amount: 15000,
+          currency: "INR",
+          status: "captured",
+          captured: true,
+        });
+        await postWebhook(
+          {
+            event: "payment.captured",
+            payload: {
+              payment: {
+                entity: {
+                  id: payDispId,
+                  order_id: ordDisp.orderId,
+                  amount: 15000,
+                  currency: "INR",
+                  status: "captured",
+                  captured: true,
+                },
+              },
+            },
+          },
+          "evt_mail_disp_cap_1",
+        );
+        await webhookWorker.drain();
+        await notificationQueue.drain();
+
+        await postWebhook(
+          {
+            event: "payment.dispute.created",
+            payload: {
+              dispute: {
+                entity: {
+                  id: "disp_mail_1",
+                  payment_id: payDispId,
+                  amount: 15000,
+                  currency: "INR",
+                  status: "open",
+                  reason_code: "product_not_received",
+                },
+              },
+              payment: {
+                entity: {
+                  id: payDispId,
+                  order_id: ordDisp.orderId,
+                  amount: 15000,
+                  currency: "INR",
+                },
+              },
+            },
+          },
+          "evt_mail_disp_1",
+        );
+        await webhookWorker.drain();
+        await notificationQueue.drain();
+
+        // Duplicate dispute webhook with different eventId
+        notificationQueue.clear();
+        await postWebhook(
+          {
+            event: "payment.dispute.created",
+            payload: {
+              dispute: {
+                entity: {
+                  id: "disp_mail_1",
+                  payment_id: payDispId,
+                  amount: 15000,
+                  currency: "INR",
+                  status: "open",
+                  reason_code: "product_not_received",
+                },
+              },
+              payment: {
+                entity: {
+                  id: payDispId,
+                  order_id: ordDisp.orderId,
+                  amount: 15000,
+                  currency: "INR",
+                },
+              },
+            },
+          },
+          "evt_mail_disp_dup_2",
+        );
+        await webhookWorker.drain();
+        await notificationQueue.drain();
+
+        const dispMails = mockMail
+          .findEmailsByRecipient("pay-email-disp@example.com")
+          .filter((m) => m.subject.includes("Payment Dispute Notice"));
+        assert.equal(dispMails.length, 1);
+      } finally {
+        emailService.setProvider(origProvider);
+      }
+    });
+
+    // 22. Email provider failure isolation for payment capture and refund
+    await t.test("22. Email provider failure never aborts or rolls back payment capture or refund", async () => {
+      const origProvider = emailService.getProvider();
+      const failingMail = new MockProvider();
+      failingMail.setShouldFail(true, "SMTP Gateway Offline");
+      emailService.setProvider(failingMail);
+      notificationQueue.clear();
+
+      try {
+        const regIso = await registerParticipant("pay-email-iso@example.com");
+        const ordIso = await (await fetch(`${baseUrl}/registrations/${regIso.id}/payment/order`, {
+          method: "POST",
+          headers: { "x-registration-token": regIso.accessToken },
+        })).json();
+        const payIsoId = "pay_mail_iso_1";
+        gateway.seedPayment({
+          id: payIsoId,
+          order_id: ordIso.orderId,
+          amount: 15000,
+          currency: "INR",
+          status: "captured",
+          captured: true,
+        });
+
+        await postWebhook(
+          {
+            event: "payment.captured",
+            payload: {
+              payment: {
+                entity: {
+                  id: payIsoId,
+                  order_id: ordIso.orderId,
+                  amount: 15000,
+                  currency: "INR",
+                  status: "captured",
+                  captured: true,
+                },
+              },
+            },
+          },
+          "evt_mail_iso_cap_1",
+        );
+        await webhookWorker.drain();
+        await notificationQueue.drain();
+
+        const payDoc = await Payment.findById(ordIso.paymentId);
+        const regDoc = await Registration.findById(regIso.id);
+        assert.equal(payDoc.status, "captured");
+        assert.equal(regDoc.paymentState, "paid");
+
+        const refundRes = await fetch(`${baseUrl}/admin/payments/${ordIso.paymentId}/refund`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${adminTokenA}`,
+          },
+          body: JSON.stringify({ reason: "Refund succeeds despite SMTP outage" }),
+        });
+        assert.equal(refundRes.status, 200);
+        await notificationQueue.drain();
+
+        const payAfterRefund = await Payment.findById(ordIso.paymentId);
+        const regAfterRefund = await Registration.findById(regIso.id);
+        assert.equal(payAfterRefund.status, "refunded");
+        assert.equal(regAfterRefund.paymentState, "refunded");
+      } finally {
+        emailService.setProvider(origProvider);
+      }
     });
   } finally {
     paymentReconciliationService.stopScheduler();
