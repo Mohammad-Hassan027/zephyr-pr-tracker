@@ -4,7 +4,8 @@ import {
   isValidCloudinaryPublicId,
   isValidCloudinaryImageUrl,
 } from "../../validators/registration.validators.js";
-import { AppError, ConflictError, NotFoundError } from "../../utils/errors.js";
+import { AppError, ConflictError, ForbiddenError, NotFoundError } from "../../utils/errors.js";
+import { canReviewRegistration, getReviewerCode } from "../../policies/registration.policy.js";
 import { statusEmitter } from "../../utils/statusEmitter.js";
 import { isCloudinaryConfigured } from "../../config/cloudinary.js";
 import { registrationUploadService } from "./registration-upload.service.js";
@@ -12,8 +13,10 @@ import { emailService } from "../email/email.service.js";
 import { notificationQueue } from "../email/notification-queue.service.js";
 import {
   hashRegistrationAccessToken,
-  isValidRegistrationAccessToken,
+  issueParticipantSessionToken,
   issueRegistrationAccessToken,
+  issueStreamToken,
+  verifyRegistrationAccess,
 } from "../../utils/registration-access.js";
 import {
   duplicateDetectionService,
@@ -26,16 +29,13 @@ import {
   isEventRegistrationOpen,
 } from "../../utils/event-lifecycle.js";
 
-function requireRegistrationAccess(registration, accessToken) {
-  if (!registration) {
+function requireRegistrationAccess(registration, credential, options = {}) {
+  const result = verifyRegistrationAccess(registration, credential, options);
+  if (!result.ok) {
+    // Do not reveal whether an ID belongs to a real registration.
     throw new NotFoundError("Registration not found");
   }
-  if (registration.accessTokenHash) {
-    if (!isValidRegistrationAccessToken(accessToken, registration.accessTokenHash)) {
-      // Do not reveal whether an ID belongs to a real registration.
-      throw new NotFoundError("Registration not found");
-    }
-  }
+  return result;
 }
 
 export const registrationService = {
@@ -244,6 +244,8 @@ export const registrationService = {
         paymentState: initialPaymentState,
         accessTokenHash: tokenHash,
         accessTokenIssuedAt: new Date(),
+        accessTokenVersion: 1,
+        accessTokenRevokedAt: null,
         status: initialStatus,
         waitlistedAt,
         suspicionFlags,
@@ -514,6 +516,7 @@ export const registrationService = {
     const filter = {
       studentEmail: String(studentEmail).trim().toLowerCase(),
       accessTokenHash: hashRegistrationAccessToken(accessToken),
+      accessTokenRevokedAt: null,
     };
 
     if (clubSlug) {
@@ -595,7 +598,153 @@ export const registrationService = {
     };
   },
 
-  async streamRegistrationStatus(id, req, res, accessToken) {
+  async exchangeStatusSession(id, credential) {
+    const reg = await registrationRepository.findRegistrationById(id, { selectAccessToken: true });
+    requireRegistrationAccess(reg, credential);
+
+    const clubId = reg.club?._id || reg.club?.id || reg.club || "";
+    const tokenVersion = Number(reg.accessTokenVersion || 1);
+    const session = issueParticipantSessionToken({
+      registrationId: reg._id,
+      clubId,
+      tokenVersion,
+    });
+    const stream = issueStreamToken({
+      registrationId: reg._id,
+      clubId,
+      tokenVersion,
+    });
+
+    return {
+      ok: true,
+      registrationId: String(reg._id),
+      ...session,
+      streamToken: stream.streamToken,
+      streamExpiresAt: stream.expiresAt,
+      streamExpiresInSeconds: stream.expiresInSeconds,
+    };
+  },
+
+  async createStreamToken(id, credential) {
+    const reg = await registrationRepository.findRegistrationById(id, { selectAccessToken: true });
+    requireRegistrationAccess(reg, credential);
+
+    const clubId = reg.club?._id || reg.club?.id || reg.club || "";
+    const tokenVersion = Number(reg.accessTokenVersion || 1);
+    const stream = issueStreamToken({
+      registrationId: reg._id,
+      clubId,
+      tokenVersion,
+    });
+
+    return {
+      ok: true,
+      registrationId: String(reg._id),
+      ...stream,
+    };
+  },
+
+  async rotateAccessToken(id, { credential = null, auth = null, reason = "" } = {}) {
+    const reg = await registrationRepository.findRegistrationById(id, { selectAccessToken: true });
+    if (!reg) {
+      throw new NotFoundError("Registration not found");
+    }
+
+    const isAuthorizedAdmin =
+      auth && (auth.role === "platform_admin" || canReviewRegistration(auth, reg));
+    const isAuthorizedParticipant = verifyRegistrationAccess(reg, credential).ok;
+
+    if (!isAuthorizedAdmin && !isAuthorizedParticipant) {
+      if (auth) {
+        throw new ForbiddenError("You do not have permission to rotate this registration token");
+      }
+      throw new NotFoundError("Registration not found");
+    }
+
+    const { rawToken, tokenHash } = issueRegistrationAccessToken();
+    const nextVersion = Number(reg.accessTokenVersion || 1) + 1;
+    const actor = isAuthorizedAdmin
+      ? getReviewerCode(auth) || auth.clubSlug || "ADMIN"
+      : "PARTICIPANT";
+    const trimmedReason = typeof reason === "string" ? reason.trim().slice(0, 200) : "";
+
+    reg.accessTokenHash = tokenHash;
+    reg.accessTokenIssuedAt = new Date();
+    reg.accessTokenVersion = nextVersion;
+    reg.accessTokenRevokedAt = null;
+    if (!Array.isArray(reg.history)) reg.history = [];
+    reg.history.push({
+      action: "access_token_rotated",
+      status: reg.status,
+      performedBy: actor,
+      note: trimmedReason || "Participant access token rotated",
+      timestamp: new Date(),
+    });
+    await reg.save();
+
+    const clubId = reg.club?._id || reg.club?.id || reg.club || "";
+    const session = issueParticipantSessionToken({
+      registrationId: reg._id,
+      clubId,
+      tokenVersion: nextVersion,
+    });
+
+    return {
+      ok: true,
+      registrationId: String(reg._id),
+      accessToken: rawToken,
+      tokenVersion: nextVersion,
+      ...session,
+    };
+  },
+
+  async revokeAccessToken(id, { credential = null, auth = null, reason = "" } = {}) {
+    const reg = await registrationRepository.findRegistrationById(id, { selectAccessToken: true });
+    if (!reg) {
+      throw new NotFoundError("Registration not found");
+    }
+
+    const isAuthorizedAdmin =
+      auth && (auth.role === "platform_admin" || canReviewRegistration(auth, reg));
+    const isAuthorizedParticipant = verifyRegistrationAccess(reg, credential).ok;
+
+    if (!isAuthorizedAdmin && !isAuthorizedParticipant) {
+      if (auth) {
+        throw new ForbiddenError("You do not have permission to revoke this registration token");
+      }
+      throw new NotFoundError("Registration not found");
+    }
+
+    const nextVersion = Number(reg.accessTokenVersion || 1) + 1;
+    const actor = isAuthorizedAdmin
+      ? getReviewerCode(auth) || auth.clubSlug || "ADMIN"
+      : "PARTICIPANT";
+    const trimmedReason = typeof reason === "string" ? reason.trim().slice(0, 200) : "";
+
+    reg.accessTokenRevokedAt = new Date();
+    reg.accessTokenVersion = nextVersion;
+    if (!Array.isArray(reg.history)) reg.history = [];
+    reg.history.push({
+      action: "access_token_revoked",
+      status: reg.status,
+      performedBy: actor,
+      note: trimmedReason || "Participant access token revoked",
+      timestamp: new Date(),
+    });
+    await reg.save();
+
+    return {
+      ok: true,
+      revoked: true,
+      registrationId: String(reg._id),
+      tokenVersion: nextVersion,
+    };
+  },
+
+  async streamRegistrationStatus(id, req, res, credential) {
+    const reg = await registrationRepository.findRegistrationById(id, { selectAccessToken: true });
+    requireRegistrationAccess(reg, credential);
+
     res.setHeader("Content-Type", "text/event-stream");
     res.setHeader("Cache-Control", "no-cache, no-transform");
     res.setHeader("Connection", "keep-alive");
@@ -603,14 +752,6 @@ export const registrationService = {
     res.flushHeaders?.();
 
     try {
-      const reg = await registrationRepository.findRegistrationById(id, { selectAccessToken: true });
-      if (!reg) {
-        res.write(
-          `event: error\ndata: ${JSON.stringify({ error: "Registration not found" })}\n\n`,
-        );
-        return res.end();
-      }
-      requireRegistrationAccess(reg, accessToken);
 
       const waitlistPosition =
         reg.status === "waitlisted"

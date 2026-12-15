@@ -13,7 +13,10 @@ import {
   ForbiddenError,
   NotFoundError,
 } from "../../utils/errors.js";
-import { isValidRegistrationAccessToken } from "../../utils/registration-access.js";
+import {
+  ACCESS_TOKEN_SELECT,
+  verifyRegistrationAccess,
+} from "../../utils/registration-access.js";
 import { canReviewRegistration, getReviewerCode } from "../../policies/registration.policy.js";
 import { getEventRegistrationRejectionReason } from "../../utils/event-lifecycle.js";
 import { statusEmitter } from "../../utils/statusEmitter.js";
@@ -70,11 +73,11 @@ function assertParticipantOrClubAccess(reg, { accessToken = null, auth = null })
     throw new ForbiddenError("You do not have access to this club registration");
   }
 
-  if (reg.accessTokenHash) {
-    if (!isValidRegistrationAccessToken(accessToken, reg.accessTokenHash)) {
-      throw new NotFoundError("Registration not found");
-    }
-  } else if (!accessToken) {
+  const accessCheck = verifyRegistrationAccess(reg, accessToken, {
+    allowLegacyNoHashFallback: false,
+    requireExplicitCredential: true,
+  });
+  if (!accessCheck.ok) {
     throw new NotFoundError("Registration not found");
   }
 }
@@ -223,7 +226,7 @@ export const paymentService = {
     }
 
     const reg = await Registration.findById(registrationId)
-      .select("+accessTokenHash")
+      .select(ACCESS_TOKEN_SELECT)
       .populate("event")
       .populate("club");
 
@@ -529,7 +532,7 @@ export const paymentService = {
       throw new NotFoundError("Registration not found");
     }
 
-    const reg = await Registration.findById(registrationId).select("+accessTokenHash");
+    const reg = await Registration.findById(registrationId).select(ACCESS_TOKEN_SELECT);
     assertParticipantOrClubAccess(reg, { accessToken, auth });
 
     const submittedOrderId =
@@ -687,7 +690,7 @@ export const paymentService = {
       throw new NotFoundError("Registration not found");
     }
 
-    const reg = await Registration.findById(registrationId).select("+accessTokenHash");
+    const reg = await Registration.findById(registrationId).select(ACCESS_TOKEN_SELECT);
     assertParticipantOrClubAccess(reg, { accessToken, auth });
 
     let payment = null;

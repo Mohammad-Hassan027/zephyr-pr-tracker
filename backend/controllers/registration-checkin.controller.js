@@ -1,4 +1,8 @@
 import checkInService from "../services/registrations/check-in.service.js";
+import {
+  extractRegistrationCredential,
+  isLegacyQueryTokenAllowed,
+} from "../utils/registration-access.js";
 
 /**
  * Public/Attendee Entry Pass Generation & Retrieval
@@ -6,8 +10,15 @@ import checkInService from "../services/registrations/check-in.service.js";
 export async function getEntryPass(req, res, next) {
   try {
     const { id } = req.params;
-    const accessToken = req.headers["x-registration-access-token"] || req.query.token || null;
-    const result = await checkInService.getEntryPassForRegistration(id, accessToken);
+    const credential = extractRegistrationCredential(req, {
+      allowQueryToken: isLegacyQueryTokenAllowed(),
+    });
+    if (credential.usedLegacyQueryToken) {
+      res.setHeader("X-Deprecated-Auth", "registration-query-token");
+    }
+    const result = await checkInService.getEntryPassForRegistration(id, credential, {
+      requireCredential: true,
+    });
     return res.json(result);
   } catch (err) {
     return next(err);

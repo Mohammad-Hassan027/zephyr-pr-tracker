@@ -5,7 +5,7 @@ import { canReviewRegistration, getReviewerCode } from "../../policies/registrat
 import { withTransaction } from "../../utils/transaction.js";
 import { AppError, ConflictError, ForbiddenError, NotFoundError } from "../../utils/errors.js";
 import { statusEmitter } from "../../utils/statusEmitter.js";
-import { isValidRegistrationAccessToken } from "../../utils/registration-access.js";
+import { verifyRegistrationAccess } from "../../utils/registration-access.js";
 import { emailService } from "../email/email.service.js";
 import { notificationQueue } from "../email/notification-queue.service.js";
 
@@ -19,13 +19,22 @@ export const checkInService = {
    * @param {string} [accessToken]
    * @returns {Promise<Object>}
    */
-  async getEntryPassForRegistration(registrationId, accessToken = null) {
+  async getEntryPassForRegistration(
+    registrationId,
+    accessToken = null,
+    { requireCredential = false } = {},
+  ) {
     if (!registrationId) {
       throw new AppError("Registration ID is required", 400);
     }
 
+    const hasProvidedCredential =
+      Boolean(accessToken) &&
+      (typeof accessToken === "string" ||
+        Boolean(accessToken.accessToken || accessToken.sessionToken || accessToken.streamToken));
+
     const reg = await registrationRepository.findRegistrationById(registrationId, {
-      selectAccessToken: Boolean(accessToken),
+      selectAccessToken: true,
       populate: true,
     });
 
@@ -33,8 +42,9 @@ export const checkInService = {
       throw new NotFoundError("Registration not found");
     }
 
-    if (accessToken && reg.accessTokenHash) {
-      if (!isValidRegistrationAccessToken(accessToken, reg.accessTokenHash)) {
+    if (requireCredential || hasProvidedCredential || reg.accessTokenRevokedAt) {
+      const accessCheck = verifyRegistrationAccess(reg, accessToken);
+      if (!accessCheck.ok) {
         throw new NotFoundError("Registration not found");
       }
     }

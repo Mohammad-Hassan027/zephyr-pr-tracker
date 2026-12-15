@@ -7,7 +7,7 @@ import cloudinary, { isCloudinaryConfigured } from "../../config/cloudinary.js";
 import { emailService } from "../email/email.service.js";
 import { notificationQueue } from "../email/notification-queue.service.js";
 import { normalizeUtr } from "./duplicate-detection.service.js";
-import { isValidRegistrationAccessToken } from "../../utils/registration-access.js";
+import { verifyRegistrationAccess } from "../../utils/registration-access.js";
 
 const REVIEWABLE_STATUSES = [
   "pending",
@@ -1067,9 +1067,9 @@ export const registrationReviewService = {
       }
 
       const isAuthorizedReviewer = auth && canReviewRegistration(auth, reg);
-      const isAuthorizedParticipant =
-        Boolean(accessToken) &&
-        (!reg.accessTokenHash || isValidRegistrationAccessToken(accessToken, reg.accessTokenHash));
+      const isAuthorizedParticipant = verifyRegistrationAccess(reg, accessToken, {
+        allowLegacyNoHashFallback: Boolean(accessToken),
+      }).ok;
 
       if (!isAuthorizedReviewer && !isAuthorizedParticipant) {
         if (auth) {

@@ -2,6 +2,7 @@ import { Router } from "express";
 import rateLimit from "express-rate-limit";
 import { registrationLimiter } from "../middleware/security.js";
 import { requireClub, requireClubOrPRMember } from "../utils/auth.js";
+import { optionalAuthenticate } from "../middleware/authenticate.js";
 
 // Controllers
 import { getUploadSignature } from "../controllers/registration-upload.controller.js";
@@ -11,6 +12,11 @@ import {
   checkDuplicate,
   lookupRegistrations,
   getRegistrationById,
+  exchangeRegistrationSession,
+  clearRegistrationSession,
+  createStreamToken,
+  rotateRegistrationAccessToken,
+  revokeRegistrationAccessToken,
   streamRegistrationStatus,
   cancelMyRegistration,
 } from "../controllers/registration.controller.js";
@@ -86,7 +92,12 @@ router.get("/audit/export", requireClub, exportAuditLog);
 router.get("/capacity/check", requireClub, checkCapacityConsistency);
 router.post("/capacity/reconcile", requireClub, reconcileCapacityCounters);
 
-// Single Registration Status Tracking, Streaming & Entry Pass
+// Single Registration Session, Token Lifecycle, Streaming & Entry Pass
+router.post("/:id/session", exchangeRegistrationSession);
+router.post("/:id/session/logout", clearRegistrationSession);
+router.post("/:id/stream-token", createStreamToken);
+router.post("/:id/token/rotate", optionalAuthenticate, rotateRegistrationAccessToken);
+router.post("/:id/token/revoke", optionalAuthenticate, revokeRegistrationAccessToken);
 router.get("/:id/entry-pass", getEntryPass);
 router.get("/:id/stream", streamRegistrationStatus);
 router.get("/:id", getRegistrationById);

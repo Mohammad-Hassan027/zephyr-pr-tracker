@@ -2,13 +2,19 @@ import validateEnv from "../config/env.js";
 import paymentService, { getPaymentProvider } from "../services/payments/payment.service.js";
 import paymentReconciliationService from "../services/payments/payment-reconciliation.service.js";
 import { generateCorrelationId } from "../services/payments/payment-logger.js";
+import {
+  extractRegistrationCredential,
+  isLegacyQueryTokenAllowed,
+} from "../utils/registration-access.js";
 
-function extractAccessToken(req) {
-  return (
-    req.get("x-registration-token") ||
-    req.get("x-registration-access-token") ||
-    (typeof req.query?.token === "string" ? req.query.token : null)
-  );
+function extractAccessToken(req, res) {
+  const credential = extractRegistrationCredential(req, {
+    allowQueryToken: isLegacyQueryTokenAllowed(),
+  });
+  if (credential.usedLegacyQueryToken && res) {
+    res.setHeader("X-Deprecated-Auth", "registration-query-token");
+  }
+  return credential;
 }
 
 export async function getPaymentPublicConfig(_req, res) {
@@ -86,7 +92,7 @@ export async function createPaymentOrder(req, res, next) {
     const correlationId = req.get("x-correlation-id") || generateCorrelationId("ord");
     const result = await paymentService.createOrderForRegistration({
       registrationId: req.params.id,
-      accessToken: extractAccessToken(req),
+      accessToken: extractAccessToken(req, res),
       auth: req.auth || null,
       correlationId,
     });
@@ -101,7 +107,7 @@ export async function confirmPaymentAttempt(req, res, next) {
     const correlationId = req.get("x-correlation-id") || generateCorrelationId("cb");
     const result = await paymentService.confirmAttemptCallback({
       registrationId: req.params.id,
-      accessToken: extractAccessToken(req),
+      accessToken: extractAccessToken(req, res),
       auth: req.auth || null,
       body: req.body || {},
       correlationId,
@@ -116,7 +122,7 @@ export async function getPaymentStatus(req, res, next) {
   try {
     const result = await paymentService.getPaymentStatus({
       registrationId: req.params.id,
-      accessToken: extractAccessToken(req),
+      accessToken: extractAccessToken(req, res),
       auth: req.auth || null,
     });
     return res.status(200).json(result);
