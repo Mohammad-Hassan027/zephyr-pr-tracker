@@ -108,12 +108,102 @@ export async function getRegistrationStatus(
     }
     return await apiFetch<RegistrationStatus>(`/registrations/${id}`, {
       cache: "no-store",
+      credentials: "include",
       headers,
-      params: token ? { token } : undefined,
     });
   } catch {
     throw new Error("Registration not found");
   }
+}
+
+export async function exchangeRegistrationSession(
+  id: string,
+  accessToken?: string,
+): Promise<{
+  ok: boolean;
+  registrationId: string;
+  expiresAt: string;
+  expiresInSeconds: number;
+  tokenVersion?: number;
+}> {
+  const token = accessToken || resolveRegistrationToken(id);
+  const headers: Record<string, string> = {};
+  if (token) {
+    headers["x-registration-token"] = token;
+  }
+  return apiFetch<{
+    ok: boolean;
+    registrationId: string;
+    expiresAt: string;
+    expiresInSeconds: number;
+    tokenVersion?: number;
+  }>(`/api/registrations/${encodeURIComponent(id)}/session`, {
+    method: "POST",
+    cache: "no-store",
+    credentials: "include",
+    headers,
+    body: {},
+  });
+}
+
+export async function rotateRegistrationAccessToken(
+  id: string,
+  accessToken?: string,
+  reason?: string,
+): Promise<{
+  ok: boolean;
+  registrationId: string;
+  accessToken: string;
+  tokenVersion: number;
+  expiresAt: string;
+}> {
+  const token = accessToken || resolveRegistrationToken(id);
+  const headers: Record<string, string> = {};
+  if (token) {
+    headers["x-registration-token"] = token;
+  }
+  return apiFetch<{
+    ok: boolean;
+    registrationId: string;
+    accessToken: string;
+    tokenVersion: number;
+    expiresAt: string;
+  }>(`/api/registrations/${encodeURIComponent(id)}/token/rotate`, {
+    method: "POST",
+    cache: "no-store",
+    credentials: "include",
+    headers,
+    body: reason ? { reason } : {},
+  });
+}
+
+export async function revokeRegistrationAccessToken(
+  id: string,
+  accessToken?: string,
+  reason?: string,
+): Promise<{
+  ok: boolean;
+  revoked: boolean;
+  registrationId: string;
+  tokenVersion: number;
+}> {
+  const token = accessToken || resolveRegistrationToken(id);
+  const headers: Record<string, string> = {};
+  if (token) {
+    headers["x-registration-token"] = token;
+  }
+  return apiFetch<{
+    ok: boolean;
+    revoked: boolean;
+    registrationId: string;
+    tokenVersion: number;
+  }>(`/api/registrations/${encodeURIComponent(id)}/token/revoke`, {
+    method: "POST",
+    cache: "no-store",
+    credentials: "include",
+    headers,
+    body: reason ? { reason } : {},
+  });
 }
 
 export async function checkDuplicateRegistration(
@@ -181,6 +271,6 @@ export async function cancelRegistrationByParticipant(
     method: "POST",
     body: { reason },
     headers,
-    params: token ? { token } : undefined,
+    credentials: "include",
   });
 }

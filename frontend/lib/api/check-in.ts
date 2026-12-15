@@ -1,3 +1,4 @@
+import { resolveRegistrationToken } from "../registration-token";
 import type {
   EntryPassData,
   CheckInVerificationResult,
@@ -12,13 +13,16 @@ export async function getEntryPass(
   registrationId: string,
   accessToken?: string
 ): Promise<EntryPassData> {
+  const token = accessToken || resolveRegistrationToken(registrationId);
   const headers: Record<string, string> = {};
-  if (accessToken) {
-    headers["x-registration-access-token"] = accessToken;
+  if (token) {
+    headers["x-registration-token"] = token;
   }
 
   const res = await fetch(`/api/registrations/${registrationId}/entry-pass`, {
     headers,
+    cache: "no-store",
+    credentials: "include",
   });
 
   if (!res.ok) {

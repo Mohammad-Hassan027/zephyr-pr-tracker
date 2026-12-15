@@ -1,7 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { getRegistrationStatus } from "@/lib/api/registrations";
+import {
+  exchangeRegistrationSession,
+  getRegistrationStatus,
+} from "@/lib/api/registrations";
 import { resolveRegistrationToken } from "@/lib/registration-token";
 import type { RegistrationStatus } from "@/lib/api/types";
 
@@ -24,7 +27,7 @@ export function useRegistrationStatus(id: string, initialToken?: string) {
       if (!activeRef.current) return;
       setSseState("polling");
       try {
-        const res = await getRegistrationStatus(id, token);
+        const res = await getRegistrationStatus(id, token || undefined);
         if (!activeRef.current) return;
         setData(res);
 
@@ -41,16 +44,33 @@ export function useRegistrationStatus(id: string, initialToken?: string) {
       }
     }
 
-    function setupSSE() {
+    async function setupSSE() {
+      // Exchange any long-lived token via header for a short-lived HttpOnly cookie
+      // before opening EventSource so credentials never appear in SSE query strings.
+      if (token) {
+        try {
+          await exchangeRegistrationSession(id, token);
+        } catch (exchangeErr: any) {
+          if (!activeRef.current) return;
+          if (exchangeErr?.message === "Registration not found") {
+            setError("Registration not found");
+            setSseState("settled");
+            return;
+          }
+          // For transient errors, continue to polling / existing session cookie
+        }
+      }
+
+      if (!activeRef.current) return;
+
       if (typeof window === "undefined" || !window.EventSource) {
         startFallbackPolling();
         return;
       }
 
       try {
-        const queryParams = token ? `?token=${encodeURIComponent(token)}` : "";
-        const streamUrl = `/api/registrations/${id}/stream${queryParams}`;
-        eventSource = new EventSource(streamUrl);
+        const streamUrl = `/api/registrations/${encodeURIComponent(id)}/stream`;
+        eventSource = new EventSource(streamUrl, { withCredentials: true });
 
         eventSource.onopen = () => {
           if (!activeRef.current) return;
@@ -99,7 +119,7 @@ export function useRegistrationStatus(id: string, initialToken?: string) {
       }
     }
 
-    setupSSE();
+    void setupSSE();
 
     return () => {
       activeRef.current = false;
@@ -110,7 +130,7 @@ export function useRegistrationStatus(id: string, initialToken?: string) {
         clearTimeout(fallbackPollTimer);
       }
     };
-  }, [id]);
+  }, [id, initialToken]);
 
   const isLiveConnected = sseState === "live";
 

@@ -62,6 +62,7 @@ export async function apiFetch<T>(
 
   const res = await fetch(url, {
     ...customInit,
+    credentials: customInit.credentials ?? "include",
     headers,
     body: requestBody,
   });

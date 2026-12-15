@@ -22,6 +22,7 @@ import type { EntryPassData, PaymentState, RegistrationStatus } from "@/lib/api/
 import {
   cancelRegistrationByParticipant,
   resubmitRegistration,
+  rotateRegistrationAccessToken,
   uploadPaymentScreenshot,
 } from "@/lib/api/registrations";
 import {
@@ -36,7 +37,10 @@ import {
   sanitizeClientPaymentError,
 } from "@/lib/payment-flow";
 import { getEntryPass } from "@/lib/api/check-in";
-import { resolveRegistrationToken } from "@/lib/registration-token";
+import {
+  resolveRegistrationToken,
+  saveRegistrationToken,
+} from "@/lib/registration-token";
 import {
   buildConfirmationReceiptHtml,
   getConfirmationFlowViewModel,
@@ -91,6 +95,9 @@ export function RegistrationStatusCard({
   const [copiedField, setCopiedField] = useState<"id" | "token" | null>(null);
   const [showToken, setShowToken] = useState(Boolean(justSubmitted));
   const [showTimeline, setShowTimeline] = useState(false);
+  const [rotatedToken, setRotatedToken] = useState<string>("");
+  const [rotatingToken, setRotatingToken] = useState(false);
+  const [rotateFeedback, setRotateFeedback] = useState<string | null>(null);
 
   // Gateway payment status & retry state
   const [livePaymentState, setLivePaymentState] = useState<PaymentState | null>(null);
@@ -101,6 +108,7 @@ export function RegistrationStatusCard({
 
   const effectiveData = localCancelledData || data;
   const resolvedToken =
+    rotatedToken ||
     accessToken ||
     (effectiveData.id ? resolveRegistrationToken(effectiveData.id) : "") ||
     "";
@@ -326,7 +334,6 @@ export function RegistrationStatusCard({
 
   function handleDownloadReceipt() {
     const html = buildConfirmationReceiptHtml(effectiveData, {
-      accessToken: resolvedToken,
       qrCodeDataUrl: entryPass?.qrCodeDataUrl || null,
     });
     const blob = new Blob([html], { type: "text/html;charset=utf-8" });
@@ -895,6 +902,43 @@ export function RegistrationStatusCard({
                   : maskedToken
                 : "Available in your confirmation email"}
             </p>
+            {effectiveData.id && (
+              <div className="pt-1 flex flex-wrap items-center justify-between gap-2 print:hidden">
+                <button
+                  type="button"
+                  disabled={rotatingToken}
+                  onClick={async () => {
+                    if (!effectiveData.id || rotatingToken) return;
+                    setRotatingToken(true);
+                    setRotateFeedback(null);
+                    try {
+                      const res = await rotateRegistrationAccessToken(
+                        effectiveData.id,
+                        resolvedToken || undefined,
+                      );
+                      if (res.accessToken) {
+                        saveRegistrationToken(effectiveData.id, res.accessToken);
+                        setRotatedToken(res.accessToken);
+                        setShowToken(true);
+                        setRotateFeedback("Access token rotated; older links invalidated.");
+                      }
+                    } catch (err: any) {
+                      setRotateFeedback(err?.message || "Could not rotate token");
+                    } finally {
+                      setRotatingToken(false);
+                    }
+                  }}
+                  className="text-[11px] font-medium text-zinc-600 hover:text-zinc-900 underline disabled:opacity-50"
+                >
+                  {rotatingToken ? "Rotating..." : "Rotate Access Token"}
+                </button>
+                {rotateFeedback && (
+                  <span className="text-[10px] font-mono text-emerald-700">
+                    {rotateFeedback}
+                  </span>
+                )}
+              </div>
+            )}
           </div>
         </div>
       </section>

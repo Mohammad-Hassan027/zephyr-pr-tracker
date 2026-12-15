@@ -20,6 +20,52 @@ export function getStoredRegistrationToken(registrationId: string): string | nul
   }
 }
 
+export function clearRegistrationToken(registrationId: string): void {
+  if (typeof window === "undefined" || !registrationId) return;
+  try {
+    localStorage.removeItem(`${TOKEN_STORAGE_PREFIX}${registrationId}`);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+/**
+ * Removes any `#token=...` hash fragment or legacy `?token=...` query parameter
+ * from the browser URL so credentials do not linger in history or screenshots.
+ */
+export function scrubRegistrationTokenFromUrl(): void {
+  if (typeof window === "undefined" || !window.history?.replaceState) return;
+  try {
+    const url = new URL(window.location.href);
+    let mutated = false;
+
+    if (url.hash) {
+      const hashParams = new URLSearchParams(url.hash.replace(/^#/, ""));
+      if (hashParams.has("token")) {
+        hashParams.delete("token");
+        const remaining = hashParams.toString();
+        url.hash = remaining ? `#${remaining}` : "";
+        mutated = true;
+      }
+    }
+
+    if (url.searchParams.has("token")) {
+      url.searchParams.delete("token");
+      mutated = true;
+    }
+
+    if (mutated) {
+      window.history.replaceState(
+        window.history.state,
+        "",
+        `${url.pathname}${url.search}${url.hash}`,
+      );
+    }
+  } catch {
+    // Ignore URL mutation errors
+  }
+}
+
 export function getRegistrationTokenFromUrl(): string | null {
   if (typeof window === "undefined") return null;
 
@@ -31,7 +77,7 @@ export function getRegistrationTokenFromUrl(): string | null {
     if (tokenFromHash) return tokenFromHash;
   }
 
-  // Fallback to search query (?token=...)
+  // Migration fallback for legacy emailed links (?token=...)
   const searchParams = new URLSearchParams(window.location.search);
   return searchParams.get("token");
 }
@@ -40,6 +86,7 @@ export function resolveRegistrationToken(registrationId: string): string | null 
   const urlToken = getRegistrationTokenFromUrl();
   if (urlToken) {
     saveRegistrationToken(registrationId, urlToken);
+    scrubRegistrationTokenFromUrl();
     return urlToken;
   }
   return getStoredRegistrationToken(registrationId);

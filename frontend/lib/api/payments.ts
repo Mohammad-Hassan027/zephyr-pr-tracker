@@ -67,7 +67,7 @@ export async function getRegistrationPaymentStatus(
       method: "GET",
       headers,
       cache: "no-store",
-      params: token ? { token } : undefined,
+      credentials: "include",
     },
   );
 }
