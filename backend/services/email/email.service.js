@@ -350,6 +350,7 @@ export class EmailService {
       entityId: String(registration._id || registration.id),
       eventType: "qr_entry_pass_generated",
       status: "pass_generated",
+      dedupKey: `registration:${String(registration._id || registration.id)}:qr_pass_generated`,
     });
   }
 
@@ -385,7 +386,7 @@ export class EmailService {
   /**
    * 11. Online Payment Captured
    */
-  async sendPaymentCaptured(registration, event, club, payment) {
+  async sendPaymentCaptured(registration, event, club, payment, _options = {}) {
     if (!registration?.studentEmail) {
       return { enqueued: false, reason: "missing_recipient_email" };
     }
@@ -415,7 +416,7 @@ export class EmailService {
   /**
    * 12. Payment Refunded or Disputed
    */
-  async sendPaymentRefundOrDispute(registration, event, club, payment, reason = "") {
+  async sendPaymentRefundOrDispute(registration, event, club, payment, reason = "", options = {}) {
     if (!registration?.studentEmail) {
       return { enqueued: false, reason: "missing_recipient_email" };
     }
@@ -431,6 +432,15 @@ export class EmailService {
     });
 
     const eventType = payment?.status === "disputed" ? "payment_disputed" : "payment_refunded";
+    const latestRefundId =
+      options?.refundId ||
+      (Array.isArray(payment?.refundIds) && payment.refundIds.length > 0
+        ? payment.refundIds[payment.refundIds.length - 1]
+        : null);
+    const dedupSuffix =
+      eventType === "payment_disputed"
+        ? options?.disputeId || payment?.disputeId || options?.providerEventId || "dispute"
+        : latestRefundId || payment?.refundIds?.length || 0;
 
     return this._dispatch({
       to: registration.studentEmail,
@@ -441,7 +451,7 @@ export class EmailService {
       entityId: String(payment?._id || registration._id || registration.id),
       eventType,
       status: payment?.status || "refunded",
-      dedupKey: `payment:${String(payment?._id || registration._id)}:${eventType}:${payment?.refundIds?.length || 0}`,
+      dedupKey: `payment:${String(payment?._id || registration._id)}:${eventType}:${dedupSuffix}`,
     });
   }
 }

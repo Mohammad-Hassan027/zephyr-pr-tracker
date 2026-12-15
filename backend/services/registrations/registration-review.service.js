@@ -342,13 +342,16 @@ export const registrationReviewService = {
           }
           await emailService.sendRegistrationApproved(result, eventDoc, clubDoc);
 
-          // Capacity alert checks for organizers
+          // Capacity alert checks for organizers (prefer caller email + club contact email)
           const snap = result.capacitySnapshot;
-          if (snap && typeof snap.capacity === "number" && snap.capacity > 0) {
+          const adminRecipients = Array.from(
+            new Set([auth?.email, clubDoc?.email].filter(Boolean)),
+          );
+          if (snap && typeof snap.capacity === "number" && snap.capacity > 0 && adminRecipients.length > 0) {
             if (snap.isFull) {
-              await emailService.sendEventClosed(eventDoc, clubDoc, snap, [auth?.email].filter(Boolean));
+              await emailService.sendEventClosed(eventDoc, clubDoc, snap, adminRecipients);
             } else if (snap.approvedCount >= Math.ceil(snap.capacity * 0.8)) {
-              await emailService.sendEventCapacityNearlyFull(eventDoc, clubDoc, snap, [auth?.email].filter(Boolean));
+              await emailService.sendEventCapacityNearlyFull(eventDoc, clubDoc, snap, adminRecipients);
             }
           }
         } catch (emailErr) {
@@ -520,6 +523,7 @@ export const registrationReviewService = {
               studentEmail: reg.studentEmail,
               event: reg.event,
               reviewedBy: reg.reviewedBy,
+              _alreadyApproved: true,
             });
             continue;
           }
@@ -638,8 +642,16 @@ export const registrationReviewService = {
       }
     });
 
+    const capacityCheckedEvents = new Map();
     for (const item of results) {
       statusEmitter.emitStatusUpdate(item.id, item);
+      if (item._alreadyApproved) continue;
+
+      const evId = item.event?._id ? String(item.event._id) : item.event ? String(item.event) : null;
+      if (evId && !capacityCheckedEvents.has(evId)) {
+        capacityCheckedEvents.set(evId, item.event);
+      }
+
       // Dispatch bulk approval email non-blockingly
       (async () => {
         try {
@@ -654,6 +666,35 @@ export const registrationReviewService = {
           await emailService.sendRegistrationApproved(item, eventDoc, clubDoc);
         } catch (emailErr) {
           console.error("Non-blocking bulk approval email dispatch failed:", emailErr?.message || emailErr);
+        }
+      })();
+    }
+
+    if (capacityCheckedEvents.size > 0) {
+      (async () => {
+        for (const [evId] of capacityCheckedEvents.entries()) {
+          try {
+            const eventDoc = await registrationRepository.findEventById(evId);
+            if (!eventDoc || typeof eventDoc.capacity !== "number" || eventDoc.capacity <= 0) {
+              continue;
+            }
+            const snap = buildCapacitySnapshot(eventDoc);
+            const clubDoc = eventDoc.club
+              ? await registrationRepository.findClubById(eventDoc.club).catch(() => null)
+              : null;
+            const adminRecipients = Array.from(
+              new Set([auth?.email, clubDoc?.email].filter(Boolean)),
+            );
+            if (adminRecipients.length === 0) continue;
+
+            if (snap.isFull) {
+              await emailService.sendEventClosed(eventDoc, clubDoc, snap, adminRecipients);
+            } else if (snap.approvedCount >= Math.ceil(snap.capacity * 0.8)) {
+              await emailService.sendEventCapacityNearlyFull(eventDoc, clubDoc, snap, adminRecipients);
+            }
+          } catch (emailErr) {
+            console.error("Non-blocking bulk capacity alert failed:", emailErr?.message || emailErr);
+          }
         }
       })();
     }
