@@ -5,6 +5,7 @@ import { AppError, ConflictError, ForbiddenError, NotFoundError } from "../../ut
 import { statusEmitter } from "../../utils/statusEmitter.js";
 import cloudinary, { isCloudinaryConfigured } from "../../config/cloudinary.js";
 import { emailService } from "../email/email.service.js";
+import { notificationQueue } from "../email/notification-queue.service.js";
 import { normalizeUtr } from "./duplicate-detection.service.js";
 import { isValidRegistrationAccessToken } from "../../utils/registration-access.js";
 
@@ -67,26 +68,28 @@ function buildStatusPayload(reg, extra = {}) {
   };
 }
 
-async function dispatchPromotionNotifications(promotedRegistrations = []) {
-  for (const promoted of promotedRegistrations) {
-    statusEmitter.emitStatusUpdate(String(promoted.id), promoted);
-    try {
-      let eventDoc = promoted.event;
-      let clubDoc = eventDoc?.club || promoted.club;
-      if (eventDoc && !eventDoc.name) {
-        eventDoc = await registrationRepository.findEventById(eventDoc).catch(() => null);
+function dispatchPromotionNotifications(promotedRegistrations = []) {
+  return notificationQueue.trackDispatch(async () => {
+    for (const promoted of promotedRegistrations) {
+      statusEmitter.emitStatusUpdate(String(promoted.id), promoted);
+      try {
+        let eventDoc = promoted.event;
+        let clubDoc = eventDoc?.club || promoted.club;
+        if (eventDoc && !eventDoc.name) {
+          eventDoc = await registrationRepository.findEventById(eventDoc).catch(() => null);
+        }
+        if (clubDoc && !clubDoc.name) {
+          clubDoc = await registrationRepository.findClubById(clubDoc).catch(() => null);
+        }
+        await emailService.sendWaitlistPromotion(promoted, eventDoc, clubDoc);
+      } catch (emailErr) {
+        console.error(
+          "Non-blocking email dispatch failed for waitlist promotion:",
+          emailErr?.message || emailErr,
+        );
       }
-      if (clubDoc && !clubDoc.name) {
-        clubDoc = await registrationRepository.findClubById(clubDoc).catch(() => null);
-      }
-      await emailService.sendWaitlistPromotion(promoted, eventDoc, clubDoc);
-    } catch (emailErr) {
-      console.error(
-        "Non-blocking email dispatch failed for waitlist promotion:",
-        emailErr?.message || emailErr,
-      );
     }
-  }
+  });
 }
 
 export const registrationReviewService = {
@@ -147,6 +150,7 @@ export const registrationReviewService = {
         amount: reg.amount,
         createdAt: reg.createdAt,
         event: reg.event,
+        club: reg.club,
         reviewedBy: reg.reviewedBy,
         history: reg.history,
       };
@@ -155,10 +159,10 @@ export const registrationReviewService = {
     statusEmitter.emitStatusUpdate(id, result);
 
     // Dispatch correction requested email non-blockingly
-    (async () => {
+    notificationQueue.trackDispatch(async () => {
       try {
         let eventDoc = result.event;
-        let clubDoc = eventDoc?.club;
+        let clubDoc = result.club || eventDoc?.club;
         if (eventDoc && !eventDoc.name) {
           eventDoc = await registrationRepository.findEventById(eventDoc).catch(() => null);
         }
@@ -169,7 +173,7 @@ export const registrationReviewService = {
       } catch (emailErr) {
         console.error("Non-blocking email dispatch failed for correction request:", emailErr?.message || emailErr);
       }
-    })();
+    });
 
     return {
       ok: true,
@@ -320,6 +324,7 @@ export const registrationReviewService = {
         amount: reg.amount,
         createdAt: reg.createdAt,
         event: reg.event,
+        club: reg.club,
         reviewedBy: reg.reviewedBy,
         history: reg.history,
         capacitySnapshot,
@@ -330,10 +335,10 @@ export const registrationReviewService = {
 
     // Dispatch approval confirmation and capacity alerts non-blockingly
     if (!result._alreadyApproved) {
-      (async () => {
+      notificationQueue.trackDispatch(async () => {
         try {
           let eventDoc = result.event;
-          let clubDoc = eventDoc?.club;
+          let clubDoc = result.club || eventDoc?.club;
           if (eventDoc && !eventDoc.name) {
             eventDoc = await registrationRepository.findEventById(eventDoc).catch(() => null);
           }
@@ -357,7 +362,7 @@ export const registrationReviewService = {
         } catch (emailErr) {
           console.error("Non-blocking email dispatch failed for registration approval:", emailErr?.message || emailErr);
         }
-      })();
+      });
     }
 
     return {
@@ -437,6 +442,7 @@ export const registrationReviewService = {
         studentName: reg.studentName,
         studentEmail: reg.studentEmail,
         event: reg.event,
+        club: reg.club,
         history: reg.history,
         paymentScreenshotPublicId: reg.paymentScreenshotPublicId,
         promotedRegistrations,
@@ -455,10 +461,10 @@ export const registrationReviewService = {
     }
 
     // Dispatch rejection email non-blockingly
-    (async () => {
+    notificationQueue.trackDispatch(async () => {
       try {
         let eventDoc = result.event;
-        let clubDoc = eventDoc?.club;
+        let clubDoc = result.club || eventDoc?.club;
         if (eventDoc && !eventDoc.name) {
           eventDoc = await registrationRepository.findEventById(eventDoc).catch(() => null);
         }
@@ -469,7 +475,7 @@ export const registrationReviewService = {
       } catch (emailErr) {
         console.error("Non-blocking email dispatch failed for registration rejection:", emailErr?.message || emailErr);
       }
-    })();
+    });
 
     return {
       ok: true,
@@ -633,6 +639,7 @@ export const registrationReviewService = {
             amount: reg.amount,
             createdAt: reg.createdAt,
             event: reg.event,
+            club: reg.club,
             reviewedBy: reg.reviewedBy,
             history: reg.history,
           });
@@ -653,10 +660,10 @@ export const registrationReviewService = {
       }
 
       // Dispatch bulk approval email non-blockingly
-      (async () => {
+      notificationQueue.trackDispatch(async () => {
         try {
           let eventDoc = item.event;
-          let clubDoc = eventDoc?.club;
+          let clubDoc = item.club || eventDoc?.club;
           if (eventDoc && !eventDoc.name) {
             eventDoc = await registrationRepository.findEventById(eventDoc).catch(() => null);
           }
@@ -667,11 +674,11 @@ export const registrationReviewService = {
         } catch (emailErr) {
           console.error("Non-blocking bulk approval email dispatch failed:", emailErr?.message || emailErr);
         }
-      })();
+      });
     }
 
     if (capacityCheckedEvents.size > 0) {
-      (async () => {
+      notificationQueue.trackDispatch(async () => {
         for (const [evId] of capacityCheckedEvents.entries()) {
           try {
             const eventDoc = await registrationRepository.findEventById(evId);
@@ -696,7 +703,7 @@ export const registrationReviewService = {
             console.error("Non-blocking bulk capacity alert failed:", emailErr?.message || emailErr);
           }
         }
-      })();
+      });
     }
 
     return {
@@ -792,6 +799,7 @@ export const registrationReviewService = {
             studentName: reg.studentName,
             studentEmail: reg.studentEmail,
             event: reg.event,
+            club: reg.club,
             history: reg.history,
           });
         } catch (itemErr) {
@@ -815,10 +823,10 @@ export const registrationReviewService = {
     for (const item of results) {
       statusEmitter.emitStatusUpdate(item.id, item);
       // Dispatch bulk rejection email non-blockingly
-      (async () => {
+      notificationQueue.trackDispatch(async () => {
         try {
           let eventDoc = item.event;
-          let clubDoc = eventDoc?.club;
+          let clubDoc = item.club || eventDoc?.club;
           if (eventDoc && !eventDoc.name) {
             eventDoc = await registrationRepository.findEventById(eventDoc).catch(() => null);
           }
@@ -829,7 +837,7 @@ export const registrationReviewService = {
         } catch (emailErr) {
           console.error("Non-blocking bulk rejection email dispatch failed:", emailErr?.message || emailErr);
         }
-      })();
+      });
     }
 
     return {
@@ -1125,7 +1133,7 @@ export const registrationReviewService = {
       dispatchPromotionNotifications(result.promotedRegistrations);
     }
 
-    (async () => {
+    notificationQueue.trackDispatch(async () => {
       try {
         let eventDoc = result.cancelled.event;
         let clubDoc = result.cancelled.club || eventDoc?.club;
@@ -1147,7 +1155,7 @@ export const registrationReviewService = {
           emailErr?.message || emailErr,
         );
       }
-    })();
+    });
 
     return {
       ok: true,

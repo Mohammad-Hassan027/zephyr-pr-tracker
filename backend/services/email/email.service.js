@@ -1,6 +1,19 @@
 import { createEmailProvider } from "./providers/index.js";
 import { notificationQueue } from "./notification-queue.service.js";
+import { notificationOutboxWorker } from "./notification-outbox.service.js";
 import * as templates from "./templates/index.js";
+
+function extractClubId(registration, event, club) {
+  return (
+    club?._id ||
+    club?.id ||
+    event?.club?._id ||
+    event?.club ||
+    registration?.club?._id ||
+    registration?.club ||
+    null
+  );
+}
 
 /**
  * Main Email Notification Service
@@ -13,6 +26,7 @@ export class EmailService {
   constructor(options = {}) {
     this.provider = options.provider || createEmailProvider();
     this.queue = options.queue || notificationQueue;
+    this.hasCustomQueue = Boolean(options.queue);
   }
 
   /**
@@ -21,6 +35,9 @@ export class EmailService {
    */
   setProvider(provider) {
     this.provider = provider;
+    if (!this.hasCustomQueue) {
+      notificationOutboxWorker.setProvider(provider);
+    }
   }
 
   /**
@@ -65,9 +82,23 @@ export class EmailService {
   }
 
   /**
-   * Dispatches an email via provider wrapped in async queue
+   * Dispatches an email via durable MongoDB outbox (when available) or in-memory queue fallback.
    */
-  async _dispatch({ to, subject, html, text, from, replyTo, entityType, entityId, eventType, status, dedupKey }) {
+  async _dispatch({
+    to,
+    subject,
+    html,
+    text,
+    from,
+    replyTo,
+    clubId = null,
+    entityType,
+    entityId,
+    eventType,
+    status,
+    dedupKey,
+    session = null,
+  }) {
     if (!to || (Array.isArray(to) && to.length === 0)) {
       return {
         enqueued: false,
@@ -76,12 +107,34 @@ export class EmailService {
       };
     }
 
+    const resolvedDedupKey =
+      dedupKey ||
+      this.queue.getDedupKey({
+        entityType: entityType || "registration",
+        entityId: entityId || String(to),
+        eventType,
+        status,
+      });
+
+    if (!this.hasCustomQueue && notificationOutboxWorker.shouldUseDurableOutbox()) {
+      return notificationOutboxWorker.enqueue({
+        clubId,
+        entityType: entityType || "registration",
+        entityId: entityId || String(to),
+        eventType,
+        recipient: to,
+        dedupKey: resolvedDedupKey,
+        payload: { subject, html, text, from, replyTo },
+        session,
+      });
+    }
+
     const job = {
       entityType: entityType || "registration",
       entityId: entityId || String(to),
       eventType,
       status,
-      dedupKey,
+      dedupKey: resolvedDedupKey,
       handler: async () => {
         return this.provider.sendEmail({
           to,
@@ -121,6 +174,7 @@ export class EmailService {
       subject: template.subject,
       html: template.html,
       text: template.text,
+      clubId: extractClubId(registration, event, club),
       entityType: "registration",
       entityId: String(registration._id || registration.id),
       eventType: "registration_submitted",
@@ -149,6 +203,7 @@ export class EmailService {
       subject: template.subject,
       html: template.html,
       text: template.text,
+      clubId: extractClubId(registration, event, club),
       entityType: "registration",
       entityId: String(registration._id || registration.id),
       eventType: "payment_proof_uploaded",
@@ -178,6 +233,7 @@ export class EmailService {
       subject: template.subject,
       html: template.html,
       text: template.text,
+      clubId: extractClubId(registration, event, club),
       entityType: "registration",
       entityId: String(registration._id || registration.id),
       eventType: "registration_approved",
@@ -207,6 +263,7 @@ export class EmailService {
       subject: template.subject,
       html: template.html,
       text: template.text,
+      clubId: extractClubId(registration, event, club),
       entityType: "registration",
       entityId: String(registration._id || registration.id),
       eventType: "registration_rejected",
@@ -236,6 +293,7 @@ export class EmailService {
       subject: template.subject,
       html: template.html,
       text: template.text,
+      clubId: extractClubId(registration, event, club),
       entityType: "registration",
       entityId: String(registration._id || registration.id),
       eventType: "correction_requested",
@@ -263,6 +321,7 @@ export class EmailService {
       subject: template.subject,
       html: template.html,
       text: template.text,
+      clubId: extractClubId(null, event, club),
       entityType: "event",
       entityId: String(event?._id || event?.id),
       eventType: "event_capacity_nearly_full",
@@ -289,6 +348,7 @@ export class EmailService {
       subject: template.subject,
       html: template.html,
       text: template.text,
+      clubId: extractClubId(null, event, club),
       entityType: "event",
       entityId: String(event?._id || event?.id),
       eventType: "event_closed",
@@ -317,6 +377,7 @@ export class EmailService {
       subject: template.subject,
       html: template.html,
       text: template.text,
+      clubId: extractClubId(registration, event, club),
       entityType: "registration",
       entityId: String(registration._id || registration.id),
       eventType: "waitlist_promotion",
@@ -346,6 +407,7 @@ export class EmailService {
       subject: template.subject,
       html: template.html,
       text: template.text,
+      clubId: extractClubId(registration, event, club),
       entityType: "registration",
       entityId: String(registration._id || registration.id),
       eventType: "qr_entry_pass_generated",
@@ -376,6 +438,7 @@ export class EmailService {
       subject: template.subject,
       html: template.html,
       text: template.text,
+      clubId: extractClubId(registration, event, club),
       entityType: "registration",
       entityId: String(registration._id || registration.id),
       eventType: "registration_cancelled",
@@ -405,6 +468,7 @@ export class EmailService {
       subject: template.subject,
       html: template.html,
       text: template.text,
+      clubId: payment?.clubId || extractClubId(registration, event, club),
       entityType: "payment",
       entityId: String(payment?._id || registration._id || registration.id),
       eventType: "payment_captured",
@@ -447,6 +511,7 @@ export class EmailService {
       subject: template.subject,
       html: template.html,
       text: template.text,
+      clubId: payment?.clubId || extractClubId(registration, event, club),
       entityType: "payment",
       entityId: String(payment?._id || registration._id || registration.id),
       eventType,

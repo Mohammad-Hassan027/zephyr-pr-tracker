@@ -15,6 +15,31 @@ export class NotificationQueueService {
     this.dedupCache = new Map(); // key -> timestamp
     this.history = []; // sent job records
     this.isProcessing = false;
+    this._durableWorker = null;
+    this._pendingDispatches = new Set();
+  }
+
+  registerDurableWorker(worker) {
+    this._durableWorker = worker;
+  }
+
+  /**
+   * Tracks a non-blocking async dispatch closure so drain() waits until
+   * any database writes inside the closure have settled before draining the queue.
+   * @param {Function} fn
+   * @returns {Promise<void>}
+   */
+  trackDispatch(fn) {
+    const promise = Promise.resolve()
+      .then(fn)
+      .catch((err) => {
+        console.error("Tracked notification dispatch error:", err?.message || err);
+      })
+      .finally(() => {
+        this._pendingDispatches.delete(promise);
+      });
+    this._pendingDispatches.add(promise);
+    return promise;
   }
 
   /**
@@ -128,7 +153,11 @@ export class NotificationQueueService {
    * @returns {Promise<void>}
    */
   async drain() {
-    return new Promise((resolve) => {
+    while (this._pendingDispatches.size > 0) {
+      await Promise.all([...this._pendingDispatches]);
+    }
+
+    await new Promise((resolve) => {
       const check = () => {
         if (this.queue.length === 0 && this.runningCount === 0) {
           resolve();
@@ -138,6 +167,10 @@ export class NotificationQueueService {
       };
       check();
     });
+
+    if (this._durableWorker && typeof this._durableWorker.drain === "function") {
+      await this._durableWorker.drain();
+    }
   }
 
   /**
@@ -149,6 +182,7 @@ export class NotificationQueueService {
     this.dedupCache.clear();
     this.history = [];
     this.isProcessing = false;
+    this._pendingDispatches.clear();
   }
 
   size() {

@@ -9,6 +9,7 @@ import { statusEmitter } from "../../utils/statusEmitter.js";
 import { isCloudinaryConfigured } from "../../config/cloudinary.js";
 import { registrationUploadService } from "./registration-upload.service.js";
 import { emailService } from "../email/email.service.js";
+import { notificationQueue } from "../email/notification-queue.service.js";
 import {
   hashRegistrationAccessToken,
   isValidRegistrationAccessToken,
@@ -259,14 +260,16 @@ export const registrationService = {
       }
 
       // Dispatch asynchronous confirmation email non-blockingly
-      emailService
-        .sendRegistrationSubmitted(registration, event, club, { accessToken: rawToken })
-        .catch((emailErr) => {
-          console.error(
-            "Non-blocking email dispatch failed for registration submission:",
-            emailErr?.message || emailErr,
-          );
-        });
+      notificationQueue.trackDispatch(() =>
+        emailService
+          .sendRegistrationSubmitted(registration, event, club, { accessToken: rawToken })
+          .catch((emailErr) => {
+            console.error(
+              "Non-blocking email dispatch failed for registration submission:",
+              emailErr?.message || emailErr,
+            );
+          }),
+      );
 
       // Return the raw token once. Never persist or log it.
       return {
@@ -436,7 +439,7 @@ export const registrationService = {
     statusEmitter.emitStatusUpdate(id, responseData);
 
     // Dispatch payment proof resubmission notification non-blockingly
-    (async () => {
+    notificationQueue.trackDispatch(async () => {
       try {
         let eventDoc = reg.event;
         let clubDoc = reg.club;
@@ -450,7 +453,7 @@ export const registrationService = {
       } catch (emailErr) {
         console.error("Non-blocking email dispatch failed for payment proof resubmission:", emailErr?.message || emailErr);
       }
-    })();
+    });
 
     return {
       ok: true,

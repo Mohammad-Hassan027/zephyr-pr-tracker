@@ -7,6 +7,7 @@ import { AppError, ConflictError, ForbiddenError, NotFoundError } from "../../ut
 import { statusEmitter } from "../../utils/statusEmitter.js";
 import { isValidRegistrationAccessToken } from "../../utils/registration-access.js";
 import { emailService } from "../email/email.service.js";
+import { notificationQueue } from "../email/notification-queue.service.js";
 
 /**
  * Check-in & Entry Pass Domain Service
@@ -79,16 +80,18 @@ export const checkInService = {
     );
 
     if (claimedPassIssue) {
-      Promise.resolve(
-        emailService.sendQrEntryPassGenerated(reg, reg.event, reg.club, {
-          regNo: reg.regNo,
+      notificationQueue.trackDispatch(() =>
+        Promise.resolve(
+          emailService.sendQrEntryPassGenerated(reg, reg.event, reg.club, {
+            regNo: reg.regNo,
+          }),
+        ).catch((emailErr) => {
+          console.error(
+            "Non-blocking email dispatch failed for QR entry pass generation:",
+            emailErr?.message || emailErr,
+          );
         }),
-      ).catch((emailErr) => {
-        console.error(
-          "Non-blocking email dispatch failed for QR entry pass generation:",
-          emailErr?.message || emailErr,
-        );
-      });
+      );
     }
 
     return {
