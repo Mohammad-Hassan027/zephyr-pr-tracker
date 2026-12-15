@@ -164,7 +164,7 @@ function buildStatusEmitterPayload(reg, payment = null) {
 export async function dispatchPostCommitPaymentEffects(effects) {
   if (!effects || !effects.registration) return;
 
-  const { registration, payment, emailType, reason } = effects;
+  const { registration, payment, emailType, reason, providerEventId, refundId, disputeId } = effects;
   const regId = String(registration._id || registration.id);
 
   try {
@@ -187,7 +187,9 @@ export async function dispatchPostCommitPaymentEffects(effects) {
     const regTarget = populatedReg || registration;
 
     if (emailType === "captured") {
-      await emailService.sendPaymentCaptured(regTarget, eventDoc, clubDoc, payment);
+      await emailService.sendPaymentCaptured(regTarget, eventDoc, clubDoc, payment, {
+        providerEventId,
+      });
     } else if (emailType === "refunded" || emailType === "disputed") {
       await emailService.sendPaymentRefundOrDispute(
         regTarget,
@@ -195,6 +197,7 @@ export async function dispatchPostCommitPaymentEffects(effects) {
         clubDoc,
         payment,
         reason,
+        { providerEventId, refundId, disputeId },
       );
     }
   } catch (err) {
@@ -1091,6 +1094,42 @@ export const paymentService = {
       };
     }
 
+    const alreadyRefunded =
+      ((payment.status === "refunded" && targetStatus === "refunded") ||
+        (payment.status === "partially_refunded" && targetStatus === "partially_refunded")) &&
+      (!normalizedEvent.refundId ||
+        (Array.isArray(payment.refundIds) &&
+          payment.refundIds.includes(normalizedEvent.refundId)));
+
+    if (alreadyRefunded) {
+      payment.lastProviderSyncAt = new Date();
+      payment.lastWebhookEventId = webhookEventId || payment.lastWebhookEventId;
+      await payment.save({ session });
+      return {
+        outcome: "already_refunded",
+        payment,
+        registration: reg,
+        emailEffect: null,
+      };
+    }
+
+    const alreadyDisputed =
+      payment.status === "disputed" &&
+      targetStatus === "disputed" &&
+      (!normalizedEvent.disputeId || payment.disputeId === normalizedEvent.disputeId);
+
+    if (alreadyDisputed) {
+      payment.lastProviderSyncAt = new Date();
+      payment.lastWebhookEventId = webhookEventId || payment.lastWebhookEventId;
+      await payment.save({ session });
+      return {
+        outcome: "already_disputed",
+        payment,
+        registration: reg,
+        emailEffect: null,
+      };
+    }
+
     // 8. Apply monotonic transition
     const previousStatus = payment.status;
     payment.status = targetStatus;
@@ -1148,6 +1187,7 @@ export const paymentService = {
         emailType: "captured",
         registration: reg.toObject(),
         payment: payment.toObject(),
+        providerEventId: webhookEventId || null,
       };
     } else if (targetStatus === "failed") {
       payment.failureCode = normalizedEvent.failureCode || snapshot?.failureCode || "PAYMENT_FAILED";
@@ -1202,6 +1242,8 @@ export const paymentService = {
         registration: reg.toObject(),
         payment: payment.toObject(),
         reason: normalizedEvent.note || "Refund processed",
+        providerEventId: webhookEventId || null,
+        refundId: normalizedEvent.refundId || null,
       };
     } else if (targetStatus === "disputed") {
       payment.disputeId = normalizedEvent.disputeId || payment.disputeId;
@@ -1226,6 +1268,8 @@ export const paymentService = {
         registration: reg.toObject(),
         payment: payment.toObject(),
         reason: payment.disputeReasonSafe,
+        providerEventId: webhookEventId || null,
+        disputeId: payment.disputeId || normalizedEvent.disputeId || null,
       };
     }
 
