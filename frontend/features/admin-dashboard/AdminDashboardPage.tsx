@@ -13,6 +13,7 @@ import { AdminEventsPanel } from "./AdminEventsPanel";
 import { AdminMembersPanel } from "./AdminMembersPanel";
 import { AdminExportModal } from "./AdminExportModal";
 import { AdminReconciliationPanel } from "./AdminReconciliationPanel";
+import { NotificationOutboxPanel } from "./NotificationOutboxPanel";
 import { CreateEventModal } from "./modals/CreateEventModal";
 import { EditEventModal } from "./modals/EditEventModal";
 import { CapacityOverrideModal } from "./modals/CapacityOverrideModal";
@@ -252,8 +253,10 @@ function AdminDashboardContent() {
             id="admin-panel-payments"
             role="tabpanel"
             aria-labelledby="admin-tab-payments"
+            className="space-y-5"
           >
             <AdminReconciliationPanel />
+            <NotificationOutboxPanel />
           </div>
         )}
 

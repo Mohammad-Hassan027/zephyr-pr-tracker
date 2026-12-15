@@ -737,3 +737,69 @@ export type AuditLogResponse = {
   items: AuditEventItem[];
   pagination: PaginatedResponse<AuditEventItem>["pagination"] | null;
 };
+
+/**
+ * Durable Notification Outbox Types
+ */
+export type NotificationOutboxStatus =
+  | "pending"
+  | "processing"
+  | "sent"
+  | "failed"
+  | "dead_letter";
+
+export type NotificationOutboxCounts = {
+  pending: number;
+  processing: number;
+  sent: number;
+  failed: number;
+  dead_letter: number;
+};
+
+export type NotificationOutboxAuditEntry = {
+  action: string;
+  fromStatus: string | null;
+  toStatus: string;
+  performedBy: string | null;
+  note: string | null;
+  timestamp: string | null;
+};
+
+export type NotificationOutboxItem = {
+  id: string;
+  entityType: string;
+  entityId: string;
+  eventType: string;
+  recipientMasked: string[];
+  recipientCount: number;
+  status: NotificationOutboxStatus;
+  attempts: number;
+  maxAttempts: number;
+  nextAttemptAt: string | null;
+  lastErrorSafe: string | null;
+  providerName: string | null;
+  providerMessageId: string | null;
+  sentAt: string | null;
+  createdAt: string | null;
+  updatedAt: string | null;
+  auditHistory: NotificationOutboxAuditEntry[];
+};
+
+export type NotificationOutboxOverviewResponse = {
+  ok: boolean;
+  counts: NotificationOutboxCounts;
+  worker: {
+    workerId: string;
+    driver: string;
+    enabled: boolean;
+    polling: boolean;
+    shuttingDown: boolean;
+    activeJobs: number;
+    pollIntervalMs: number;
+    batchSize: number;
+    leaseMs: number;
+    maxAttempts: number;
+  };
+  items: NotificationOutboxItem[];
+  pagination: PaginatedResponse<NotificationOutboxItem>["pagination"];
+};
