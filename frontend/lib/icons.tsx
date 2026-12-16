@@ -38,6 +38,7 @@ import {
   ArrowRight,
   Settings,
   Users,
+  Mail,
 } from "lucide-react";
 
 export const STATUS_CONFIG = {
@@ -138,4 +139,5 @@ export {
   ArrowRight,
   Settings,
   Users,
+  Mail,
 };

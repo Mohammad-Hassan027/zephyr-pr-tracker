@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getPendingQueue } from "@/lib/api/review-queue";
 import { getAdminReconciliationQueue } from "@/lib/api/payments";
+import { getAdminNotificationOutbox } from "@/lib/api/notifications";
 import {
   executeAdminEventMutation,
   getEventActionConfirmationSpec,
@@ -187,6 +188,13 @@ export function useAdminDashboard() {
     staleTime: 15_000,
   });
 
+  const { data: notificationOutboxAlertData } = useQuery({
+    queryKey: ["admin-notification-outbox", "attention", 1, 1],
+    queryFn: () =>
+      getAdminNotificationOutbox({ status: "attention", page: 1, limit: 1 }),
+    staleTime: 15_000,
+  });
+
   const pendingCount: number | null =
     typeof pendingCountData?.pagination?.total === "number"
       ? pendingCountData.pagination.total
@@ -196,6 +204,12 @@ export function useAdminDashboard() {
     typeof reconciliationAlertData?.pagination?.total === "number"
       ? reconciliationAlertData.pagination.total
       : null;
+
+  const notificationAlertCount: number | null = notificationOutboxAlertData?.counts
+    ? (notificationOutboxAlertData.counts.pending ?? 0) +
+      (notificationOutboxAlertData.counts.failed ?? 0) +
+      (notificationOutboxAlertData.counts.dead_letter ?? 0)
+    : null;
 
   const stats: Record<string, number> = {};
   const eventStatsMap: Record<string, EventStat> = {};
@@ -677,6 +691,7 @@ export function useAdminDashboard() {
     eventStatsMap,
     pendingCount,
     paymentAlertCount,
+    notificationAlertCount,
     msg,
     setMsg,
     eventForm,

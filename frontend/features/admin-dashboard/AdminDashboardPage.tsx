@@ -28,6 +28,7 @@ const VALID_TABS: ReadonlySet<AdminTabKey> = new Set([
   "events",
   "team",
   "payments",
+  "notifications",
 ]);
 
 function resolveTab(rawTab: string | null): AdminTabKey {
@@ -54,6 +55,7 @@ function AdminDashboardContent() {
     eventStatsMap,
     pendingCount,
     paymentAlertCount,
+    notificationAlertCount,
     msg,
     setMsg,
     eventForm,
@@ -152,6 +154,7 @@ function AdminDashboardContent() {
           memberCount={members.length}
           pendingCount={pendingCount}
           paymentAlertCount={paymentAlertCount}
+          notificationAlertCount={notificationAlertCount}
           activeTab={activeTab}
           onSelectTab={handleSelectTab}
           onOpenSettings={openSettingsModal}
@@ -165,6 +168,7 @@ function AdminDashboardContent() {
           eventCount={events.length}
           memberCount={members.length}
           paymentAlertCount={paymentAlertCount}
+          notificationAlertCount={notificationAlertCount}
         />
 
         {msg && !showCreateEventModal && !showCreateMemberModal && (
@@ -256,6 +260,16 @@ function AdminDashboardContent() {
             className="space-y-5"
           >
             <AdminReconciliationPanel />
+          </div>
+        )}
+
+        {activeTab === "notifications" && (
+          <div
+            id="admin-panel-notifications"
+            role="tabpanel"
+            aria-labelledby="admin-tab-notifications"
+            className="space-y-5"
+          >
             <NotificationOutboxPanel />
           </div>
         )}

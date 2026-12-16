@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowUpRight, Banknote, Calendar, Inbox, Users } from "@/lib/icons";
+import { ArrowUpRight, Banknote, Calendar, Inbox, Mail, Users } from "@/lib/icons";
 
-export type AdminTabKey = "approvals" | "events" | "team" | "payments";
+export type AdminTabKey = "approvals" | "events" | "team" | "payments" | "notifications";
 
 interface AdminTabBarProps {
   activeTab: AdminTabKey;
@@ -12,6 +12,7 @@ interface AdminTabBarProps {
   eventCount: number;
   memberCount: number;
   paymentAlertCount: number | null;
+  notificationAlertCount: number | null;
 }
 
 export function AdminTabBar({
@@ -21,6 +22,7 @@ export function AdminTabBar({
   eventCount,
   memberCount,
   paymentAlertCount,
+  notificationAlertCount,
 }: AdminTabBarProps) {
   const tabs: Array<{
     key: AdminTabKey;
@@ -57,6 +59,14 @@ export function AdminTabBar({
       badge: paymentAlertCount,
       badgeTone: paymentAlertCount && paymentAlertCount > 0 ? "rose" : "neutral",
     },
+    {
+      key: "notifications",
+      label: "Notifications",
+      icon: Mail,
+      badge: notificationAlertCount,
+      badgeTone:
+        notificationAlertCount && notificationAlertCount > 0 ? "amber" : "neutral",
+    },
   ];
 
   return (
@@ -70,7 +80,8 @@ export function AdminTabBar({
           const isActive = activeTab === tab.key;
           const Icon = tab.icon;
           const showBadge =
-            typeof tab.badge === "number" && (tab.key !== "payments" || tab.badge > 0);
+            typeof tab.badge === "number" &&
+            ((tab.key !== "payments" && tab.key !== "notifications") || tab.badge > 0);
 
           const badgeClasses =
             tab.badgeTone === "amber"

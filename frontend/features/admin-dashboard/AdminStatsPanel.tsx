@@ -11,6 +11,7 @@ interface AdminStatsPanelProps {
   memberCount: number;
   pendingCount: number | null;
   paymentAlertCount: number | null;
+  notificationAlertCount: number | null;
   activeTab: AdminTabKey;
   onSelectTab: (tab: AdminTabKey) => void;
   onOpenSettings: () => void;
@@ -23,6 +24,7 @@ export function AdminStatsPanel({
   memberCount,
   pendingCount,
   paymentAlertCount,
+  notificationAlertCount,
   activeTab,
   onSelectTab,
   onOpenSettings,
@@ -58,6 +60,13 @@ export function AdminStatsPanel({
       value: paymentAlertCount ?? "—",
       tone: paymentAlertCount && paymentAlertCount > 0 ? "rose" : "neutral",
     },
+    {
+      tab: "notifications",
+      label: "Notification Alerts",
+      value: notificationAlertCount ?? "—",
+      tone:
+        notificationAlertCount && notificationAlertCount > 0 ? "amber" : "neutral",
+    },
   ];
 
   return (
@@ -76,7 +85,7 @@ export function AdminStatsPanel({
             {club ? `${club.name} Control Center` : "Manage events and approvals"}
           </h1>
           <p className="page-subtitle">
-            Review incoming registrations, publish events, manage PR access codes, and reconcile payments.
+            Review incoming registrations, publish events, manage PR access codes, reconcile payments, and monitor notification delivery.
           </p>
         </div>
 
@@ -113,7 +122,7 @@ export function AdminStatsPanel({
       </div>
 
       {/* Interactive KPI Strip */}
-      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 sm:gap-3">
+      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5 sm:gap-3">
         {kpis.map((kpi) => {
           const isActive = activeTab === kpi.tab;
           const borderTone = isActive
