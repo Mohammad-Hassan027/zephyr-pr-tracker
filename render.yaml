@@ -75,11 +75,33 @@ services:
         value: "300"
       - key: PAYMENT_RECONCILIATION_ENABLED
         value: "true"
+      - key: PAYMENT_RECONCILIATION_INTERVAL_MS
+        value: "600000"
+      - key: PAYMENT_RECONCILIATION_BACKLOG_THRESHOLD
+        value: "25"
       - key: PAYMENT_MANUAL_FALLBACK_ENABLED
         value: "true"
       - key: PAYMENT_QUEUE_DRIVER
         value: mongodb
+      - key: PAYMENT_WEBHOOK_MAX_ATTEMPTS
+        value: "5"
       - key: NOTIFICATION_QUEUE_DRIVER
         value: mongodb
       - key: NOTIFICATION_WORKER_ENABLED
         value: "true"
+      - key: NOTIFICATION_POLL_INTERVAL_MS
+        value: "5000"
+      - key: NOTIFICATION_BATCH_SIZE
+        value: "20"
+      - key: NOTIFICATION_LEASE_MS
+        value: "60000"
+      - key: NOTIFICATION_MAX_ATTEMPTS
+        value: "5"
+      - key: NOTIFICATION_RETRY_BASE_DELAY_MS
+        value: "5000"
+      - key: PARTICIPANT_SESSION_TTL_SECONDS
+        value: "7200"
+      - key: STREAM_TOKEN_TTL_SECONDS
+        value: "60"
+      - key: ALLOW_LEGACY_QUERY_REGISTRATION_TOKEN
+        value: "false"

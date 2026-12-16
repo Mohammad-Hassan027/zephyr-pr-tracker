@@ -77,8 +77,9 @@ async function runTests() {
       const routeHeaders =
         headers.find((entry) => entry.source === source)?.headers || [];
       const cacheControl =
-        routeHeaders.find((header) => header.key.toLowerCase() === "cache-control")
-          ?.value || "";
+        routeHeaders.find(
+          (header) => header.key.toLowerCase() === "cache-control",
+        )?.value || "";
 
       assertCondition(
         cacheControl.includes("s-maxage=60") &&
@@ -91,7 +92,9 @@ async function runTests() {
   }
 
   // 2. /api/clubs Route Handler simulation
-  console.log("\n[Test 2] GET /api/clubs returns approved clubs shape from backend");
+  console.log(
+    "\n[Test 2] GET /api/clubs returns approved clubs shape from backend",
+  );
   {
     const mockClubs = [
       { name: "ACM Chapter", slug: "acm" },
@@ -109,7 +112,9 @@ async function runTests() {
     };
 
     const handler = async () => {
-      const res = await fetch("http://localhost:5000/api/clubs", { cache: "no-store" });
+      const res = await fetch("http://localhost:5000/api/clubs", {
+        cache: "no-store",
+      });
       const data = await res.json();
       return { status: res.status, ok: res.ok, body: data };
     };
@@ -118,12 +123,20 @@ async function runTests() {
     assertCondition(res.status === 200, "Returns HTTP 200");
     assertCondition(Array.isArray(res.body), "Response is an array");
     assertCondition(res.body.length === 2, "Returns all approved clubs");
-    assertCondition(res.body[0].name === "ACM Chapter" && res.body[0].slug === "acm", "Matches club shape { name, slug }");
-    assertCondition(backendFetchedUrl.includes("/clubs"), "Proxied to backend /clubs");
+    assertCondition(
+      res.body[0].name === "ACM Chapter" && res.body[0].slug === "acm",
+      "Matches club shape { name, slug }",
+    );
+    assertCondition(
+      backendFetchedUrl.includes("/clubs"),
+      "Proxied to backend /clubs",
+    );
   }
 
   // 3. /api/clubs/public/:slug Route Handler simulation
-  console.log("\n[Test 3] GET /api/clubs/public/:slug returns single club shape and handles 404");
+  console.log(
+    "\n[Test 3] GET /api/clubs/public/:slug returns single club shape and handles 404",
+  );
   {
     globalThis.fetch = async (url) => {
       const urlStr = String(url);
@@ -142,23 +155,35 @@ async function runTests() {
     };
 
     const handleSlug = async (slug) => {
-      if (!slug) return { status: 400, body: { error: "Club slug is required" } };
-      const res = await fetch(`http://localhost:5000/api/clubs/public/${encodeURIComponent(slug)}`, { cache: "no-store" });
+      if (!slug)
+        return { status: 400, body: { error: "Club slug is required" } };
+      const res = await fetch(
+        `http://localhost:5000/api/clubs/public/${encodeURIComponent(slug)}`,
+        { cache: "no-store" },
+      );
       const data = await res.json();
       return { status: res.status, body: data };
     };
 
     const resSuccess = await handleSlug("acm");
     assertCondition(resSuccess.status === 200, "Existing slug returns 200");
-    assertCondition(resSuccess.body.name === "ACM Chapter", "Returns correct club name");
+    assertCondition(
+      resSuccess.body.name === "ACM Chapter",
+      "Returns correct club name",
+    );
 
     const resNotFound = await handleSlug("nonexistent-club");
     assertCondition(resNotFound.status === 404, "Nonexistent slug returns 404");
-    assertCondition(resNotFound.body.error === "Club not found", "Returns error message");
+    assertCondition(
+      resNotFound.body.error === "Club not found",
+      "Returns error message",
+    );
   }
 
   // 4. /api/events Route Handler query params forwarding
-  console.log("\n[Test 4] GET /api/events forwards query parameters to backend");
+  console.log(
+    "\n[Test 4] GET /api/events forwards query parameters to backend",
+  );
   {
     let capturedQuery = "";
     globalThis.fetch = async (url) => {
@@ -180,12 +205,17 @@ async function runTests() {
 
     const res = await handleEvents("club=acm");
     assertCondition(res.status === 200, "Returns 200");
-    assertCondition(capturedQuery === "?club=acm", "Forwards ?club=acm query to backend");
+    assertCondition(
+      capturedQuery === "?club=acm",
+      "Forwards ?club=acm query to backend",
+    );
     assertCondition(res.body[0].slug === "hackathon", "Returns events array");
   }
 
   // 5. Unauthenticated access to admin endpoints returns 401
-  console.log("\n[Test 5] Unauthenticated requests to admin route handlers return 401");
+  console.log(
+    "\n[Test 5] Unauthenticated requests to admin route handlers return 401",
+  );
   {
     const proxyBackendRequest = async (path, token) => {
       if (!token) {
@@ -195,22 +225,41 @@ async function runTests() {
     };
 
     const adminClubRes = await proxyBackendRequest("/clubs/me", undefined);
-    assertCondition(adminClubRes.status === 401, "GET /api/admin/club without token returns 401");
-    assertCondition(adminClubRes.body.error === "Authentication required", "Rejects unauthenticated admin access");
+    assertCondition(
+      adminClubRes.status === 401,
+      "GET /api/admin/club without token returns 401",
+    );
+    assertCondition(
+      adminClubRes.body.error === "Authentication required",
+      "Rejects unauthenticated admin access",
+    );
 
     const adminEventsRes = await proxyBackendRequest("/events", undefined);
-    assertCondition(adminEventsRes.status === 401, "POST /api/admin/events without token returns 401");
+    assertCondition(
+      adminEventsRes.status === 401,
+      "POST /api/admin/events without token returns 401",
+    );
 
-    const platformClubsRes = await proxyBackendRequest("/clubs/platform/all", undefined);
-    assertCondition(platformClubsRes.status === 401, "GET /api/platform/clubs/all without token returns 401");
+    const platformClubsRes = await proxyBackendRequest(
+      "/clubs/platform/all",
+      undefined,
+    );
+    assertCondition(
+      platformClubsRes.status === 401,
+      "GET /api/platform/clubs/all without token returns 401",
+    );
   }
 
   // 6. Authenticated route handler forwards session token in Authorization header
-  console.log("\n[Test 6] Authenticated route handler attaches Bearer token header to backend");
+  console.log(
+    "\n[Test 6] Authenticated route handler attaches Bearer token header to backend",
+  );
   {
     let sentAuthHeader = "";
     globalThis.fetch = async (url, options = {}) => {
-      sentAuthHeader = options.headers?.get ? options.headers.get("Authorization") : options.headers?.Authorization;
+      sentAuthHeader = options.headers?.get
+        ? options.headers.get("Authorization")
+        : options.headers?.Authorization;
       return {
         ok: true,
         status: 200,
@@ -244,7 +293,10 @@ async function runTests() {
       service: "zephyr-frontend",
       status: "live",
     };
-    assertCondition(liveness.ok === true && liveness.status === "live", "Frontend /api/healthz reports live");
+    assertCondition(
+      liveness.ok === true && liveness.status === "live",
+      "Frontend /api/healthz reports live",
+    );
 
     // Readiness with healthy backend
     globalThis.fetch = async () => ({
@@ -260,8 +312,14 @@ async function runTests() {
 
     const readyResSuccess = await fetch("http://localhost:5000/readyz");
     const readyDataSuccess = await readyResSuccess.json();
-    assertCondition(readyResSuccess.status === 200, "Frontend /api/readyz returns 200 when backend is ready");
-    assertCondition(readyDataSuccess.checks.database === "connected", "Reflects connected database state");
+    assertCondition(
+      readyResSuccess.status === 200,
+      "Frontend /api/readyz returns 200 when backend is ready",
+    );
+    assertCondition(
+      readyDataSuccess.checks.database === "connected",
+      "Reflects connected database state",
+    );
 
     // Readiness with degraded backend
     globalThis.fetch = async () => ({
@@ -277,27 +335,43 @@ async function runTests() {
 
     const readyResFail = await fetch("http://localhost:5000/readyz");
     const readyDataFail = await readyResFail.json();
-    assertCondition(readyResFail.status === 503, "Frontend /api/readyz returns 503 when backend is not ready");
-    assertCondition(readyDataFail.ok === false, "Does not hide backend readiness failures behind 200");
+    assertCondition(
+      readyResFail.status === 503,
+      "Frontend /api/readyz returns 503 when backend is not ready",
+    );
+    assertCondition(
+      readyDataFail.ok === false,
+      "Does not hide backend readiness failures behind 200",
+    );
   }
 
   // 8. Production Environment Variable Validation
-  console.log("\n[Test 8] Production environment variable validation in next.config.js & lib/validate-env.js");
+  console.log(
+    "\n[Test 8] Production environment variable validation in next.config.js & lib/validate-env.js",
+  );
   {
-    const { validateProductionEnv: validate } = require("../lib/validate-env.js");
+    const {
+      validateProductionEnv: validate,
+    } = require("../lib/validate-env.js");
 
-    assertCondition(typeof validate === "function", "validateProductionEnv is exported by lib/validate-env.js");
+    assertCondition(
+      typeof validate === "function",
+      "validateProductionEnv is exported by lib/validate-env.js",
+    );
 
     // 8a. Valid production BACKEND_API_URL passes
     const validProd = validate(
       {
         NODE_ENV: "production",
-        BACKEND_API_URL: "https://zephyr-backend.onrender.com/api",
-        NEXT_PUBLIC_SITE_URL: "https://zephyr-frontend.vercel.app",
+        BACKEND_API_URL: "https://zephyr-pr-tracker-backend.onrender.com/api",
+        NEXT_PUBLIC_SITE_URL: "https://zephyr-pr-tracker.vercel.app",
       },
-      { exitOnError: false, silent: true }
+      { exitOnError: false, silent: true },
     );
-    assertCondition(validProd.valid === true, "Valid HTTPS BACKEND_API_URL passes production validation");
+    assertCondition(
+      validProd.valid === true,
+      "Valid HTTPS BACKEND_API_URL passes production validation",
+    );
 
     // 8b. Missing BACKEND_API_URL in production fails
     const missingBackend = validate(
@@ -305,11 +379,14 @@ async function runTests() {
         NODE_ENV: "production",
         BACKEND_API_URL: "",
       },
-      { exitOnError: false, silent: true }
+      { exitOnError: false, silent: true },
     );
     assertCondition(
-      missingBackend.valid === false && missingBackend.errors.some((e) => e.includes("BACKEND_API_URL is required")),
-      "Missing BACKEND_API_URL fails production validation"
+      missingBackend.valid === false &&
+        missingBackend.errors.some((e) =>
+          e.includes("BACKEND_API_URL is required"),
+        ),
+      "Missing BACKEND_API_URL fails production validation",
     );
 
     // 8c. Invalid URL protocol in production fails
@@ -318,11 +395,12 @@ async function runTests() {
         NODE_ENV: "production",
         BACKEND_API_URL: "ftp://invalid-server/api",
       },
-      { exitOnError: false, silent: true }
+      { exitOnError: false, silent: true },
     );
     assertCondition(
-      invalidProto.valid === false && invalidProto.errors.some((e) => e.includes("must use http: or https:")),
-      "Non-HTTP/HTTPS BACKEND_API_URL protocol fails production validation"
+      invalidProto.valid === false &&
+        invalidProto.errors.some((e) => e.includes("must use http: or https:")),
+      "Non-HTTP/HTTPS BACKEND_API_URL protocol fails production validation",
     );
 
     // 8d. Malformed string in production fails
@@ -331,11 +409,12 @@ async function runTests() {
         NODE_ENV: "production",
         BACKEND_API_URL: "not-a-valid-url",
       },
-      { exitOnError: false, silent: true }
+      { exitOnError: false, silent: true },
     );
     assertCondition(
-      malformedUrl.valid === false && malformedUrl.errors.some((e) => e.includes("not a valid absolute URL")),
-      "Malformed BACKEND_API_URL fails production validation"
+      malformedUrl.valid === false &&
+        malformedUrl.errors.some((e) => e.includes("not a valid absolute URL")),
+      "Malformed BACKEND_API_URL fails production validation",
     );
 
     // 8e. Development mode does not block missing BACKEND_API_URL
@@ -343,19 +422,27 @@ async function runTests() {
       {
         NODE_ENV: "development",
       },
-      { exitOnError: false, silent: true }
+      { exitOnError: false, silent: true },
     );
-    assertCondition(devMode.valid === true, "Development mode allows default localhost fallback");
+    assertCondition(
+      devMode.valid === true,
+      "Development mode allows default localhost fallback",
+    );
   }
 
   // 9. Public Catalog Cache Tagging & On-Demand Revalidation Wiring
-  console.log("\n[Test 9] Public catalog cache tags & on-demand revalidation wiring");
+  console.log(
+    "\n[Test 9] Public catalog cache tags & on-demand revalidation wiring",
+  );
   {
     const fs = require("fs");
     const path = require("path");
     const rootDir = path.resolve(__dirname, "..");
 
-    const helperSrc = fs.readFileSync(path.join(rootDir, "lib/cache-revalidation.ts"), "utf8");
+    const helperSrc = fs.readFileSync(
+      path.join(rootDir, "lib/cache-revalidation.ts"),
+      "utf8",
+    );
     assertCondition(
       helperSrc.includes("PUBLIC_CATALOG_TAG") &&
         helperSrc.includes("revalidateTag") &&
@@ -397,7 +484,6 @@ async function runTests() {
       );
     }
   }
-
 
   console.log(`\n${"=".repeat(56)}`);
   if (failed === 0) {
