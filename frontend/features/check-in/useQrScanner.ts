@@ -35,9 +35,9 @@ interface UseQrScannerOptions {
 
 interface UseQrScannerReturn {
   /** Ref to attach to the <video> element. */
-  videoRef: React.RefObject<HTMLVideoElement>;
+  videoRef: React.RefObject<HTMLVideoElement | null>;
   /** Ref to attach to the hidden <canvas> element used for frame capture. */
-  canvasRef: React.RefObject<HTMLCanvasElement>;
+  canvasRef: React.RefObject<HTMLCanvasElement | null>;
   isScanning: boolean;
   error: string | null;
   isInsecureContext: boolean;
