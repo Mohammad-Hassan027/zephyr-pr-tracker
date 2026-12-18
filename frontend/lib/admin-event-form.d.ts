@@ -3,16 +3,56 @@ export type EventFormDateParts = {
   time: string;
 };
 
-export type EventFormInput = {
-  name?: string;
-  slug?: string;
-  fee?: string | number | null;
-  capacity?: string | number | null;
+export type EventFormStatus = "draft" | "open" | "closed" | "completed";
+
+export type EventFormState = {
+  name: string;
+  slug: string;
+  description: string;
+  venue: string;
+  fee: string;
+  date: string;
+  time: string;
+  registrationDeadline: string;
+  registrationDeadlineTime: string;
+  capacity: string;
+  status: EventFormStatus;
+  waitlistEnabled: boolean;
+  eventType: string;
+  category: string;
+  format: string;
+  prize: string;
+  teamSize: string;
+  expectations: string;
+  rules: string;
+  perks: string;
+  contactInfo: string;
+};
+
+export type EventFormInput = Partial<EventFormState> & {
   date?: string | Date | null;
-  time?: string;
   registrationDeadline?: string | Date | null;
-  registrationDeadlineTime?: string;
-  status?: string;
+};
+
+export type EventFormPayload = Omit<
+  EventFormState,
+  "time" | "registrationDeadlineTime" | "fee" | "capacity"
+> & {
+  fee: number;
+  capacity: number | null;
+  date: string | null;
+  registrationDeadline: string | null;
+};
+
+export type EventFormEvent = Omit<
+  Partial<EventFormState>,
+  "fee" | "capacity" | "date" | "registrationDeadline"
+> & {
+  _id?: string;
+  fee?: number | null;
+  capacity?: number | null;
+  date?: string | Date | null;
+  registrationDeadline?: string | Date | null;
 };
 
 export type EventFormValidationOptions<
@@ -28,6 +68,13 @@ export type EventFormValidationResult = {
   warnings: string[];
 };
 
+export function createEmptyEventForm(status?: EventFormStatus): EventFormState;
+export function createUniqueEventSlug(
+  baseSlug: string,
+  existingEvents?: Array<{ slug?: string | null }>,
+): string;
+export function eventToFormState(event?: EventFormEvent): EventFormState;
+export function formStateToPayload(form: EventFormState): EventFormPayload;
 export function slugifyEventName(name: string): string;
 export function isValidEventSlug(slug: string): boolean;
 export function splitDateAndTime(

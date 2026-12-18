@@ -6,8 +6,8 @@ import type {
 } from "@/lib/events-directory";
 
 interface EventMetaProps {
-  eventType: EventTypeOption;
-  category: EventCategoryOption;
+  eventType?: EventTypeOption | null;
+  category?: EventCategoryOption | null;
   format: EventFormatOption | null;
   isFree?: boolean;
   showFreeBadge?: boolean;
@@ -22,14 +22,22 @@ export function EventMeta({
 }: EventMetaProps) {
   return (
     <div className="flex flex-wrap items-center gap-1.5">
-      <span className="inline-flex items-center gap-1 rounded-md border border-zinc-200/90 bg-zinc-100/75 px-2 py-0.5 font-mono text-[11px] font-medium text-zinc-700">
-        <Tag size={10} className="shrink-0 text-zinc-500" aria-hidden="true" />
-        <span>{eventType}</span>
-      </span>
+      {eventType && (
+        <span className="inline-flex items-center gap-1 rounded-md border border-zinc-200/90 bg-zinc-100/75 px-2 py-0.5 font-mono text-[11px] font-medium text-zinc-700">
+          <Tag
+            size={10}
+            className="shrink-0 text-zinc-500"
+            aria-hidden="true"
+          />
+          <span>{eventType}</span>
+        </span>
+      )}
 
-      <span className="inline-flex items-center rounded-md border border-zinc-200/80 bg-white px-2 py-0.5 font-mono text-[11px] font-medium text-zinc-600">
-        {category}
-      </span>
+      {category && (
+        <span className="inline-flex items-center rounded-md border border-zinc-200/80 bg-white px-2 py-0.5 font-mono text-[11px] font-medium text-zinc-600">
+          {category}
+        </span>
+      )}
 
       {format && (
         <span

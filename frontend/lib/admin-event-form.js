@@ -20,6 +20,20 @@ function isValidEventSlug(slug) {
   return typeof slug === "string" && SLUG_PATTERN.test(slug);
 }
 
+function createUniqueEventSlug(baseSlug, existingEvents = []) {
+  const base = slugifyEventName(baseSlug) || "event";
+  const usedSlugs = new Set(
+    existingEvents.map((event) => String(event?.slug ?? "").toLowerCase()),
+  );
+  let candidate = `${base}-copy`;
+  let suffix = 2;
+  while (usedSlugs.has(candidate)) {
+    candidate = `${base}-copy-${suffix}`;
+    suffix += 1;
+  }
+  return candidate;
+}
+
 function splitDateAndTime(isoDate) {
   if (!isoDate) return { date: "", time: "" };
   const parsed = isoDate instanceof Date ? isoDate : new Date(isoDate);
@@ -80,6 +94,93 @@ function combineDateAndTime(dateStr, timeStr = "") {
   if (!dateStr) return "";
   const parsed = parseLocalDate(dateStr, timeStr);
   return parsed ? parsed.toISOString() : "";
+}
+
+function createEmptyEventForm(status = "open") {
+  return {
+    name: "",
+    slug: "",
+    description: "",
+    venue: "",
+    fee: "",
+    date: "",
+    time: "",
+    registrationDeadline: "",
+    registrationDeadlineTime: "",
+    capacity: "",
+    status,
+    waitlistEnabled: true,
+    eventType: "",
+    category: "",
+    format: "",
+    prize: "",
+    teamSize: "",
+    expectations: "",
+    rules: "",
+    perks: "",
+    contactInfo: "",
+  };
+}
+
+function eventToFormState(event = {}) {
+  const form = createEmptyEventForm(event.status || "open");
+  const eventDate = splitDateAndTime(event.date);
+  const deadline = splitDateAndTime(event.registrationDeadline);
+  return {
+    ...form,
+    name: String(event.name ?? ""),
+    slug: String(event.slug ?? ""),
+    description: String(event.description ?? ""),
+    venue: String(event.venue ?? ""),
+    fee:
+      event.fee === null || event.fee === undefined ? "0" : String(event.fee),
+    date: eventDate.date,
+    time: eventDate.time,
+    registrationDeadline: deadline.date,
+    registrationDeadlineTime: deadline.time,
+    capacity:
+      event.capacity === null || event.capacity === undefined
+        ? ""
+        : String(event.capacity),
+    waitlistEnabled: event.waitlistEnabled !== false,
+    eventType: String(event.eventType ?? ""),
+    category: String(event.category ?? ""),
+    format: String(event.format ?? ""),
+    prize: String(event.prize ?? ""),
+    teamSize: String(event.teamSize ?? ""),
+    expectations: String(event.expectations ?? ""),
+    rules: String(event.rules ?? ""),
+    perks: String(event.perks ?? ""),
+    contactInfo: String(event.contactInfo ?? ""),
+  };
+}
+
+function formStateToPayload(form) {
+  return {
+    name: String(form.name ?? "").trim(),
+    slug: String(form.slug ?? "").trim(),
+    description: String(form.description ?? ""),
+    venue: String(form.venue ?? ""),
+    fee: form.fee === "" ? 0 : Number(form.fee),
+    date: combineDateAndTime(form.date, form.time) || null,
+    registrationDeadline:
+      combineDateAndTime(
+        form.registrationDeadline,
+        form.registrationDeadlineTime,
+      ) || null,
+    capacity: form.capacity === "" ? null : Number(form.capacity),
+    status: form.status,
+    waitlistEnabled: Boolean(form.waitlistEnabled),
+    eventType: String(form.eventType ?? ""),
+    category: String(form.category ?? ""),
+    format: String(form.format ?? ""),
+    prize: String(form.prize ?? ""),
+    teamSize: String(form.teamSize ?? ""),
+    expectations: String(form.expectations ?? ""),
+    rules: String(form.rules ?? ""),
+    perks: String(form.perks ?? ""),
+    contactInfo: String(form.contactInfo ?? ""),
+  };
 }
 
 function dateValue(form, dateField, timeField) {
@@ -185,6 +286,10 @@ function validateEventFormInput(
 }
 
 module.exports = {
+  createEmptyEventForm,
+  eventToFormState,
+  formStateToPayload,
+  createUniqueEventSlug,
   slugifyEventName,
   isValidEventSlug,
   splitDateAndTime,

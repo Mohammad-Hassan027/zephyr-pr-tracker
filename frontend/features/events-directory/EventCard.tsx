@@ -7,14 +7,28 @@ import { RegistrationCTA } from "@/components/events/RegistrationCTA";
 
 interface EventCardProps {
   event: DiscoveryEvent;
+  previewMode?: boolean;
+  previewFields?: {
+    eventType?: boolean;
+    category?: boolean;
+    format?: boolean;
+    date?: boolean;
+    fee?: boolean;
+  };
 }
 
-export function EventCard({ event }: EventCardProps) {
+export function EventCard({
+  event,
+  previewMode = false,
+  previewFields,
+}: EventCardProps) {
   const dateDisplay = event.formattedDate
     ? event.formattedTime
       ? `${event.formattedDate} · ${event.formattedTime}`
       : event.formattedDate
-    : "Date TBA";
+    : previewMode
+      ? ""
+      : "Date TBA";
 
   const feeText = event.isFree ? "Free entry" : `${event.feeLabel} entry`;
 
@@ -25,18 +39,22 @@ export function EventCard({ event }: EventCardProps) {
         <div className="flex flex-col gap-2.5 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0 space-y-1">
             <h3 className="break-words font-sans text-lg font-bold tracking-tight text-zinc-900">
-              <Link
-                href={event.detailHref}
-                className="rounded transition hover:text-brand-700 focus:outline-none focus:ring-2 focus:ring-brand-500/20"
-              >
-                {event.name}
-              </Link>
+              {previewMode ? (
+                <span>{event.name}</span>
+              ) : (
+                <Link
+                  href={event.detailHref}
+                  className="rounded transition hover:text-brand-700 focus:outline-none focus:ring-2 focus:ring-brand-500/20"
+                >
+                  {event.name}
+                </Link>
+              )}
             </h3>
 
             {event.clubName && (
               <p className="text-xs text-zinc-500">
                 Hosted by{" "}
-                {event.clubHref ? (
+                {event.clubHref && !previewMode ? (
                   <Link
                     href={event.clubHref}
                     className="font-medium text-zinc-700 underline decoration-zinc-300 underline-offset-2 transition hover:text-brand-700 hover:decoration-brand-400 focus:outline-none focus:ring-2 focus:ring-brand-500/20"
@@ -52,18 +70,24 @@ export function EventCard({ event }: EventCardProps) {
             )}
           </div>
 
-          <div className="shrink-0 self-start">
-            <EventStatusBadge availability={event.availability} size="sm" />
-          </div>
+          {(!previewMode || previewFields?.date) && (
+            <div className="shrink-0 self-start">
+              <EventStatusBadge availability={event.availability} size="sm" />
+            </div>
+          )}
         </div>
 
         {/* Category, Type, Format Metadata */}
         <EventMeta
-          eventType={event.eventType}
-          category={event.category}
-          format={event.format}
+          eventType={
+            previewMode && !previewFields?.eventType ? null : event.eventType
+          }
+          category={
+            previewMode && !previewFields?.category ? null : event.category
+          }
+          format={previewMode && !previewFields?.format ? null : event.format}
           isFree={event.isFree}
-          showFreeBadge={event.isFree}
+          showFreeBadge={event.isFree && (!previewMode || previewFields?.fee)}
         />
 
         {/* Short Description */}
@@ -75,16 +99,21 @@ export function EventCard({ event }: EventCardProps) {
 
         {/* Schedule, Location, Pricing & Reward */}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-zinc-200/70 bg-zinc-50/70 px-3.5 py-2.5 text-xs text-zinc-700">
-          <span className="inline-flex items-center gap-1.5 font-mono">
-            <Calendar
-              size={13}
-              className="shrink-0 text-zinc-400"
-              aria-hidden="true"
-            />
-            <time dateTime={event.isoDate || undefined} suppressHydrationWarning>
-              {dateDisplay}
-            </time>
-          </span>
+          {(!previewMode || previewFields?.date) && (
+            <span className="inline-flex items-center gap-1.5 font-mono">
+              <Calendar
+                size={13}
+                className="shrink-0 text-zinc-400"
+                aria-hidden="true"
+              />
+              <time
+                dateTime={event.isoDate || undefined}
+                suppressHydrationWarning
+              >
+                {dateDisplay}
+              </time>
+            </span>
+          )}
 
           {event.venue && (
             <span className="inline-flex min-w-0 items-center gap-1.5">
@@ -97,14 +126,16 @@ export function EventCard({ event }: EventCardProps) {
             </span>
           )}
 
-          <span className="inline-flex items-center gap-1.5 font-mono font-semibold text-zinc-900">
-            <Banknote
-              size={13}
-              className="shrink-0 text-zinc-400"
-              aria-hidden="true"
-            />
-            <span>{feeText}</span>
-          </span>
+          {(!previewMode || previewFields?.fee) && (
+            <span className="inline-flex items-center gap-1.5 font-mono font-semibold text-zinc-900">
+              <Banknote
+                size={13}
+                className="shrink-0 text-zinc-400"
+                aria-hidden="true"
+              />
+              <span>{feeText}</span>
+            </span>
+          )}
 
           {event.prizeLabel && (
             <span className="inline-flex items-center gap-1.5 font-mono font-semibold text-brand-700">
@@ -121,17 +152,28 @@ export function EventCard({ event }: EventCardProps) {
 
       {/* Footer Actions */}
       <div className="flex flex-col-reverse gap-2 border-t border-zinc-100 pt-3.5 sm:flex-row sm:items-center sm:justify-between">
-        <Link
-          href={event.detailHref}
-          className="btn-secondary w-full px-4 py-2 text-xs font-medium sm:w-auto"
-        >
-          View details
-        </Link>
+        {previewMode ? (
+          <button
+            type="button"
+            disabled
+            aria-disabled="true"
+            className="btn-secondary w-full cursor-not-allowed px-4 py-2 text-xs font-medium opacity-60 sm:w-auto"
+          >
+            View details
+          </button>
+        ) : (
+          <Link
+            href={event.detailHref}
+            className="btn-secondary w-full px-4 py-2 text-xs font-medium sm:w-auto"
+          >
+            View details
+          </Link>
+        )}
 
         <RegistrationCTA
-          canRegister={event.canRegister}
-          canJoinWaitlist={event.canJoinWaitlist}
-          ctaLabel={event.ctaLabel}
+          canRegister={previewMode ? false : event.canRegister}
+          canJoinWaitlist={previewMode ? false : event.canJoinWaitlist}
+          ctaLabel={previewMode ? "Preview only" : event.ctaLabel}
           registerHref={event.registerHref}
           eventName={event.name}
           size="sm"

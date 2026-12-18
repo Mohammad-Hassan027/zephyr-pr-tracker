@@ -4,6 +4,9 @@ import { useMemo, useState } from "react";
 import {
   AlertTriangle,
   Calendar,
+  Check,
+  Copy,
+  ExternalLink,
   MapPin,
   Plus,
   RefreshCw,
@@ -28,8 +31,18 @@ interface AdminEventsPanelProps {
   busyEventAction?: string | null;
   lifecycleFeedback?: { type: "success" | "error"; text: string } | null;
   onDismissLifecycleFeedback?: () => void;
+  postCreateFeedback?: {
+    name: string;
+    slug: string;
+    clubSlug: string;
+    eventPageUrl: string;
+    registrationUrl: string;
+  } | null;
+  onDismissPostCreateFeedback?: () => void;
+  clubSlug?: string;
   onOpenCreateEvent: () => void;
   onOpenEditEvent: (ev: EventItem) => void;
+  onOpenDuplicateEvent: (ev: EventItem) => void;
   onOpenCapacityOverride?: (ev: EventItem) => void;
   onDeleteEvent: (id?: string, name?: string) => void;
   onLifecycleAction?: (ev: EventItem, action: EventLifecycleAction) => void;
@@ -58,14 +71,36 @@ export function AdminEventsPanel({
   busyEventAction = null,
   lifecycleFeedback = null,
   onDismissLifecycleFeedback,
+  postCreateFeedback = null,
+  onDismissPostCreateFeedback,
+  clubSlug = "",
   onOpenCreateEvent,
   onOpenEditEvent,
+  onOpenDuplicateEvent,
   onOpenCapacityOverride,
   onDeleteEvent,
   onLifecycleAction,
   onToggleWaitlist,
 }: AdminEventsPanelProps) {
   const [searchQuery, setSearchQuery] = useState("");
+  const [copiedUrl, setCopiedUrl] = useState<string | null>(null);
+  const [copyError, setCopyError] = useState("");
+
+  async function copyShareUrl(url: string) {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedUrl(url);
+      setCopyError("");
+      window.setTimeout(
+        () => setCopiedUrl((current) => (current === url ? null : current)),
+        2000,
+      );
+    } catch {
+      setCopyError(
+        "Clipboard access failed. Select the URL to copy it manually.",
+      );
+    }
+  }
 
   const filteredEvents = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -87,7 +122,11 @@ export function AdminEventsPanel({
             <span className="pill-chip">Event Catalog</span>
             {isFetchingEvents && (
               <span className="inline-flex items-center gap-1 font-mono text-[10px] text-zinc-400">
-                <RefreshCw size={10} className="animate-spin" aria-hidden="true" />
+                <RefreshCw
+                  size={10}
+                  className="animate-spin"
+                  aria-hidden="true"
+                />
                 Syncing…
               </span>
             )}
@@ -96,7 +135,8 @@ export function AdminEventsPanel({
             Active Events &amp; Capacities ({events.length})
           </h2>
           <p className="text-xs text-zinc-500">
-            Manage event lifecycle statuses, waitlists, fees, seat limits, and capacity overrides.
+            Manage event lifecycle statuses, waitlists, fees, seat limits, and
+            capacity overrides.
           </p>
         </div>
 
@@ -133,6 +173,86 @@ export function AdminEventsPanel({
         </div>
       )}
 
+      {postCreateFeedback && (
+        <div
+          role="status"
+          aria-labelledby="event-published-heading"
+          className="space-y-3 rounded-lg border border-emerald-200 bg-emerald-50/80 p-3.5 text-xs text-emerald-950 sm:p-4"
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <h3 id="event-published-heading" className="font-semibold">
+                “{postCreateFeedback.name}” is published
+              </h3>
+              <a
+                href={postCreateFeedback.eventPageUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mt-1 inline-flex items-center gap-1 font-medium text-emerald-800 underline underline-offset-2 hover:text-emerald-950"
+              >
+                View public page
+                <ExternalLink size={12} aria-hidden="true" />
+              </a>
+            </div>
+            {onDismissPostCreateFeedback && (
+              <button
+                type="button"
+                onClick={onDismissPostCreateFeedback}
+                aria-label="Dismiss published event links"
+                className="shrink-0 rounded p-1 text-emerald-800 hover:bg-emerald-100"
+              >
+                <X size={14} aria-hidden="true" />
+              </button>
+            )}
+          </div>
+          <div className="grid min-w-0 gap-2 sm:grid-cols-2">
+            {(
+              [
+                ["Event page URL", postCreateFeedback.eventPageUrl],
+                ["Direct registration URL", postCreateFeedback.registrationUrl],
+              ] as const
+            ).map(([label, url]) => (
+              <div
+                key={label}
+                className="flex min-w-0 items-center gap-2 rounded border border-emerald-200/80 bg-white/80 p-2"
+              >
+                <div className="min-w-0 flex-1">
+                  <span className="block text-[10px] font-medium uppercase text-emerald-800">
+                    {label}
+                  </span>
+                  <code className="block break-all text-[10px] text-zinc-700">
+                    {url}
+                  </code>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void copyShareUrl(url)}
+                  aria-label={
+                    copiedUrl === url
+                      ? `${label} copied`
+                      : `Copy ${label.toLowerCase()}`
+                  }
+                  className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded border border-zinc-200 bg-white px-2 text-[10px] font-medium text-zinc-700 hover:bg-zinc-50 focus:outline-none focus:ring-2 focus:ring-brand-500/20"
+                >
+                  {copiedUrl === url ? (
+                    <Check size={12} aria-hidden="true" />
+                  ) : (
+                    <Copy size={12} aria-hidden="true" />
+                  )}
+                  <span>{copiedUrl === url ? "Copied" : "Copy"}</span>
+                </button>
+              </div>
+            ))}
+          </div>
+          <p
+            aria-live="polite"
+            className="min-h-4 text-[10px] text-emerald-800"
+          >
+            {copyError || (copiedUrl ? "Copied to clipboard." : "")}
+          </p>
+        </div>
+      )}
+
       {events.length > 3 && (
         <div className="relative max-w-sm">
           <Search
@@ -154,7 +274,8 @@ export function AdminEventsPanel({
       {events.length === 0 ? (
         <div className="space-y-3 rounded-lg border border-dashed border-zinc-200 p-8 text-center">
           <p className="text-xs text-zinc-500">
-            No events published yet. Create your first event to open registrations.
+            No events published yet. Create your first event to open
+            registrations.
           </p>
           <button
             type="button"
@@ -173,15 +294,21 @@ export function AdminEventsPanel({
         <div className="space-y-3">
           {filteredEvents.map((e) => {
             const statItem =
-              eventStatsMap[e.slug] || (e._id ? eventStatsMap[e._id] : undefined);
+              eventStatsMap[e.slug] ||
+              (e._id ? eventStatsMap[e._id] : undefined);
             const registeredCount =
-              e.approvedCount ?? stats[e.slug] ?? (e._id ? stats[e._id] : 0) ?? 0;
+              e.approvedCount ??
+              stats[e.slug] ??
+              (e._id ? stats[e._id] : 0) ??
+              0;
             const waitlistedCount =
               e.waitlistedCount ?? statItem?.waitlistedCount ?? 0;
             const hasCap = e.capacity !== null && e.capacity !== undefined;
             const capacity = hasCap ? Number(e.capacity) : null;
             const remaining =
-              capacity !== null ? Math.max(0, capacity - registeredCount) : null;
+              capacity !== null
+                ? Math.max(0, capacity - registeredCount)
+                : null;
             const isFull = capacity !== null && registeredCount >= capacity;
             const fillPercent =
               capacity !== null && capacity > 0
@@ -212,12 +339,25 @@ export function AdminEventsPanel({
                       <span className="min-w-0 break-all font-mono text-[11px] text-zinc-400">
                         /{e.slug}
                       </span>
+                      {e.status === "open" && clubSlug && (
+                        <a
+                          href={`/events/${encodeURIComponent(e.slug)}?club=${encodeURIComponent(clubSlug)}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-[10px] font-medium text-brand-700 underline decoration-brand-300 underline-offset-2 hover:text-brand-900"
+                        >
+                          View public page
+                          <ExternalLink size={10} aria-hidden="true" />
+                        </a>
+                      )}
                       <span className={stateDisplay.lifecycleBadge.badgeClass}>
                         {stateDisplay.lifecycleBadge.label}
                       </span>
                       <span
                         title={stateDisplay.registrationStateBadge.detail}
-                        className={stateDisplay.registrationStateBadge.badgeClass}
+                        className={
+                          stateDisplay.registrationStateBadge.badgeClass
+                        }
                       >
                         {stateDisplay.registrationStateBadge.label}
                       </span>
@@ -242,18 +382,30 @@ export function AdminEventsPanel({
                       </span>
                       {e.venue && (
                         <span className="inline-flex min-w-0 items-center gap-1">
-                          <MapPin size={11} className="shrink-0" aria-hidden="true" />
+                          <MapPin
+                            size={11}
+                            className="shrink-0"
+                            aria-hidden="true"
+                          />
                           <span className="min-w-0 break-words">{e.venue}</span>
                         </span>
                       )}
                       {e.date ? (
                         <span className="inline-flex items-center gap-1">
-                          <Calendar size={11} className="shrink-0" aria-hidden="true" />
+                          <Calendar
+                            size={11}
+                            className="shrink-0"
+                            aria-hidden="true"
+                          />
                           <span>{new Date(e.date).toLocaleDateString()}</span>
                         </span>
                       ) : (
                         <span className="inline-flex items-center gap-1 text-amber-700">
-                          <AlertTriangle size={11} className="shrink-0" aria-hidden="true" />
+                          <AlertTriangle
+                            size={11}
+                            className="shrink-0"
+                            aria-hidden="true"
+                          />
                           <span>No date set</span>
                         </span>
                       )}
@@ -265,12 +417,12 @@ export function AdminEventsPanel({
                     )}
                   </div>
 
-                  <div className="grid grid-cols-3 gap-2 sm:flex sm:shrink-0 sm:items-center">
+                  <div className="grid w-full grid-cols-2 gap-2 sm:w-auto sm:shrink-0 sm:flex sm:flex-wrap sm:items-center">
                     {onOpenCapacityOverride && (
                       <button
                         type="button"
                         onClick={() => onOpenCapacityOverride(e)}
-                        className="btn-secondary inline-flex items-center justify-center gap-1 px-2.5 py-2 text-xs"
+                        className="btn-secondary inline-flex min-w-0 items-center justify-center gap-1 px-2.5 py-2 text-xs"
                       >
                         <SlidersHorizontal size={12} aria-hidden="true" />
                         <span>Capacity</span>
@@ -279,14 +431,22 @@ export function AdminEventsPanel({
                     <button
                       type="button"
                       onClick={() => onOpenEditEvent(e)}
-                      className="btn-secondary px-2.5 py-2 text-xs"
+                      className="btn-secondary min-w-0 px-2.5 py-2 text-xs"
                     >
                       Edit
                     </button>
                     <button
                       type="button"
+                      onClick={() => onOpenDuplicateEvent(e)}
+                      className="btn-secondary inline-flex min-w-0 items-center justify-center gap-1 px-2.5 py-2 text-xs"
+                    >
+                      <Copy size={12} aria-hidden="true" />
+                      <span>Duplicate</span>
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => onDeleteEvent(e._id, e.name)}
-                      className="inline-flex min-h-10 items-center justify-center rounded-lg border border-rose-200 bg-white px-2.5 py-2 text-xs font-medium text-rose-600 transition hover:bg-rose-50 focus:outline-none focus:ring-2 focus:ring-rose-500/20"
+                      className="inline-flex min-h-10 min-w-0 items-center justify-center rounded-lg border border-rose-200 bg-white px-2.5 py-2 text-xs font-medium text-rose-600 transition hover:bg-rose-50 focus:outline-none focus:ring-2 focus:ring-rose-500/20"
                     >
                       Delete
                     </button>
@@ -298,7 +458,9 @@ export function AdminEventsPanel({
                   <div className="mb-1.5 flex flex-col gap-1 font-mono text-xs min-[420px]:flex-row min-[420px]:items-center min-[420px]:justify-between">
                     <span className="min-w-0 break-words text-zinc-600">
                       Approved:{" "}
-                      <strong className="text-zinc-900">{registeredCount}</strong>
+                      <strong className="text-zinc-900">
+                        {registeredCount}
+                      </strong>
                       {capacity !== null
                         ? ` / ${capacity} (${remaining} remaining)`
                         : " (Unlimited)"}
@@ -365,7 +527,8 @@ export function AdminEventsPanel({
                             />
                           </span>
                           <span>
-                            {isEventBusy && busyEventAction === "toggle_waitlist"
+                            {isEventBusy &&
+                            busyEventAction === "toggle_waitlist"
                               ? "Updating Waitlist…"
                               : stateDisplay.waitlistEnabled
                                 ? "Waitlist On"
@@ -373,12 +536,13 @@ export function AdminEventsPanel({
                           </span>
                         </button>
 
-                        {!stateDisplay.waitlistEnabled && waitlistedCount > 0 && (
-                          <span className="inline-flex items-center gap-1 font-mono text-[10px] text-amber-700">
-                            <AlertTriangle size={11} aria-hidden="true" />
-                            {waitlistedCount} existing waitlisted
-                          </span>
-                        )}
+                        {!stateDisplay.waitlistEnabled &&
+                          waitlistedCount > 0 && (
+                            <span className="inline-flex items-center gap-1 font-mono text-[10px] text-amber-700">
+                              <AlertTriangle size={11} aria-hidden="true" />
+                              {waitlistedCount} existing waitlisted
+                            </span>
+                          )}
                       </div>
                     )}
 

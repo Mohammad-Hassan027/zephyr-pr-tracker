@@ -56,7 +56,8 @@ async function runTests() {
       _id: "ev-1",
       name: "RoboWars 2026",
       slug: "robowars-2026",
-      description: "Build, battle, and compete in an exciting robotics challenge.",
+      description:
+        "Build, battle, and compete in an exciting robotics challenge.",
       venue: "Main Arena",
       fee: 100,
       date: "2026-12-31T14:30:00.000Z",
@@ -130,6 +131,11 @@ async function runTests() {
     },
   ];
 
+  const dateOnlySentinel = new Date(2099, 0, 10, 23, 59, 59, 999).toISOString();
+  check(
+    resolveEventTime({ date: dateOnlySentinel }) === null,
+    "Omits local end-of-day serialization sentinel from date-only events",
+  );
   // 1. Classification, format, time & zero-fake-data behavior
   console.log("\n[Test 1] Event classification, format, time & missing fields");
   check(
@@ -236,7 +242,10 @@ async function runTests() {
   // 3. Search & Filters
   console.log("\n[Test 3] Search and grouped filters");
   const baseFilters = createDefaultFilters();
-  check(countActiveFilters(baseFilters) === 0, "Default filters report 0 active filters");
+  check(
+    countActiveFilters(baseFilters) === 0,
+    "Default filters report 0 active filters",
+  );
 
   const searchByClub = filterAndSortEvents(
     discovery,
@@ -256,7 +265,8 @@ async function runTests() {
     now,
   );
   check(
-    searchByCategory.length === 1 && searchByCategory[0].slug === "valorant-cup",
+    searchByCategory.length === 1 &&
+      searchByCategory[0].slug === "valorant-cup",
     "Search matches category",
   );
 
@@ -267,7 +277,8 @@ async function runTests() {
     now,
   );
   check(
-    searchByDescription.length === 1 && searchByDescription[0].slug === "cloud-ai-workshop",
+    searchByDescription.length === 1 &&
+      searchByDescription[0].slug === "cloud-ai-workshop",
     "Search matches event description",
   );
 
@@ -306,7 +317,8 @@ async function runTests() {
     now,
   );
   check(
-    thisMonth.length === 4 && !thisMonth.some((e) => e.slug === "startup-pitch-summit"),
+    thisMonth.length === 4 &&
+      !thisMonth.some((e) => e.slug === "startup-pitch-summit"),
     "This month filter excludes January event when now is December",
   );
 
@@ -329,14 +341,24 @@ async function runTests() {
     "Price: low to high puts Free events first and ₹250 last",
   );
 
-  const byPopular = filterAndSortEvents(discovery, baseFilters, "most_popular", now);
+  const byPopular = filterAndSortEvents(
+    discovery,
+    baseFilters,
+    "most_popular",
+    now,
+  );
   check(
     byPopular[0].slug === "cloud-ai-workshop" &&
       byPopular[1].slug === "startup-pitch-summit",
     "Most popular sorts by approvedCount + waitlistedCount descending",
   );
 
-  const byRecommended = filterAndSortEvents(discovery, baseFilters, "recommended", now);
+  const byRecommended = filterAndSortEvents(
+    discovery,
+    baseFilters,
+    "recommended",
+    now,
+  );
   check(
     byRecommended[byRecommended.length - 1].slug === "valorant-cup",
     "Recommended places sold-out/non-registerable events after open/waitlist events",
@@ -344,7 +366,9 @@ async function runTests() {
 
   check(
     hasRegistrationPopularityData(sampleEvents) === true &&
-      hasRegistrationPopularityData([{ _id: "x", name: "No counts", slug: "x", capacity: null }]) === false,
+      hasRegistrationPopularityData([
+        { _id: "x", name: "No counts", slug: "x", capacity: null },
+      ]) === false,
     "hasRegistrationPopularityData accurately detects presence of registration counts",
   );
 
@@ -354,7 +378,10 @@ async function runTests() {
   check(zeroRes.length === 0, "Handles zero events cleanly");
 
   const oneRes = filterAndSortEvents([robo], baseFilters, "recommended", now);
-  check(oneRes.length === 1 && oneRes[0].name === "RoboWars 2026", "Handles single event cleanly");
+  check(
+    oneRes.length === 1 && oneRes[0].name === "RoboWars 2026",
+    "Handles single event cleanly",
+  );
 
   // 6. Static wiring checks for /events, Header, EventDetails, and revalidation
   console.log("\n[Test 6] Static route & component wiring");

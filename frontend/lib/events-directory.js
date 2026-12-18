@@ -46,7 +46,9 @@ function resolveEventType(event) {
   ) {
     return "Workshop";
   }
-  if (/\b(fest|festival|carnival|symposium|expo|conclave|summit)\b/i.test(text)) {
+  if (
+    /\b(fest|festival|carnival|symposium|expo|conclave|summit)\b/i.test(text)
+  ) {
     return "Fest";
   }
   if (/\b(social|meetup|mixer|networking|hangout|jam|night)\b/i.test(text)) {
@@ -74,7 +76,8 @@ function resolveEventCategory(event) {
 
   const clubName =
     event?.club && typeof event.club === "object" ? event.club.name || "" : "";
-  const text = `${event?.name || ""} ${event?.description || ""} ${clubName}`.toLowerCase();
+  const text =
+    `${event?.name || ""} ${event?.description || ""} ${clubName}`.toLowerCase();
   if (!text.trim()) return "Other";
 
   if (
@@ -162,6 +165,14 @@ function resolveEventTime(event) {
   ) {
     return null;
   }
+  if (
+    parsed.getHours() === 23 &&
+    parsed.getMinutes() === 59 &&
+    parsed.getSeconds() === 59 &&
+    parsed.getMilliseconds() === 999
+  ) {
+    return null;
+  }
 
   return parsed.toLocaleTimeString(undefined, {
     hour: "2-digit",
@@ -184,7 +195,11 @@ function resolveAvailabilityState(detail, event, now = new Date()) {
   const refTime = now instanceof Date ? now.getTime() : new Date(now).getTime();
   const regStatus = detail.registrationStatus;
 
-  if (regStatus === "closed" || regStatus === "completed" || regStatus === "expired") {
+  if (
+    regStatus === "closed" ||
+    regStatus === "completed" ||
+    regStatus === "expired"
+  ) {
     return {
       kind: "closed",
       tone: "rose",
@@ -236,8 +251,11 @@ function resolveAvailabilityState(detail, event, now = new Date()) {
     : NaN;
   const eventMs = detail.isoDate ? new Date(detail.isoDate).getTime() : NaN;
   const targetCloseMs = Number.isFinite(deadlineMs) ? deadlineMs : eventMs;
-  const timeLeftMs = Number.isFinite(targetCloseMs) ? targetCloseMs - refTime : Infinity;
-  const isTimeClosingSoon = timeLeftMs > 0 && timeLeftMs <= CLOSING_SOON_WINDOW_MS;
+  const timeLeftMs = Number.isFinite(targetCloseMs)
+    ? targetCloseMs - refTime
+    : Infinity;
+  const isTimeClosingSoon =
+    timeLeftMs > 0 && timeLeftMs <= CLOSING_SOON_WINDOW_MS;
   const isLowSeats =
     detail.remainingSpots !== null &&
     detail.remainingSpots > 0 &&
@@ -429,9 +447,14 @@ function filterAndSortEvents(
   now = new Date(),
 ) {
   const list = Array.isArray(discoveryEvents) ? discoveryEvents : [];
-  const q = typeof filters.query === "string" ? filters.query.trim().toLowerCase() : "";
-  const eventTypes = Array.isArray(filters.eventTypes) ? filters.eventTypes : [];
-  const categories = Array.isArray(filters.categories) ? filters.categories : [];
+  const q =
+    typeof filters.query === "string" ? filters.query.trim().toLowerCase() : "";
+  const eventTypes = Array.isArray(filters.eventTypes)
+    ? filters.eventTypes
+    : [];
+  const categories = Array.isArray(filters.categories)
+    ? filters.categories
+    : [];
   const formats = Array.isArray(filters.formats) ? filters.formats : [];
   const fee = filters.fee || "all";
   const dateRange = filters.dateRange || "upcoming";
@@ -456,7 +479,10 @@ function filterAndSortEvents(
       return false;
     }
 
-    if (formats.length > 0 && (!item.format || !formats.includes(item.format))) {
+    if (
+      formats.length > 0 &&
+      (!item.format || !formats.includes(item.format))
+    ) {
       return false;
     }
 

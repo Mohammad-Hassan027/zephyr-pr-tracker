@@ -2,6 +2,10 @@
 
 const assert = require("assert");
 const {
+  createEmptyEventForm,
+  createUniqueEventSlug,
+  eventToFormState,
+  formStateToPayload,
   slugifyEventName,
   isValidEventSlug,
   splitDateAndTime,
@@ -20,6 +24,67 @@ assert.deepEqual(splitDateAndTime("2026-03-10T00:00:00.000Z"), {
 });
 assert.match(combineDateAndTime("2026-03-10", "14:30"), /^\d{4}-\d{2}-\d{2}T/);
 assert.equal(combineDateAndTime("2026-02-31", ""), "");
+
+const emptyForm = createEmptyEventForm("draft");
+assert.equal(emptyForm.status, "draft");
+assert.equal(emptyForm.eventType, "");
+assert.equal(emptyForm.contactInfo, "");
+assert.equal(createUniqueEventSlug("summit", []), "summit-copy");
+assert.equal(
+  createUniqueEventSlug("summit", [
+    { slug: "summit-copy" },
+    { slug: "summit-copy-2" },
+  ]),
+  "summit-copy-3",
+);
+const storedEvent = {
+  name: "Workshop",
+  slug: "workshop",
+  description: "Hands-on",
+  fee: 25,
+  capacity: 40,
+  date: "2099-04-05T13:45:00.000Z",
+  registrationDeadline: "2099-04-04T16:30:00.000Z",
+  eventType: "Workshop",
+  category: "Technology",
+  format: "Online",
+  prize: "Awards",
+  teamSize: "2-4",
+  expectations: "Bring a laptop",
+  rules: "Be kind",
+  perks: "Food",
+  contactInfo: "team@example.test",
+  status: "closed",
+  waitlistEnabled: false,
+};
+const loadedForm = eventToFormState(storedEvent);
+assert.equal(
+  loadedForm.registrationDeadlineTime,
+  splitDateAndTime(storedEvent.registrationDeadline).time,
+);
+assert.equal(loadedForm.eventType, "Workshop");
+assert.equal(loadedForm.contactInfo, "team@example.test");
+assert.deepEqual(formStateToPayload(loadedForm), {
+  name: "Workshop",
+  slug: "workshop",
+  description: "Hands-on",
+  venue: "",
+  fee: 25,
+  date: storedEvent.date,
+  registrationDeadline: storedEvent.registrationDeadline,
+  capacity: 40,
+  status: "closed",
+  waitlistEnabled: false,
+  eventType: "Workshop",
+  category: "Technology",
+  format: "Online",
+  prize: "Awards",
+  teamSize: "2-4",
+  expectations: "Bring a laptop",
+  rules: "Be kind",
+  perks: "Food",
+  contactInfo: "team@example.test",
+});
 
 const existingEvents = [
   { _id: "one", slug: "same-slug" },

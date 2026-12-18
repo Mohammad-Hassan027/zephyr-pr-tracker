@@ -80,6 +80,8 @@ function AdminDashboardContent() {
     busyEventAction,
     lifecycleFeedback,
     setLifecycleFeedback,
+    postCreateFeedback,
+    dismissPostCreateFeedback,
     lifecycleConfirm,
     requestLifecycleAction,
     requestWaitlistToggle,
@@ -108,6 +110,7 @@ function AdminDashboardContent() {
     settingsMsg,
     createEvent,
     openEditEvent,
+    openDuplicateEvent,
     openCapacityOverride,
     handleSaveCapacityOverride,
     handleSaveEvent,
@@ -221,8 +224,12 @@ function AdminDashboardContent() {
               busyEventAction={busyEventAction}
               lifecycleFeedback={lifecycleFeedback}
               onDismissLifecycleFeedback={() => setLifecycleFeedback(null)}
+              postCreateFeedback={postCreateFeedback}
+              onDismissPostCreateFeedback={dismissPostCreateFeedback}
+              clubSlug={club?.slug ?? ""}
               onOpenCreateEvent={handleOpenCreateEvent}
               onOpenEditEvent={openEditEvent}
+              onOpenDuplicateEvent={openDuplicateEvent}
               onOpenCapacityOverride={openCapacityOverride}
               onDeleteEvent={handleDeleteEvent}
               onLifecycleAction={requestLifecycleAction}
@@ -287,6 +294,7 @@ function AdminDashboardContent() {
           onClose={() => setShowCreateEventModal(false)}
           eventForm={eventForm}
           existingEvents={events}
+          club={club}
           onEventFormChange={setEventForm}
           onCreateEvent={createEvent}
           errorMsg={msg}
@@ -297,6 +305,7 @@ function AdminDashboardContent() {
           isOpen={editEventModal.isOpen}
           event={editEventModal.event}
           existingEvents={events}
+          club={club}
           editEventForm={editEventForm}
           onEditEventFormChange={setEditEventForm}
           onClose={() => setEditEventModal({ isOpen: false, event: null })}

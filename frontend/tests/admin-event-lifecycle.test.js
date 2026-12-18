@@ -84,13 +84,19 @@ async function runTests() {
       waitlistedCount: 0,
       date: futureDate,
     });
-    check(openState.lifecycleStatus === "open", "Resolves open lifecycle status");
+    check(
+      openState.lifecycleStatus === "open",
+      "Resolves open lifecycle status",
+    );
     check(openState.lifecycleBadge.label === "Open", "Displays Open badge");
     check(
       openState.registrationStateBadge.label === "Accepting Registrations",
       "Displays Accepting Registrations state",
     );
-    check(openState.waitlistBadge.label === "Waitlist Enabled", "Displays Waitlist Enabled");
+    check(
+      openState.waitlistBadge.label === "Waitlist Enabled",
+      "Displays Waitlist Enabled",
+    );
 
     const expiredOpenState = getAdminEventStateDisplay({
       name: "Expired Open",
@@ -113,7 +119,10 @@ async function runTests() {
       expiredOpenState.waitlistBadge.label === "Waitlist Disabled",
       "Displays Waitlist Disabled when waitlistEnabled=false",
     );
-    check(expiredOpenState.waitlistedCount === 2, "Preserves waitlistedCount=2");
+    check(
+      expiredOpenState.waitlistedCount === 2,
+      "Preserves waitlistedCount=2",
+    );
 
     const fullState = getAdminEventStateDisplay({
       name: "Full Summit",
@@ -121,7 +130,10 @@ async function runTests() {
       status: "open",
       registrationStatus: "full",
     });
-    check(fullState.registrationStateBadge.label === "Capacity Full", "Displays Capacity Full");
+    check(
+      fullState.registrationStateBadge.label === "Capacity Full",
+      "Displays Capacity Full",
+    );
 
     const draftState = getAdminEventStateDisplay({
       name: "Draft Event",
@@ -130,7 +142,10 @@ async function runTests() {
       registrationStatus: "draft",
     });
     check(draftState.lifecycleBadge.label === "Draft", "Displays Draft badge");
-    check(draftState.registrationStateBadge.label === "Hidden (Draft)", "Displays Hidden (Draft)");
+    check(
+      draftState.registrationStateBadge.label === "Hidden (Draft)",
+      "Displays Hidden (Draft)",
+    );
 
     const closedState = getAdminEventStateDisplay({
       name: "Closed Event",
@@ -138,8 +153,14 @@ async function runTests() {
       status: "closed",
       registrationStatus: "closed",
     });
-    check(closedState.lifecycleBadge.label === "Closed", "Displays Closed badge");
-    check(closedState.registrationStateBadge.label === "Registrations Closed", "Displays Registrations Closed");
+    check(
+      closedState.lifecycleBadge.label === "Closed",
+      "Displays Closed badge",
+    );
+    check(
+      closedState.registrationStateBadge.label === "Registrations Closed",
+      "Displays Registrations Closed",
+    );
 
     const completedState = getAdminEventStateDisplay({
       name: "Done Event",
@@ -147,8 +168,14 @@ async function runTests() {
       status: "completed",
       registrationStatus: "completed",
     });
-    check(completedState.lifecycleBadge.label === "Completed", "Displays Completed badge");
-    check(completedState.registrationStateBadge.label === "Event Concluded", "Displays Event Concluded");
+    check(
+      completedState.lifecycleBadge.label === "Completed",
+      "Displays Completed badge",
+    );
+    check(
+      completedState.registrationStateBadge.label === "Event Concluded",
+      "Displays Event Concluded",
+    );
 
     const syncingState = getAdminEventStateDisplay({
       name: "Optimistic Open",
@@ -163,9 +190,13 @@ async function runTests() {
   }
 
   // 2. Lifecycle actions & BFF route contracts
-  console.log("\n[Test 2] Available lifecycle actions & BFF endpoint contracts");
+  console.log(
+    "\n[Test 2] Available lifecycle actions & BFF endpoint contracts",
+  );
   {
-    const draftActions = getAvailableLifecycleActions({ status: "draft" }).map((a) => a.action);
+    const draftActions = getAvailableLifecycleActions({ status: "draft" }).map(
+      (a) => a.action,
+    );
     check(
       draftActions.includes("publish") &&
         draftActions.includes("close") &&
@@ -173,7 +204,9 @@ async function runTests() {
       "Draft exposes publish, close, and complete",
     );
 
-    const openActions = getAvailableLifecycleActions({ status: "open" }).map((a) => a.action);
+    const openActions = getAvailableLifecycleActions({ status: "open" }).map(
+      (a) => a.action,
+    );
     check(
       openActions.includes("close") &&
         openActions.includes("complete") &&
@@ -181,7 +214,9 @@ async function runTests() {
       "Open exposes close, complete, and draft",
     );
 
-    const closedActions = getAvailableLifecycleActions({ status: "closed" }).map((a) => a.action);
+    const closedActions = getAvailableLifecycleActions({
+      status: "closed",
+    }).map((a) => a.action);
     check(
       closedActions.includes("reopen") &&
         closedActions.includes("complete") &&
@@ -189,7 +224,9 @@ async function runTests() {
       "Closed exposes reopen, complete, and draft",
     );
 
-    const completedActions = getAvailableLifecycleActions({ status: "completed" }).map((a) => a.action);
+    const completedActions = getAvailableLifecycleActions({
+      status: "completed",
+    }).map((a) => a.action);
     check(
       completedActions.includes("reopen") &&
         completedActions.includes("close") &&
@@ -215,19 +252,22 @@ async function runTests() {
 
     const reqClose = buildEventMutationRequest("evt_1", "close");
     check(
-      reqClose.url === "/api/admin/events/evt_1/close" && reqClose.init.method === "POST",
+      reqClose.url === "/api/admin/events/evt_1/close" &&
+        reqClose.init.method === "POST",
       "Close calls POST /api/admin/events/:id/close",
     );
 
     const reqComplete = buildEventMutationRequest("evt_1", "complete");
     check(
-      reqComplete.url === "/api/admin/events/evt_1/complete" && reqComplete.init.method === "POST",
+      reqComplete.url === "/api/admin/events/evt_1/complete" &&
+        reqComplete.init.method === "POST",
       "Complete calls POST /api/admin/events/:id/complete",
     );
 
     const reqReopen = buildEventMutationRequest("evt_1", "reopen");
     check(
-      reqReopen.url === "/api/admin/events/evt_1/reopen" && reqReopen.init.method === "POST",
+      reqReopen.url === "/api/admin/events/evt_1/reopen" &&
+        reqReopen.init.method === "POST",
       "Reopen calls POST /api/admin/events/:id/reopen",
     );
 
@@ -249,7 +289,10 @@ async function runTests() {
       { name: "AI Conf", waitlistedCount: 4, status: "open" },
       "close",
     );
-    check(closeSpec.requiresConfirmation === true, "Close requires confirmation");
+    check(
+      closeSpec.requiresConfirmation === true,
+      "Close requires confirmation",
+    );
     check(
       closeSpec.warnings.some((w) => w.includes("4 waitlisted")),
       "Close warns about existing waitlisted entries",
@@ -259,20 +302,34 @@ async function runTests() {
       { name: "AI Conf", waitlistedCount: 2, status: "open" },
       "complete",
     );
-    check(completeSpec.requiresConfirmation === true, "Complete requires confirmation");
+    check(
+      completeSpec.requiresConfirmation === true,
+      "Complete requires confirmation",
+    );
     check(completeSpec.severity === "danger", "Complete uses danger severity");
 
     const draftSpec = getEventActionConfirmationSpec(
-      { name: "AI Conf", approvedCount: 10, waitlistedCount: 1, status: "open" },
+      {
+        name: "AI Conf",
+        approvedCount: 10,
+        waitlistedCount: 1,
+        status: "open",
+      },
       "draft",
     );
-    check(draftSpec.requiresConfirmation === true, "Move to draft requires confirmation");
+    check(
+      draftSpec.requiresConfirmation === true,
+      "Move to draft requires confirmation",
+    );
 
     const reopenPastSpec = getEventActionConfirmationSpec(
       { name: "Past Conf", status: "closed", date: "2020-01-01T00:00:00.000Z" },
       "reopen",
     );
-    check(reopenPastSpec.requiresConfirmation === true, "Reopen requires confirmation");
+    check(
+      reopenPastSpec.requiresConfirmation === true,
+      "Reopen requires confirmation",
+    );
     check(
       reopenPastSpec.warnings.some((w) => w.includes("missing or in the past")),
       "Reopen warns when event date is missing or past",
@@ -288,7 +345,9 @@ async function runTests() {
       "Disabling waitlist with waitlisted entries requires confirmation",
     );
     check(
-      disableWaitlistWithEntries.warnings.some((w) => w.includes("3 participants are currently waitlisted")),
+      disableWaitlistWithEntries.warnings.some((w) =>
+        w.includes("3 participants are currently waitlisted"),
+      ),
       "Disabling waitlist shows explicit warning with existing waitlisted count",
     );
 
@@ -307,13 +366,17 @@ async function runTests() {
       "getWaitlistDisableWarning returns null when waitlistedCount is 0",
     );
     check(
-      String(getWaitlistDisableWarning(1)).includes("1 participant is currently waitlisted"),
+      String(getWaitlistDisableWarning(1)).includes(
+        "1 participant is currently waitlisted",
+      ),
       "getWaitlistDisableWarning formats singular warning cleanly",
     );
   }
 
   // 4. Optimistic updates, rollback, stale cancellation, and query invalidation
-  console.log("\n[Test 4] Optimistic state, error rollback & query invalidation");
+  console.log(
+    "\n[Test 4] Optimistic state, error rollback & query invalidation",
+  );
   {
     const initialEvents = [
       {
@@ -328,8 +391,15 @@ async function runTests() {
     ];
 
     // 4a. Optimistic transform checks
-    const optClosed = applyOptimisticEventMutation(initialEvents, "evt_1", "close");
-    check(optClosed[0].status === "closed", "Optimistically updates status to closed");
+    const optClosed = applyOptimisticEventMutation(
+      initialEvents,
+      "evt_1",
+      "close",
+    );
+    check(
+      optClosed[0].status === "closed",
+      "Optimistically updates status to closed",
+    );
     check(
       optClosed[0].registrationStatus === undefined,
       "Clears stale registrationStatus during optimistic status transition",
@@ -341,7 +411,10 @@ async function runTests() {
       "toggle_waitlist",
       { waitlistEnabled: false },
     );
-    check(optWaitlist[0].waitlistEnabled === false, "Optimistically updates waitlistEnabled");
+    check(
+      optWaitlist[0].waitlistEnabled === false,
+      "Optimistically updates waitlistEnabled",
+    );
 
     // 4b. Successful mutation cancels stale query, calls API, and invalidates all dashboard & catalog keys
     const qcSuccess = createMockQueryClient(initialEvents);
@@ -355,7 +428,10 @@ async function runTests() {
         sawOptimisticStateBeforeResolve = cached[0].status === "closed";
         return {
           ok: true,
-          json: async () => ({ ok: true, event: { ...initialEvents[0], status: "closed" } }),
+          json: async () => ({
+            ok: true,
+            event: { ...initialEvents[0], status: "closed" },
+          }),
         };
       },
     });
@@ -464,6 +540,31 @@ async function runTests() {
         panelSrc.includes("getAvailableLifecycleActions"),
       "AdminEventsPanel renders waitlist switch, badges, and lifecycle controls",
     );
+    check(
+      panelSrc.includes("onOpenDuplicateEvent(e)") &&
+        panelSrc.includes("postCreateFeedback.eventPageUrl") &&
+        panelSrc.includes("postCreateFeedback.registrationUrl") &&
+        panelSrc.includes("Copy") &&
+        panelSrc.includes("View public page") &&
+        panelSrc.includes("grid-cols-2"),
+      "AdminEventsPanel exposes duplicate, share links, and responsive row actions",
+    );
+
+    const createModalSrc = fs.readFileSync(
+      path.join(
+        __dirname,
+        "../features/admin-dashboard/modals/CreateEventModal.tsx",
+      ),
+      "utf8",
+    );
+    check(
+      createModalSrc.includes("Save as Draft") &&
+        createModalSrc.includes("Publish Event") &&
+        createModalSrc.includes('value="draft"') &&
+        createModalSrc.includes('value="open"') &&
+        createModalSrc.includes("disabled={isSubmitting}"),
+      "CreateEventModal separates draft and publish actions with shared submission protection",
+    );
 
     const modalSrc = fs.readFileSync(
       path.join(
@@ -494,13 +595,18 @@ async function runTests() {
     );
 
     const dashboardSrc = fs.readFileSync(
-      path.join(__dirname, "../features/admin-dashboard/AdminDashboardPage.tsx"),
+      path.join(
+        __dirname,
+        "../features/admin-dashboard/AdminDashboardPage.tsx",
+      ),
       "utf8",
     );
     check(
       dashboardSrc.includes("EventLifecycleConfirmModal") &&
         dashboardSrc.includes("requestLifecycleAction") &&
-        dashboardSrc.includes("requestWaitlistToggle"),
+        dashboardSrc.includes("requestWaitlistToggle") &&
+        dashboardSrc.includes("openDuplicateEvent") &&
+        dashboardSrc.includes("postCreateFeedback"),
       "AdminDashboardPage wires EventLifecycleConfirmModal and event handlers",
     );
   }

@@ -14,11 +14,13 @@ import {
   type EventMutationAction,
 } from "@/lib/admin-event-lifecycle";
 import {
-  combineDateAndTime,
-  splitDateAndTime,
+  createEmptyEventForm,
+  createUniqueEventSlug,
+  eventToFormState,
+  formStateToPayload,
   validateEventFormInput,
 } from "@/lib/admin-event-form";
-import type { EventFormState } from "./modals/CreateEventModal";
+import type { EventFormState } from "@/lib/admin-event-form";
 import type { EditEventFormState } from "./modals/EditEventModal";
 import type {
   CapacityHistoryEntry,
@@ -33,20 +35,9 @@ const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000";
 export function useAdminDashboard() {
   const queryClient = useQueryClient();
 
-  const [eventForm, setEventForm] = useState<EventFormState>({
-    name: "",
-    slug: "",
-    description: "",
-    venue: "",
-    fee: "",
-    date: "",
-    time: "",
-    registrationDeadline: "",
-    registrationDeadlineTime: "",
-    capacity: "",
-    status: "open",
-    waitlistEnabled: true,
-  });
+  const [eventForm, setEventForm] = useState<EventFormState>(
+    createEmptyEventForm("draft"),
+  );
   const [memberForm, setMemberForm] = useState({
     name: "",
     code: "",
@@ -58,6 +49,13 @@ export function useAdminDashboard() {
   const [msg, setMsg] = useState("");
   const [showCreateEventModal, setShowCreateEventModal] = useState(false);
   const [isCreatingEvent, setIsCreatingEvent] = useState(false);
+  const [postCreateFeedback, setPostCreateFeedback] = useState<{
+    name: string;
+    slug: string;
+    clubSlug: string;
+    eventPageUrl: string;
+    registrationUrl: string;
+  } | null>(null);
   const [showCreateMemberModal, setShowCreateMemberModal] = useState(false);
   const [isCreatingMember, setIsCreatingMember] = useState(false);
 
@@ -66,19 +64,9 @@ export function useAdminDashboard() {
     isOpen: boolean;
     event: EventItem | null;
   }>({ isOpen: false, event: null });
-  const [editEventForm, setEditEventForm] = useState<EditEventFormState>({
-    name: "",
-    description: "",
-    venue: "",
-    fee: "",
-    date: "",
-    time: "",
-    registrationDeadline: "",
-    registrationDeadlineTime: "",
-    capacity: "",
-    status: "open",
-    waitlistEnabled: true,
-  });
+  const [editEventForm, setEditEventForm] = useState<EditEventFormState>(
+    createEmptyEventForm(),
+  );
   const [isSavingEvent, setIsSavingEvent] = useState(false);
   const [editEventError, setEditEventError] = useState<string | null>(null);
 
@@ -249,10 +237,14 @@ export function useAdminDashboard() {
 
   // ── Mutations ──────────────────────────────────────────────────────────────
 
-  async function createEvent(e: React.FormEvent): Promise<boolean> {
+  async function createEvent(
+    e: React.FormEvent,
+    statusOverride: "draft" | "open" = eventForm.status as "draft" | "open",
+  ): Promise<boolean> {
     e.preventDefault();
     setMsg("");
-    const validation = validateEventFormInput(eventForm, {
+    const submittedForm = { ...eventForm, status: statusOverride };
+    const validation = validateEventFormInput(submittedForm, {
       existingEvents: events,
     });
     if (!validation.valid) {
@@ -266,33 +258,25 @@ export function useAdminDashboard() {
       const res = await fetch("/api/admin/events", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          ...eventForm,
-          fee: eventForm.fee ? Number(eventForm.fee) : 0,
-          capacity: eventForm.capacity ? Number(eventForm.capacity) : null,
-          date: combineDateAndTime(eventForm.date, eventForm.time) || null,
-          registrationDeadline:
-            combineDateAndTime(
-              eventForm.registrationDeadline,
-              eventForm.registrationDeadlineTime,
-            ) || null,
-        }),
+        body: JSON.stringify(formStateToPayload(submittedForm)),
       });
       if (res.ok) {
-        setEventForm({
-          name: "",
-          slug: "",
-          description: "",
-          venue: "",
-          fee: "",
-          date: "",
-          time: "",
-          registrationDeadline: "",
-          registrationDeadlineTime: "",
-          capacity: "",
-          status: "open",
-          waitlistEnabled: true,
-        });
+        const createdEvent = await res.json().catch(() => ({}));
+        setEventForm(createEmptyEventForm("draft"));
+        if (statusOverride === "open") {
+          const createdSlug = String(createdEvent.slug || submittedForm.slug);
+          const clubSlug = String(club?.slug || "");
+          const query = `club=${encodeURIComponent(clubSlug)}`;
+          setPostCreateFeedback({
+            name: String(createdEvent.name || submittedForm.name),
+            slug: createdSlug,
+            clubSlug,
+            eventPageUrl: `/events/${encodeURIComponent(createdSlug)}?${query}`,
+            registrationUrl: `/register/${encodeURIComponent(clubSlug)}?event=${encodeURIComponent(createdSlug)}`,
+          });
+        } else {
+          setPostCreateFeedback(null);
+        }
         await invalidateEventMutationQueries(queryClient);
         return true;
       }
@@ -309,25 +293,25 @@ export function useAdminDashboard() {
 
   function openEditEvent(ev: EventItem) {
     setEditEventError(null);
-    const eventDate = splitDateAndTime(ev.date);
-    const registrationDeadline = splitDateAndTime(ev.registrationDeadline);
-    setEditEventForm({
-      name: ev.name,
-      description: ev.description || "",
-      venue: ev.venue || "",
-      fee: ev.fee !== undefined ? String(ev.fee) : "0",
-      date: eventDate.date,
-      time: eventDate.time,
-      registrationDeadline: registrationDeadline.date,
-      registrationDeadlineTime: registrationDeadline.time,
-      capacity:
-        ev.capacity !== null && ev.capacity !== undefined
-          ? String(ev.capacity)
-          : "",
-      status: ev.status || "open",
-      waitlistEnabled: ev.waitlistEnabled !== false,
-    });
+    setEditEventForm(eventToFormState(ev));
     setEditEventModal({ isOpen: true, event: ev });
+  }
+
+  function openDuplicateEvent(ev: EventItem) {
+    const clonedForm = eventToFormState(ev);
+    setEventForm({
+      ...clonedForm,
+      name: `${ev.name} (Copy)`,
+      slug: createUniqueEventSlug(ev.slug || ev.name, events),
+      date: "",
+      time: "",
+      registrationDeadline: "",
+      registrationDeadlineTime: "",
+      status: "draft",
+    });
+    setPostCreateFeedback(null);
+    setMsg("");
+    setShowCreateEventModal(true);
   }
 
   async function openCapacityOverride(ev: EventItem) {
@@ -470,22 +454,10 @@ export function useAdminDashboard() {
       const res = await fetch(`/api/admin/events/${editEventModal.event._id}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          ...editEventForm,
-          fee: editEventForm.fee ? Number(editEventForm.fee) : 0,
-          capacity: editEventForm.capacity
-            ? Number(editEventForm.capacity)
-            : null,
-          date:
-            combineDateAndTime(editEventForm.date, editEventForm.time) || null,
-          registrationDeadline:
-            combineDateAndTime(
-              editEventForm.registrationDeadline,
-              editEventForm.registrationDeadlineTime,
-            ) || null,
-        }),
+        body: JSON.stringify(formStateToPayload(editEventForm)),
       });
       if (res.ok) {
+        setEditEventForm(createEmptyEventForm());
         setEditEventModal({ isOpen: false, event: null });
         setLifecycleFeedback({
           type: "success",
@@ -832,7 +804,10 @@ export function useAdminDashboard() {
     isSaving,
     settingsMsg,
     createEvent,
+    postCreateFeedback,
+    dismissPostCreateFeedback: () => setPostCreateFeedback(null),
     openEditEvent,
+    openDuplicateEvent,
     openCapacityOverride,
     handleSaveCapacityOverride,
     handleSaveEvent,
