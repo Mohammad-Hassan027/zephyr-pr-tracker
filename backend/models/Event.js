@@ -8,6 +8,16 @@ const eventSchema = new mongoose.Schema(
     venue: { type: String, default: "" },
     fee: { type: Number, default: 0 },
     date: { type: Date },
+    eventType: { type: String, default: "" },
+    category: { type: String, default: "" },
+    format: { type: String, default: "" },
+    prize: { type: String, default: "" },
+    teamSize: { type: String, default: "" },
+    registrationDeadline: { type: Date, default: null },
+    expectations: { type: String, default: "" },
+    rules: { type: String, default: "" },
+    perks: { type: String, default: "" },
+    contactInfo: { type: String, default: "" },
     capacity: { type: Number, default: null, min: 0 }, // null = unlimited
     /**
      * Atomic counter of currently approved registrations.

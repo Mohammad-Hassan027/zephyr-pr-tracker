@@ -173,6 +173,16 @@ router.post("/", requireClub, async (req, res, next) => {
       capacity,
       status,
       waitlistEnabled,
+      eventType,
+      category,
+      format,
+      prize,
+      teamSize,
+      registrationDeadline,
+      expectations,
+      rules,
+      perks,
+      contactInfo,
     } = req.body;
     if (!name || !slug) {
       throw new BadRequestError("Name and slug are required");
@@ -202,6 +212,16 @@ router.post("/", requireClub, async (req, res, next) => {
       venue: venue ? String(venue).trim() : "",
       fee: fee ? Number(fee) : 0,
       date: date ? new Date(date) : undefined,
+      eventType: eventType ? String(eventType).trim() : "",
+      category: category ? String(category).trim() : "",
+      format: format ? String(format).trim() : "",
+      prize: prize ? String(prize).trim() : "",
+      teamSize: teamSize ? String(teamSize).trim() : "",
+      registrationDeadline: registrationDeadline ? new Date(registrationDeadline) : null,
+      expectations: expectations ? String(expectations).trim() : "",
+      rules: rules ? String(rules).trim() : "",
+      perks: perks ? String(perks).trim() : "",
+      contactInfo: contactInfo ? String(contactInfo).trim() : "",
       capacity: parsedCapacity,
       waitlistEnabled: waitlistEnabled === undefined ? true : Boolean(waitlistEnabled),
       capacityHistory: [
@@ -243,6 +263,16 @@ router.put("/:id", requireClub, async (req, res, next) => {
       waitlistEnabled,
       capacityOverride,
       capacityReason,
+      eventType,
+      category,
+      format,
+      prize,
+      teamSize,
+      registrationDeadline,
+      expectations,
+      rules,
+      perks,
+      contactInfo,
     } = req.body;
 
     const event = await Event.findOne({ _id: id, club: req.auth.clubId });
@@ -256,6 +286,18 @@ router.put("/:id", requireClub, async (req, res, next) => {
     if (fee !== undefined) event.fee = Number(fee) || 0;
     if (date !== undefined) event.date = date ? new Date(date) : undefined;
     if (waitlistEnabled !== undefined) event.waitlistEnabled = Boolean(waitlistEnabled);
+    if (eventType !== undefined) event.eventType = String(eventType).trim();
+    if (category !== undefined) event.category = String(category).trim();
+    if (format !== undefined) event.format = String(format).trim();
+    if (prize !== undefined) event.prize = String(prize).trim();
+    if (teamSize !== undefined) event.teamSize = String(teamSize).trim();
+    if (registrationDeadline !== undefined) {
+      event.registrationDeadline = registrationDeadline ? new Date(registrationDeadline) : null;
+    }
+    if (expectations !== undefined) event.expectations = String(expectations).trim();
+    if (rules !== undefined) event.rules = String(rules).trim();
+    if (perks !== undefined) event.perks = String(perks).trim();
+    if (contactInfo !== undefined) event.contactInfo = String(contactInfo).trim();
 
     if (capacity !== undefined) {
       const parsedCapacity = parseCapacityInput(capacity);
