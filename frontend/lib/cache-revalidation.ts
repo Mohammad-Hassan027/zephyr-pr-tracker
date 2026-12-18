@@ -21,6 +21,7 @@ export function revalidatePublicCatalog(clubSlug?: string) {
       }
     }
 
+    revalidatePath("/events");
     revalidatePath("/clubs");
     revalidatePath("/events/[slug]", "page");
     revalidatePath("/register");

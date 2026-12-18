@@ -12,7 +12,7 @@ export default function Header({ showNav = false }: { showNav?: boolean }) {
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
 
-  const logoHref = showNav ? "/dashboard" : "/clubs";
+  const logoHref = showNav ? "/dashboard" : "/events";
 
   async function handleLogout() {
     setLoggingOut(true);
@@ -43,8 +43,9 @@ export default function Header({ showNav = false }: { showNav?: boolean }) {
 
   const navLinks = showNav
     ? [
-        { href: "/clubs", label: "Directory" },
-        { href: "/my-status", label: "Lookup" },
+        { href: "/events", label: "Events" },
+        { href: "/clubs", label: "Clubs" },
+        { href: "/my-status", label: "My Registrations" },
         { href: "/dashboard", label: "Participation" },
         { href: "/dashboard/leaderboard", label: "Leaderboard" },
         { href: "/admin", label: "Admin" },
@@ -52,12 +53,14 @@ export default function Header({ showNav = false }: { showNav?: boolean }) {
         { href: "/admin/audit", label: "Audit" },
       ]
     : [
-        { href: "/clubs", label: "Clubs Directory" },
-        { href: "/my-status", label: "Lookup Status" },
+        { href: "/events", label: "Events" },
+        { href: "/clubs", label: "Clubs" },
+        { href: "/my-status", label: "My Registrations" },
       ];
 
   const quickNav = [
-    { title: "Browse Clubs & Events", href: "/clubs", category: "Public" },
+    { title: "Browse Events Directory", href: "/events", category: "Public" },
+    { title: "Browse Clubs Directory", href: "/clubs", category: "Public" },
     { title: "Check Registration Status", href: "/my-status", category: "Student" },
     { title: "Club Admin Login", href: "/login", category: "Admin" },
     { title: "Register New Club", href: "/signup", category: "Admin" },
@@ -71,6 +74,14 @@ export default function Header({ showNav = false }: { showNav?: boolean }) {
       item.category.toLowerCase().includes(searchQuery.toLowerCase()) ||
       item.href.toLowerCase().includes(searchQuery.toLowerCase()),
   );
+
+  function isLinkActive(href: string) {
+    if (!pathname) return false;
+    if (href === "/events") {
+      return pathname === "/events" || pathname.startsWith("/events/");
+    }
+    return pathname === href;
+  }
 
   return (
     <>
@@ -91,17 +102,18 @@ export default function Header({ showNav = false }: { showNav?: boolean }) {
               </div>
             </Link>
 
-            <nav className="hidden items-center gap-1 md:flex">
+            <nav aria-label="Primary navigation" className="hidden items-center gap-1 md:flex">
               {navLinks.map((link) => {
-                const isActive = pathname === link.href;
+                const isActive = isLinkActive(link.href);
                 return (
                   <Link
                     key={link.href}
                     href={link.href}
-                    className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                    aria-current={isActive ? "page" : undefined}
+                    className={`rounded-md px-2.5 py-1.5 text-xs font-medium transition focus:outline-none focus:ring-2 focus:ring-brand-500/20 ${
                       isActive
-                        ? "bg-zinc-100 text-zinc-900 font-semibold"
-                        : "text-zinc-500 hover:bg-zinc-50 hover:text-zinc-900"
+                        ? "bg-zinc-900 text-white font-semibold shadow-subtle"
+                        : "text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900"
                     }`}
                   >
                     {link.label}
@@ -115,7 +127,7 @@ export default function Header({ showNav = false }: { showNav?: boolean }) {
             <button
               type="button"
               onClick={() => setSearchOpen(true)}
-              className="inline-flex min-h-9 min-w-0 items-center justify-center gap-1.5 rounded-lg border border-zinc-200 bg-zinc-50/70 px-2.5 py-1 text-xs text-zinc-500 transition hover:border-zinc-300 hover:bg-white hover:text-zinc-600 focus:outline-none focus:ring-2 focus:ring-brand-500/20"
+              className="inline-flex min-h-9 min-w-0 items-center justify-center gap-1.5 rounded-lg border border-zinc-200 bg-zinc-50/70 px-2.5 py-1 text-xs text-zinc-500 transition hover:border-zinc-300 hover:bg-white hover:text-zinc-700 focus:outline-none focus:ring-2 focus:ring-brand-500/20"
             >
               <span className="hidden sm:inline">Quick Jump</span>
               <span className="inline sm:hidden">Search</span>
@@ -143,16 +155,17 @@ export default function Header({ showNav = false }: { showNav?: boolean }) {
         </div>
 
         {/* Mobile Sub-Navigation */}
-        <div className="flex flex-wrap items-center gap-1.5 border-t border-zinc-100 px-3 py-2 md:hidden">
+        <nav aria-label="Mobile navigation" className="flex flex-wrap items-center gap-1.5 border-t border-zinc-100 px-3 py-2 md:hidden">
           {navLinks.map((link) => {
-            const isActive = pathname === link.href;
+            const isActive = isLinkActive(link.href);
             return (
               <Link
                 key={link.href}
                 href={link.href}
+                aria-current={isActive ? "page" : undefined}
                 className={`inline-flex min-h-9 items-center rounded-md px-2.5 py-1.5 text-xs font-medium transition focus:outline-none focus:ring-2 focus:ring-brand-500/20 ${
                   isActive
-                    ? "bg-zinc-900 text-white shadow-subtle"
+                    ? "bg-zinc-900 text-white font-semibold shadow-subtle"
                     : "text-zinc-600 hover:bg-zinc-100"
                 }`}
               >
@@ -160,7 +173,7 @@ export default function Header({ showNav = false }: { showNav?: boolean }) {
               </Link>
             );
           })}
-        </div>
+        </nav>
       </header>
 
       {/* ⌘K Command Palette Modal */}

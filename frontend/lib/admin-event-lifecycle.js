@@ -8,6 +8,7 @@ const VALID_LIFECYCLE_STATUSES = ["draft", "open", "closed", "completed"];
 const EVENT_MUTATION_QUERY_KEYS = [
   ["admin-events"],
   ["admin-stats"],
+  ["events-directory"],
   ["clubs-directory"],
   ["club-events"],
   ["public-event-detail"],

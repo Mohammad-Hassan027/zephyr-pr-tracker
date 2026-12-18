@@ -6,8 +6,9 @@ import { PUBLIC_CATALOG_TAG } from "@/lib/cache-revalidation";
 export const revalidate = 60;
 
 const STATIC_PUBLIC_ROUTES = [
-  { path: "/clubs", changeFrequency: "hourly", priority: 1 },
-  { path: "/register", changeFrequency: "hourly", priority: 0.9 },
+  { path: "/events", changeFrequency: "hourly", priority: 1 },
+  { path: "/clubs", changeFrequency: "hourly", priority: 0.9 },
+  { path: "/register", changeFrequency: "hourly", priority: 0.8 },
   { path: "/my-status", changeFrequency: "weekly", priority: 0.5 },
   { path: "/signup", changeFrequency: "monthly", priority: 0.4 },
 ] as const;

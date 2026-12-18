@@ -51,6 +51,12 @@ export default function ClubsSearch({
               <span className="font-mono text-xs text-zinc-400">
                 {initialClubs.length} {initialClubs.length === 1 ? "club" : "clubs"} · {totalEvents} events
               </span>
+              <Link
+                href="/events"
+                className="font-mono text-xs font-medium text-brand-600 hover:underline focus:outline-none focus:ring-2 focus:ring-brand-500/20 rounded"
+              >
+                Events Directory →
+              </Link>
             </div>
             <h1 className="page-title mt-2">Clubs &amp; Events</h1>
             <p className="page-subtitle">

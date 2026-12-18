@@ -115,8 +115,8 @@ export default function MyStatusPage() {
                 <p className="mt-1 text-xs text-zinc-500">
                   Double-check your email address and access token or explore active clubs to register.
                 </p>
-                <Link href="/clubs" className="btn-primary mt-4 text-xs">
-                  Explore Clubs &amp; Events →
+                <Link href="/events" className="btn-primary mt-4 text-xs">
+                  Explore Events →
                 </Link>
               </div>
             ) : (
