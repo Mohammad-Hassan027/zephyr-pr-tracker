@@ -452,6 +452,7 @@ async function runTests() {
     );
 
     for (const relPath of [
+      "app/events/page.tsx",
       "app/events/[slug]/page.tsx",
       "app/register/[clubSlug]/page.tsx",
       "app/clubs/page.tsx",
