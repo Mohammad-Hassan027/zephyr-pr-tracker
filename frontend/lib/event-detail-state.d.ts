@@ -20,7 +20,16 @@ export type EventDetailState = {
   remainingSpots: number | null;
   capacityPercentage: number;
   capacityLabel: string;
+  hasDescription: boolean;
+  hasVenue: boolean;
   descriptionText: string;
+  prizeLabel: string | null;
+  teamSizeLabel: string | null;
+  registrationDeadlineIso: string | null;
+  expectationsText: string | null;
+  rulesText: string | null;
+  perksText: string | null;
+  contactInfoText: string | null;
   registrationStatus: EventRegistrationStatus;
   registrationStatusLabel: string;
   registrationStatusDescription: string;

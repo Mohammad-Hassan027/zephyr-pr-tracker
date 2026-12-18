@@ -39,6 +39,10 @@ import {
   Settings,
   Users,
   Mail,
+  Globe,
+  ArrowUpDown,
+  Layers,
+  Award,
 } from "lucide-react";
 
 export const STATUS_CONFIG = {
@@ -140,4 +144,8 @@ export {
   Settings,
   Users,
   Mail,
+  Globe,
+  ArrowUpDown,
+  Layers,
+  Award,
 };

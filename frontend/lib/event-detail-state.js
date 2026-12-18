@@ -40,7 +40,16 @@ function getEventDetailState({
       remainingSpots: null,
       capacityPercentage: 0,
       capacityLabel: "Unlimited",
+      hasDescription: false,
+      hasVenue: false,
       descriptionText: "No description provided for this event.",
+      prizeLabel: null,
+      teamSizeLabel: null,
+      registrationDeadlineIso: null,
+      expectationsText: null,
+      rulesText: null,
+      perksText: null,
+      contactInfoText: null,
       registrationStatus: "closed",
       registrationStatusLabel: "Registration Closed",
       registrationStatusDescription: "This event could not be found.",
@@ -104,10 +113,30 @@ function getEventDetailState({
         : `${remainingSpots} of ${capacity} spots remaining`;
   }
 
-  const descriptionText =
+  const rawDescription =
     typeof event.description === "string" && event.description.trim()
       ? event.description.trim()
-      : "No description provided for this event.";
+      : "";
+  const hasDescription = Boolean(rawDescription);
+  const descriptionText =
+    rawDescription || "No description provided for this event.";
+  const hasVenue = Boolean(
+    typeof event.venue === "string" && event.venue.trim(),
+  );
+  const cleanOpt = (v) => (typeof v === "string" && v.trim() ? v.trim() : null);
+  const prizeLabel = cleanOpt(event.prize);
+  const teamSizeLabel = cleanOpt(event.teamSize);
+  const expectationsText = cleanOpt(event.expectations);
+  const rulesText = cleanOpt(event.rules);
+  const perksText = cleanOpt(event.perks);
+  const contactInfoText = cleanOpt(event.contactInfo);
+  const parsedDeadline = event.registrationDeadline
+    ? new Date(event.registrationDeadline)
+    : null;
+  const registrationDeadlineIso =
+    parsedDeadline && !Number.isNaN(parsedDeadline.getTime())
+      ? parsedDeadline.toISOString()
+      : null;
 
   const lifecycleStatus = event.status || "open";
   let registrationStatus;
@@ -191,7 +220,16 @@ function getEventDetailState({
     remainingSpots,
     capacityPercentage,
     capacityLabel,
+    hasDescription,
+    hasVenue,
     descriptionText,
+    prizeLabel,
+    teamSizeLabel,
+    registrationDeadlineIso,
+    expectationsText,
+    rulesText,
+    perksText,
+    contactInfoText,
     registrationStatus,
     registrationStatusLabel,
     registrationStatusDescription,
