@@ -15,6 +15,7 @@ export type EventItem = {
   venue?: string;
   fee?: number;
   date?: string | null;
+  registrationDeadline?: string | null;
   capacity?: number | null;
   approvedCount?: number;
   waitlistedCount?: number;

@@ -220,7 +220,9 @@ describe("Event Lifecycle & Expiration Suite", () => {
   });
 
   it("2a. Event create and update enforce publishing and field validation", async () => {
-    const futureDate = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+    const futureDate = new Date(
+      Date.now() + 30 * 24 * 60 * 60 * 1000,
+    ).toISOString();
     const sendPost = (payload) =>
       fetch(`${baseUrl}/events`, {
         method: "POST",
@@ -234,13 +236,20 @@ describe("Event Lifecycle & Expiration Suite", () => {
     const invalidPosts = [
       { name: "Invalid Slug", slug: "bad--slug", date: futureDate },
       { name: "Negative Fee", slug: "negative-fee", fee: -1, date: futureDate },
-      { name: "Invalid Type", slug: "invalid-type", eventType: "lecture", date: futureDate },
+      {
+        name: "Invalid Type",
+        slug: "invalid-type",
+        eventType: "lecture",
+        date: futureDate,
+      },
       { name: "Invalid Date", slug: "invalid-date", date: "not-a-date" },
       {
         name: "Late Deadline",
         slug: "late-deadline",
         date: futureDate,
-        registrationDeadline: new Date(Date.now() + 60 * 24 * 60 * 60 * 1000).toISOString(),
+        registrationDeadline: new Date(
+          Date.now() + 60 * 24 * 60 * 60 * 1000,
+        ).toISOString(),
       },
       { name: "Missing Publish Date", slug: "missing-publish-date" },
     ];
@@ -276,7 +285,8 @@ describe("Event Lifecycle & Expiration Suite", () => {
     assert.equal((await sendPut({ slug: "bad--slug" })).status, 400);
     assert.equal((await sendPut({ date: "not-a-date" })).status, 400);
     assert.equal(
-      (await sendPut({ date: new Date(Date.now() - 86400_000).toISOString() })).status,
+      (await sendPut({ date: new Date(Date.now() - 86400_000).toISOString() }))
+        .status,
       400,
     );
   });
@@ -501,7 +511,11 @@ describe("Event Lifecycle & Expiration Suite", () => {
     const eventsRes = await fetch(`${baseUrl}/events?club=beta-soc`);
     assert.equal(eventsRes.status, 200);
     const betaEvents = await eventsRes.json();
-    assert.deepEqual(betaEvents, [], "Empty club must return zero public events");
+    assert.deepEqual(
+      betaEvents,
+      [],
+      "Empty club must return zero public events",
+    );
 
     const basePayload = {
       studentName: "Empty Club Tester",
@@ -541,8 +555,14 @@ describe("Event Lifecycle & Expiration Suite", () => {
     });
     assert.equal(crossClubRes.status, 404);
 
-    const persistedCount = await Registration.countDocuments({ club: clubB._id });
-    assert.equal(persistedCount, 0, "Zero registrations may exist for an empty club");
+    const persistedCount = await Registration.countDocuments({
+      club: clubB._id,
+    });
+    assert.equal(
+      persistedCount,
+      0,
+      "Zero registrations may exist for an empty club",
+    );
   });
 
   it("11. Public GET /api/events/:slug populates club metadata, capacity status, and hides unapproved clubs", async () => {

@@ -13,6 +13,12 @@ import {
   type EventLifecycleAction,
   type EventMutationAction,
 } from "@/lib/admin-event-lifecycle";
+import {
+  combineDateAndTime,
+  splitDateAndTime,
+  validateEventFormInput,
+} from "@/lib/admin-event-form";
+import type { EventFormState } from "./modals/CreateEventModal";
 import type { EditEventFormState } from "./modals/EditEventModal";
 import type {
   CapacityHistoryEntry,
@@ -27,23 +33,16 @@ const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000";
 export function useAdminDashboard() {
   const queryClient = useQueryClient();
 
-  const [eventForm, setEventForm] = useState<{
-    name: string;
-    slug: string;
-    description: string;
-    venue: string;
-    fee: string;
-    date: string;
-    capacity: string;
-    status: "open" | "draft";
-    waitlistEnabled: boolean;
-  }>({
+  const [eventForm, setEventForm] = useState<EventFormState>({
     name: "",
     slug: "",
     description: "",
     venue: "",
     fee: "",
     date: "",
+    time: "",
+    registrationDeadline: "",
+    registrationDeadlineTime: "",
     capacity: "",
     status: "open",
     waitlistEnabled: true,
@@ -53,7 +52,9 @@ export function useAdminDashboard() {
     code: "",
     password: "",
   });
-  const [newPin, setNewPin] = useState<{ code: string; pin: string } | null>(null);
+  const [newPin, setNewPin] = useState<{ code: string; pin: string } | null>(
+    null,
+  );
   const [msg, setMsg] = useState("");
   const [showCreateEventModal, setShowCreateEventModal] = useState(false);
   const [isCreatingEvent, setIsCreatingEvent] = useState(false);
@@ -71,6 +72,9 @@ export function useAdminDashboard() {
     venue: "",
     fee: "",
     date: "",
+    time: "",
+    registrationDeadline: "",
+    registrationDeadlineTime: "",
     capacity: "",
     status: "open",
     waitlistEnabled: true,
@@ -139,7 +143,9 @@ export function useAdminDashboard() {
     promoteWaitlist: true,
     waitlistEnabled: true,
   });
-  const [capacityHistory, setCapacityHistory] = useState<CapacityHistoryEntry[]>([]);
+  const [capacityHistory, setCapacityHistory] = useState<
+    CapacityHistoryEntry[]
+  >([]);
   const [capacityLoading, setCapacityLoading] = useState(false);
   const [capacitySaving, setCapacitySaving] = useState(false);
   const [capacityMsg, setCapacityMsg] = useState<{
@@ -152,19 +158,27 @@ export function useAdminDashboard() {
   const { data: club = null } = useQuery<ClubInfo | null>({
     queryKey: ["admin-club"],
     queryFn: ({ signal }) =>
-      fetch("/api/admin/club", { signal }).then((r) => (r.ok ? r.json() : null)),
+      fetch("/api/admin/club", { signal }).then((r) =>
+        r.ok ? r.json() : null,
+      ),
   });
 
   const { data: members = [] } = useQuery<Member[]>({
     queryKey: ["admin-members"],
     queryFn: ({ signal }) =>
-      fetch("/api/admin/members", { signal }).then((r) => (r.ok ? r.json() : [])),
+      fetch("/api/admin/members", { signal }).then((r) =>
+        r.ok ? r.json() : [],
+      ),
   });
 
-  const { data: events = [], isFetching: isFetchingEvents } = useQuery<EventItem[]>({
+  const { data: events = [], isFetching: isFetchingEvents } = useQuery<
+    EventItem[]
+  >({
     queryKey: ["admin-events"],
     queryFn: ({ signal }) =>
-      fetch("/api/admin/events", { signal }).then((r) => (r.ok ? r.json() : [])),
+      fetch("/api/admin/events", { signal }).then((r) =>
+        r.ok ? r.json() : [],
+      ),
   });
 
   const { data: statsData = [] } = useQuery<EventStat[]>({
@@ -184,7 +198,10 @@ export function useAdminDashboard() {
   const { data: reconciliationAlertData } = useQuery({
     queryKey: ["admin-reconciliation-alert-count"],
     queryFn: () =>
-      getAdminReconciliationQueue({ status: "reconciliation_required", limit: 1 }),
+      getAdminReconciliationQueue({
+        status: "reconciliation_required",
+        limit: 1,
+      }),
     staleTime: 15_000,
   });
 
@@ -205,11 +222,12 @@ export function useAdminDashboard() {
       ? reconciliationAlertData.pagination.total
       : null;
 
-  const notificationAlertCount: number | null = notificationOutboxAlertData?.counts
-    ? (notificationOutboxAlertData.counts.pending ?? 0) +
-      (notificationOutboxAlertData.counts.failed ?? 0) +
-      (notificationOutboxAlertData.counts.dead_letter ?? 0)
-    : null;
+  const notificationAlertCount: number | null =
+    notificationOutboxAlertData?.counts
+      ? (notificationOutboxAlertData.counts.pending ?? 0) +
+        (notificationOutboxAlertData.counts.failed ?? 0) +
+        (notificationOutboxAlertData.counts.dead_letter ?? 0)
+      : null;
 
   const stats: Record<string, number> = {};
   const eventStatsMap: Record<string, EventStat> = {};
@@ -234,6 +252,15 @@ export function useAdminDashboard() {
   async function createEvent(e: React.FormEvent): Promise<boolean> {
     e.preventDefault();
     setMsg("");
+    const validation = validateEventFormInput(eventForm, {
+      existingEvents: events,
+    });
+    if (!validation.valid) {
+      setMsg(
+        Object.values(validation.fieldErrors)[0] || "Review the event details.",
+      );
+      return false;
+    }
     setIsCreatingEvent(true);
     try {
       const res = await fetch("/api/admin/events", {
@@ -243,6 +270,12 @@ export function useAdminDashboard() {
           ...eventForm,
           fee: eventForm.fee ? Number(eventForm.fee) : 0,
           capacity: eventForm.capacity ? Number(eventForm.capacity) : null,
+          date: combineDateAndTime(eventForm.date, eventForm.time) || null,
+          registrationDeadline:
+            combineDateAndTime(
+              eventForm.registrationDeadline,
+              eventForm.registrationDeadlineTime,
+            ) || null,
         }),
       });
       if (res.ok) {
@@ -253,6 +286,9 @@ export function useAdminDashboard() {
           venue: "",
           fee: "",
           date: "",
+          time: "",
+          registrationDeadline: "",
+          registrationDeadlineTime: "",
           capacity: "",
           status: "open",
           waitlistEnabled: true,
@@ -273,12 +309,17 @@ export function useAdminDashboard() {
 
   function openEditEvent(ev: EventItem) {
     setEditEventError(null);
+    const eventDate = splitDateAndTime(ev.date);
+    const registrationDeadline = splitDateAndTime(ev.registrationDeadline);
     setEditEventForm({
       name: ev.name,
       description: ev.description || "",
       venue: ev.venue || "",
       fee: ev.fee !== undefined ? String(ev.fee) : "0",
-      date: ev.date ? new Date(ev.date).toISOString().split("T")[0] : "",
+      date: eventDate.date,
+      time: eventDate.time,
+      registrationDeadline: registrationDeadline.date,
+      registrationDeadlineTime: registrationDeadline.time,
       capacity:
         ev.capacity !== null && ev.capacity !== undefined
           ? String(ev.capacity)
@@ -345,7 +386,9 @@ export function useAdminDashboard() {
         : Number(capacityForm.capacity.trim());
     if (
       parsedCap !== null &&
-      (!Number.isFinite(parsedCap) || !Number.isInteger(parsedCap) || parsedCap < 0)
+      (!Number.isFinite(parsedCap) ||
+        !Number.isInteger(parsedCap) ||
+        parsedCap < 0)
     ) {
       setCapacityMsg({
         type: "error",
@@ -411,6 +454,16 @@ export function useAdminDashboard() {
   async function handleSaveEvent(e: React.FormEvent) {
     e.preventDefault();
     if (!editEventModal.event?._id) return;
+    const validation = validateEventFormInput(
+      { ...editEventForm, slug: editEventModal.event.slug },
+      { existingEvents: events, currentEventId: editEventModal.event._id },
+    );
+    if (!validation.valid) {
+      setEditEventError(
+        Object.values(validation.fieldErrors)[0] || "Review the event details.",
+      );
+      return;
+    }
     setIsSavingEvent(true);
     setEditEventError(null);
     try {
@@ -420,7 +473,16 @@ export function useAdminDashboard() {
         body: JSON.stringify({
           ...editEventForm,
           fee: editEventForm.fee ? Number(editEventForm.fee) : 0,
-          capacity: editEventForm.capacity ? Number(editEventForm.capacity) : null,
+          capacity: editEventForm.capacity
+            ? Number(editEventForm.capacity)
+            : null,
+          date:
+            combineDateAndTime(editEventForm.date, editEventForm.time) || null,
+          registrationDeadline:
+            combineDateAndTime(
+              editEventForm.registrationDeadline,
+              editEventForm.registrationDeadlineTime,
+            ) || null,
         }),
       });
       if (res.ok) {
@@ -587,11 +649,14 @@ export function useAdminDashboard() {
   async function handleSaveMember(e: React.FormEvent) {
     e.preventDefault();
     if (!editMemberModal.member?._id) return;
-    const res = await fetch(`/api/admin/members/${editMemberModal.member._id}`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: editMemberName }),
-    });
+    const res = await fetch(
+      `/api/admin/members/${editMemberModal.member._id}`,
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: editMemberName }),
+      },
+    );
     if (res.ok) {
       setEditMemberModal({ isOpen: false, member: null });
       queryClient.invalidateQueries({ queryKey: ["admin-members"] });
@@ -604,7 +669,9 @@ export function useAdminDashboard() {
   async function handleResetPin(m: Member) {
     if (!m._id) return;
     if (!confirm(`Generate a new PIN for ${m.name} (${m.code})?`)) return;
-    const res = await fetch(`/api/admin/members/${m._id}/reset-pin`, { method: "POST" });
+    const res = await fetch(`/api/admin/members/${m._id}/reset-pin`, {
+      method: "POST",
+    });
     const body = await res.json();
     if (res.ok) {
       setResetPinResult({ name: m.name, code: m.code, pin: body.pin });
@@ -615,8 +682,15 @@ export function useAdminDashboard() {
 
   async function handleDeleteMember(m: Member) {
     if (!m._id) return;
-    if (!confirm(`Are you sure you want to remove ${m.name} (${m.code}) from PR members?`)) return;
-    const res = await fetch(`/api/admin/members/${m._id}`, { method: "DELETE" });
+    if (
+      !confirm(
+        `Are you sure you want to remove ${m.name} (${m.code}) from PR members?`,
+      )
+    )
+      return;
+    const res = await fetch(`/api/admin/members/${m._id}`, {
+      method: "DELETE",
+    });
     if (res.ok) {
       queryClient.invalidateQueries({ queryKey: ["admin-members"] });
     } else {
@@ -640,7 +714,10 @@ export function useAdminDashboard() {
     setSettingsMsg(null);
 
     if (settingsForm.newPassword && !settingsForm.currentPassword) {
-      setSettingsMsg({ type: "error", text: "Current password is required to set a new password." });
+      setSettingsMsg({
+        type: "error",
+        text: "Current password is required to set a new password.",
+      });
       return;
     }
 
@@ -660,12 +737,18 @@ export function useAdminDashboard() {
       });
       const body = await res.json();
       if (res.ok) {
-        setSettingsMsg({ type: "success", text: "Profile updated successfully." });
+        setSettingsMsg({
+          type: "success",
+          text: "Profile updated successfully.",
+        });
         queryClient.invalidateQueries({ queryKey: ["admin-club"] });
         queryClient.invalidateQueries({ queryKey: ["clubs-directory"] });
         setTimeout(() => setShowSettingsModal(false), 1500);
       } else {
-        setSettingsMsg({ type: "error", text: body.error || "Failed to save changes." });
+        setSettingsMsg({
+          type: "error",
+          text: body.error || "Failed to save changes.",
+        });
       }
     } finally {
       setIsSaving(false);
@@ -718,11 +801,10 @@ export function useAdminDashboard() {
     setLifecycleFeedback,
     lifecycleConfirm: {
       ...lifecycleConfirm,
-      event:
-        lifecycleConfirm.event?._id
-          ? events.find((item) => item._id === lifecycleConfirm.event?._id) ||
-            lifecycleConfirm.event
-          : lifecycleConfirm.event,
+      event: lifecycleConfirm.event?._id
+        ? events.find((item) => item._id === lifecycleConfirm.event?._id) ||
+          lifecycleConfirm.event
+        : lifecycleConfirm.event,
     },
     requestLifecycleAction,
     requestWaitlistToggle,

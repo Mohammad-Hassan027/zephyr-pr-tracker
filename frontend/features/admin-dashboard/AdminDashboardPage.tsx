@@ -190,7 +190,8 @@ function AdminDashboardContent() {
                   Registration Verification Queue
                 </h2>
                 <p className="text-xs text-zinc-500">
-                  Review payment proofs, resolve duplicate flags, and approve or request corrections.
+                  Review payment proofs, resolve duplicate flags, and approve or
+                  request corrections.
                 </p>
               </div>
               <Link
@@ -285,6 +286,7 @@ function AdminDashboardContent() {
           isOpen={showCreateEventModal}
           onClose={() => setShowCreateEventModal(false)}
           eventForm={eventForm}
+          existingEvents={events}
           onEventFormChange={setEventForm}
           onCreateEvent={createEvent}
           errorMsg={msg}
@@ -294,6 +296,7 @@ function AdminDashboardContent() {
         <EditEventModal
           isOpen={editEventModal.isOpen}
           event={editEventModal.event}
+          existingEvents={events}
           editEventForm={editEventForm}
           onEditEventFormChange={setEditEventForm}
           onClose={() => setEditEventModal({ isOpen: false, event: null })}
