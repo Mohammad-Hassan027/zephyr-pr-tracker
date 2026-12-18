@@ -138,8 +138,8 @@ export default async function EventDetailPage({
               <Link href={retryHref} className="btn-primary px-4 py-2 text-xs">
                 Retry
               </Link>
-              <Link href="/clubs" className="btn-secondary px-4 py-2 text-xs">
-                Browse All Clubs
+              <Link href="/events" className="btn-secondary px-4 py-2 text-xs">
+                Browse All Events
               </Link>
             </div>
           </div>

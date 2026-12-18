@@ -17,7 +17,7 @@ export default function EventNotFound() {
             This event does not exist, has ended, or is no longer open for public registration.
           </p>
           <div className="flex flex-col justify-center gap-2 pt-2 sm:flex-row">
-            <Link href="/clubs" className="btn-primary">
+            <Link href="/events" className="btn-primary">
               Browse Open Events
             </Link>
             <Link href="/my-status" className="btn-secondary">

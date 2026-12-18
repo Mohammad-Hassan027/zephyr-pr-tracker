@@ -39,8 +39,8 @@ export default function EventDetailError({
             >
               Try Again
             </button>
-            <Link href="/clubs" className="btn-secondary">
-              Browse Clubs
+            <Link href="/events" className="btn-secondary">
+              Back to Events
             </Link>
           </div>
         </div>
