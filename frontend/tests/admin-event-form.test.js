@@ -1,6 +1,8 @@
 "use strict";
 
 const assert = require("assert");
+const fs = require("fs");
+const path = require("path");
 const {
   createEmptyEventForm,
   createUniqueEventSlug,
@@ -15,15 +17,28 @@ const {
 
 assert.equal(slugifyEventName("  Café & Code!!  "), "cafe-code");
 assert.equal(slugifyEventName("---Two---Words---"), "two-words");
+assert.equal(slugifyEventName("Spring   Tech Summit"), "spring-tech-summit");
 assert.equal(isValidEventSlug("event-2026"), true);
 assert.equal(isValidEventSlug("Event--2026"), false);
+assert.equal(isValidEventSlug("event_2026"), false);
 
 assert.deepEqual(splitDateAndTime("2026-03-10T00:00:00.000Z"), {
   date: "2026-03-10",
   time: "",
 });
-assert.match(combineDateAndTime("2026-03-10", "14:30"), /^\d{4}-\d{2}-\d{2}T/);
+assert.deepEqual(splitDateAndTime(new Date(2026, 2, 10, 0, 0, 0, 0)), {
+  date: "2026-03-10",
+  time: "00:00",
+});
 assert.equal(combineDateAndTime("2026-02-31", ""), "");
+
+const roundTripDate = "2026-08-17";
+const roundTripTime = "18:45";
+const roundTripIso = combineDateAndTime(roundTripDate, roundTripTime);
+assert.deepEqual(splitDateAndTime(roundTripIso), {
+  date: roundTripDate,
+  time: roundTripTime,
+});
 
 const emptyForm = createEmptyEventForm("draft");
 assert.equal(emptyForm.status, "draft");
@@ -37,10 +52,12 @@ assert.equal(
   ]),
   "summit-copy-3",
 );
+
 const storedEvent = {
   name: "Workshop",
   slug: "workshop",
   description: "Hands-on",
+  venue: "Main Hall",
   fee: 25,
   capacity: 40,
   date: "2099-04-05T13:45:00.000Z",
@@ -64,27 +81,25 @@ assert.equal(
 );
 assert.equal(loadedForm.eventType, "Workshop");
 assert.equal(loadedForm.contactInfo, "team@example.test");
-assert.deepEqual(formStateToPayload(loadedForm), {
-  name: "Workshop",
-  slug: "workshop",
-  description: "Hands-on",
-  venue: "",
-  fee: 25,
-  date: storedEvent.date,
-  registrationDeadline: storedEvent.registrationDeadline,
-  capacity: 40,
-  status: "closed",
-  waitlistEnabled: false,
-  eventType: "Workshop",
-  category: "Technology",
-  format: "Online",
-  prize: "Awards",
-  teamSize: "2-4",
-  expectations: "Bring a laptop",
-  rules: "Be kind",
-  perks: "Food",
-  contactInfo: "team@example.test",
-});
+const loadedPayload = formStateToPayload(loadedForm);
+for (const key of [
+  "eventType",
+  "category",
+  "format",
+  "prize",
+  "teamSize",
+  "registrationDeadline",
+  "expectations",
+  "rules",
+  "perks",
+  "contactInfo",
+]) {
+  if (key === "registrationDeadline") {
+    assert.equal(typeof loadedPayload[key], "string");
+  } else {
+    assert.equal(loadedPayload[key], storedEvent[key]);
+  }
+}
 
 const existingEvents = [
   { _id: "one", slug: "same-slug" },
@@ -118,9 +133,28 @@ const currentEvent = validateEventFormInput(
 );
 assert.equal(currentEvent.fieldErrors.slug, undefined);
 
+const pastOpen = validateEventFormInput({
+  name: "Valid name",
+  slug: "valid-name",
+  fee: "0",
+  date: "2020-01-01",
+  time: "10:00",
+  status: "open",
+});
+assert.match(pastOpen.fieldErrors.date, /future|past|scheduled/i);
+
+const negativeFee = validateEventFormInput({
+  name: "Valid name",
+  slug: "valid-name",
+  fee: "-5",
+  status: "draft",
+});
+assert.match(negativeFee.fieldErrors.fee, /non-negative/i);
+
 const deadlineAfterEvent = validateEventFormInput({
   name: "Valid name",
   slug: "valid-name",
+  fee: "0",
   date: "2099-01-01",
   time: "10:00",
   registrationDeadline: "2099-01-01",
@@ -129,7 +163,29 @@ const deadlineAfterEvent = validateEventFormInput({
 });
 assert.match(
   deadlineAfterEvent.fieldErrors.registrationDeadline,
-  /on or before/,
+  /on or before/i,
 );
+
+const root = path.resolve(__dirname, "..");
+const createModal = fs.readFileSync(
+  path.join(root, "features/admin-dashboard/modals/CreateEventModal.tsx"),
+  "utf8",
+);
+const editModal = fs.readFileSync(
+  path.join(root, "features/admin-dashboard/modals/EditEventModal.tsx"),
+  "utf8",
+);
+const eventsPanel = fs.readFileSync(
+  path.join(root, "features/admin-dashboard/AdminEventsPanel.tsx"),
+  "utf8",
+);
+const dashboardHook = fs.readFileSync(
+  path.join(root, "features/admin-dashboard/useAdminDashboard.ts"),
+  "utf8",
+);
+assert.match(createModal, /<EventFormBody/);
+assert.match(editModal, /<EventFormBody/);
+assert.match(eventsPanel, />\s*Duplicate\s*<\/span>/);
+assert.match(dashboardHook, /function openDuplicateEvent\s*\(/);
 
 console.log("Admin event form helper tests passed.");

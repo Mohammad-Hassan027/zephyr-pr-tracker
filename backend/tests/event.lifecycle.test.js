@@ -272,6 +272,81 @@ describe("Event Lifecycle & Expiration Suite", () => {
     assert.equal(normalizedEvent.category, "Technology");
     assert.equal(normalizedEvent.format, "Online");
 
+    const registrationDeadline = new Date(
+      Date.now() + 20 * 24 * 60 * 60 * 1000,
+    ).toISOString();
+    const createPayload = {
+      name: "Full Event Details",
+      slug: "full-event-details",
+      description: "A complete event",
+      fee: 150,
+      date: futureDate,
+      registrationDeadline,
+      capacity: 80,
+      status: "open",
+      waitlistEnabled: true,
+      eventType: "Workshop",
+      category: "Technology",
+      format: "Online",
+      prize: "Cash awards",
+      teamSize: "2-4",
+      expectations: "Bring a laptop",
+      rules: "Follow the code of conduct",
+      perks: "Lunch and swag",
+      contactInfo: "host@example.test",
+    };
+    const createdResponse = await sendPost(createPayload);
+    assert.equal(createdResponse.status, 201);
+    const createdEvent = await createdResponse.json();
+
+    const createdFields = {
+      eventType: "Workshop",
+      category: "Technology",
+      format: "Online",
+      prize: "Cash awards",
+      teamSize: "2-4",
+      registrationDeadline,
+      expectations: "Bring a laptop",
+      rules: "Follow the code of conduct",
+      perks: "Lunch and swag",
+      contactInfo: "host@example.test",
+    };
+    for (const [field, value] of Object.entries(createdFields)) {
+      if (field === "registrationDeadline") {
+        assert.equal(new Date(createdEvent[field]).toISOString(), value);
+      } else {
+        assert.equal(createdEvent[field], value);
+      }
+    }
+
+    const publicListResponse = await fetch(`${baseUrl}/events?club=alpha-tech`);
+    assert.equal(publicListResponse.status, 200);
+    const publicEvents = await publicListResponse.json();
+    const listedEvent = publicEvents.find(
+      (event) => event.slug === "full-event-details",
+    );
+    assert.ok(listedEvent, "Created event should appear in public listing");
+    for (const [field, value] of Object.entries(createdFields)) {
+      if (field === "registrationDeadline") {
+        assert.equal(new Date(listedEvent[field]).toISOString(), value);
+      } else {
+        assert.equal(listedEvent[field], value);
+      }
+    }
+
+    const publicDetailResponse = await fetch(
+      `${baseUrl}/events/full-event-details?club=alpha-tech`,
+    );
+    assert.equal(publicDetailResponse.status, 200);
+    const publicDetail = await publicDetailResponse.json();
+    for (const [field, value] of Object.entries(createdFields)) {
+      if (field === "registrationDeadline") {
+        assert.equal(new Date(publicDetail[field]).toISOString(), value);
+      } else {
+        assert.equal(publicDetail[field], value);
+      }
+    }
+
     const sendPut = (payload) =>
       fetch(`${baseUrl}/events/${futureOpenEvent._id}`, {
         method: "PUT",
@@ -284,11 +359,87 @@ describe("Event Lifecycle & Expiration Suite", () => {
     assert.equal((await sendPut({ fee: -1 })).status, 400);
     assert.equal((await sendPut({ slug: "bad--slug" })).status, 400);
     assert.equal((await sendPut({ date: "not-a-date" })).status, 400);
+    assert.equal((await sendPut({ status: "open", date: null })).status, 400);
+    assert.equal(
+      (
+        await sendPut({
+          date: futureDate,
+          registrationDeadline: new Date(
+            Date.now() + 60 * 24 * 60 * 60 * 1000,
+          ).toISOString(),
+        })
+      ).status,
+      400,
+    );
     assert.equal(
       (await sendPut({ date: new Date(Date.now() - 86400_000).toISOString() }))
         .status,
       400,
     );
+
+    const updatePayload = {
+      name: "Updated Full Event Details",
+      slug: "updated-full-event-details",
+      date: futureDate,
+      registrationDeadline,
+      fee: 175,
+      capacity: 90,
+      status: "open",
+      eventType: "Competition",
+      category: "Gaming",
+      format: "Offline",
+      prize: "Updated prize",
+      teamSize: "1-6",
+      expectations: "Updated expectations",
+      rules: "Updated rules",
+      perks: "Updated perks",
+      contactInfo: "updated-host@example.test",
+    };
+    const persistedUpdateResponse = await fetch(
+      `${baseUrl}/events/${createdEvent._id}`,
+      {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${clubAToken}`,
+        },
+        body: JSON.stringify(updatePayload),
+      },
+    );
+    assert.equal(persistedUpdateResponse.status, 200);
+    const persistedUpdate = await persistedUpdateResponse.json();
+    const updateFields = {
+      eventType: "Competition",
+      category: "Gaming",
+      format: "Offline",
+      prize: "Updated prize",
+      teamSize: "1-6",
+      registrationDeadline,
+      expectations: "Updated expectations",
+      rules: "Updated rules",
+      perks: "Updated perks",
+      contactInfo: "updated-host@example.test",
+    };
+    for (const [field, value] of Object.entries(updateFields)) {
+      if (field === "registrationDeadline") {
+        assert.equal(new Date(persistedUpdate[field]).toISOString(), value);
+      } else {
+        assert.equal(persistedUpdate[field], value);
+      }
+    }
+
+    const updatedPublicDetail = await fetch(
+      `${baseUrl}/events/updated-full-event-details?club=alpha-tech`,
+    );
+    assert.equal(updatedPublicDetail.status, 200);
+    const updatedPublicData = await updatedPublicDetail.json();
+    for (const [field, value] of Object.entries(updateFields)) {
+      if (field === "registrationDeadline") {
+        assert.equal(new Date(updatedPublicData[field]).toISOString(), value);
+      } else {
+        assert.equal(updatedPublicData[field], value);
+      }
+    }
   });
 
   it("3. Public lookup GET /api/events/:slug rejects expired or non-public events with 404", async () => {
