@@ -20,6 +20,58 @@ import {
 
 const router = Router();
 
+const EVENT_TYPES = ["Competition", "Workshop", "Fest", "Social", "Other"];
+const EVENT_CATEGORIES = [
+  "Technology",
+  "Sports",
+  "Gaming",
+  "Culture",
+  "Business",
+  "Creative",
+  "Other",
+];
+const EVENT_FORMATS = ["Online", "Offline"];
+const EVENT_SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+function parseOptionalDate(value, fieldName) {
+  if (value === undefined || value === null || value === "") return null;
+  const isSupportedInput =
+    value instanceof Date || typeof value === "string" || typeof value === "number";
+  const parsed = isSupportedInput ? new Date(value) : null;
+  if (!parsed || Number.isNaN(parsed.getTime())) {
+    throw new BadRequestError(`${fieldName} must be a valid date`);
+  }
+  return parsed;
+}
+
+function parseFee(value) {
+  if (value === undefined || value === null || value === "") return 0;
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed) || parsed < 0) {
+    throw new BadRequestError("Fee must be a non-negative number");
+  }
+  return parsed;
+}
+
+function normalizeEventOption(value, allowedValues, fieldName) {
+  if (value === undefined || value === null || String(value).trim() === "") return "";
+  const normalized = String(value).trim().toLowerCase();
+  const canonical = allowedValues.find((option) => option.toLowerCase() === normalized);
+  if (!canonical) {
+    throw new BadRequestError(`Invalid ${fieldName}. Allowed: ${allowedValues.join(", ")}`);
+  }
+  return canonical;
+}
+
+function validateEventSchedule({ status, date, registrationDeadline }) {
+  if (date && registrationDeadline && registrationDeadline > date) {
+    throw new BadRequestError("Registration deadline must be on or before the event date");
+  }
+  if (status === "open" && (!date || date.getTime() <= Date.now())) {
+    throw new BadRequestError("Open events require a future event date");
+  }
+}
+
 function parseCapacityInput(rawCapacity) {
   if (rawCapacity === undefined) return undefined;
   if (rawCapacity === null || rawCapacity === "") return null;
@@ -184,8 +236,13 @@ router.post("/", requireClub, async (req, res, next) => {
       perks,
       contactInfo,
     } = req.body;
-    if (!name || !slug) {
+    if (!String(name ?? "").trim() || !String(slug ?? "").trim()) {
       throw new BadRequestError("Name and slug are required");
+    }
+
+    const normalizedSlug = String(slug).trim().toLowerCase();
+    if (!EVENT_SLUG_PATTERN.test(normalizedSlug)) {
+      throw new BadRequestError("Slug must contain lowercase letters, numbers, and single hyphens only");
     }
 
     const clubId = req.auth.clubId;
@@ -204,20 +261,31 @@ router.post("/", requireClub, async (req, res, next) => {
 
     const parsedCapacity =
       capacity === undefined ? null : parseCapacityInput(capacity);
+    const parsedFee = parseFee(fee);
+    const parsedDate = parseOptionalDate(date, "Date");
+    const parsedDeadline = parseOptionalDate(registrationDeadline, "Registration deadline");
+    const normalizedEventType = normalizeEventOption(eventType, EVENT_TYPES, "event type");
+    const normalizedCategory = normalizeEventOption(category, EVENT_CATEGORIES, "category");
+    const normalizedFormat = normalizeEventOption(format, EVENT_FORMATS, "format");
+    validateEventSchedule({
+      status: initialStatus,
+      date: parsedDate,
+      registrationDeadline: parsedDeadline,
+    });
 
     const event = await Event.create({
-      name,
-      slug: String(slug).trim().toLowerCase(),
+      name: String(name).trim(),
+      slug: normalizedSlug,
       description: description ? String(description).trim() : "",
       venue: venue ? String(venue).trim() : "",
-      fee: fee ? Number(fee) : 0,
-      date: date ? new Date(date) : undefined,
-      eventType: eventType ? String(eventType).trim() : "",
-      category: category ? String(category).trim() : "",
-      format: format ? String(format).trim() : "",
+      fee: parsedFee,
+      date: parsedDate || undefined,
+      eventType: normalizedEventType,
+      category: normalizedCategory,
+      format: normalizedFormat,
       prize: prize ? String(prize).trim() : "",
       teamSize: teamSize ? String(teamSize).trim() : "",
-      registrationDeadline: registrationDeadline ? new Date(registrationDeadline) : null,
+      registrationDeadline: parsedDeadline,
       expectations: expectations ? String(expectations).trim() : "",
       rules: rules ? String(rules).trim() : "",
       perks: perks ? String(perks).trim() : "",
@@ -254,6 +322,7 @@ router.put("/:id", requireClub, async (req, res, next) => {
     const { id } = req.params;
     const {
       name,
+      slug,
       description,
       venue,
       fee,
@@ -280,19 +349,43 @@ router.put("/:id", requireClub, async (req, res, next) => {
       throw new NotFoundError("Event not found");
     }
 
-    if (name) event.name = String(name).trim();
+    const nextName = name ? String(name).trim() : event.name;
+    const normalizedSlug = slug === undefined
+      ? event.slug
+      : String(slug ?? "").trim().toLowerCase();
+    if (!EVENT_SLUG_PATTERN.test(normalizedSlug)) {
+      throw new BadRequestError("Slug must contain lowercase letters, numbers, and single hyphens only");
+    }
+    const nextDate = date === undefined ? event.date || null : parseOptionalDate(date, "Date");
+    const nextDeadline = registrationDeadline === undefined
+      ? event.registrationDeadline || null
+      : parseOptionalDate(registrationDeadline, "Registration deadline");
+    const nextStatus = status === undefined
+      ? event.status
+      : String(status).trim().toLowerCase();
+    if (!["draft", "open", "closed", "completed"].includes(nextStatus)) {
+      throw new BadRequestError("Invalid status. Allowed: draft, open, closed, completed");
+    }
+    validateEventSchedule({
+      status: nextStatus,
+      date: nextDate,
+      registrationDeadline: nextDeadline,
+    });
+
+    if (name) event.name = nextName;
+    if (slug !== undefined) event.slug = normalizedSlug;
     if (description !== undefined) event.description = String(description).trim();
     if (venue !== undefined) event.venue = String(venue).trim();
-    if (fee !== undefined) event.fee = Number(fee) || 0;
-    if (date !== undefined) event.date = date ? new Date(date) : undefined;
+    if (fee !== undefined) event.fee = parseFee(fee);
+    if (date !== undefined) event.date = nextDate || undefined;
     if (waitlistEnabled !== undefined) event.waitlistEnabled = Boolean(waitlistEnabled);
-    if (eventType !== undefined) event.eventType = String(eventType).trim();
-    if (category !== undefined) event.category = String(category).trim();
-    if (format !== undefined) event.format = String(format).trim();
+    if (eventType !== undefined) event.eventType = normalizeEventOption(eventType, EVENT_TYPES, "event type");
+    if (category !== undefined) event.category = normalizeEventOption(category, EVENT_CATEGORIES, "category");
+    if (format !== undefined) event.format = normalizeEventOption(format, EVENT_FORMATS, "format");
     if (prize !== undefined) event.prize = String(prize).trim();
     if (teamSize !== undefined) event.teamSize = String(teamSize).trim();
     if (registrationDeadline !== undefined) {
-      event.registrationDeadline = registrationDeadline ? new Date(registrationDeadline) : null;
+      event.registrationDeadline = nextDeadline;
     }
     if (expectations !== undefined) event.expectations = String(expectations).trim();
     if (rules !== undefined) event.rules = String(rules).trim();
@@ -345,11 +438,7 @@ router.put("/:id", requireClub, async (req, res, next) => {
     }
 
     if (status !== undefined) {
-      const normStatus = String(status).trim().toLowerCase();
-      if (!["draft", "open", "closed", "completed"].includes(normStatus)) {
-        throw new BadRequestError("Invalid status. Allowed: draft, open, closed, completed");
-      }
-      event.status = normStatus;
+      event.status = nextStatus;
     }
 
     await event.save();

@@ -219,6 +219,68 @@ describe("Event Lifecycle & Expiration Suite", () => {
     );
   });
 
+  it("2a. Event create and update enforce publishing and field validation", async () => {
+    const futureDate = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+    const sendPost = (payload) =>
+      fetch(`${baseUrl}/events`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${clubAToken}`,
+        },
+        body: JSON.stringify(payload),
+      });
+
+    const invalidPosts = [
+      { name: "Invalid Slug", slug: "bad--slug", date: futureDate },
+      { name: "Negative Fee", slug: "negative-fee", fee: -1, date: futureDate },
+      { name: "Invalid Type", slug: "invalid-type", eventType: "lecture", date: futureDate },
+      { name: "Invalid Date", slug: "invalid-date", date: "not-a-date" },
+      {
+        name: "Late Deadline",
+        slug: "late-deadline",
+        date: futureDate,
+        registrationDeadline: new Date(Date.now() + 60 * 24 * 60 * 60 * 1000).toISOString(),
+      },
+      { name: "Missing Publish Date", slug: "missing-publish-date" },
+    ];
+    for (const payload of invalidPosts) {
+      const response = await sendPost(payload);
+      assert.equal(response.status, 400, `${payload.name} should be rejected`);
+    }
+
+    const normalizedResponse = await sendPost({
+      name: "Canonical Options",
+      slug: "canonical-options",
+      status: "draft",
+      eventType: "wOrKsHoP",
+      category: "technology",
+      format: "online",
+    });
+    assert.equal(normalizedResponse.status, 201);
+    const normalizedEvent = await normalizedResponse.json();
+    assert.equal(normalizedEvent.eventType, "Workshop");
+    assert.equal(normalizedEvent.category, "Technology");
+    assert.equal(normalizedEvent.format, "Online");
+
+    const sendPut = (payload) =>
+      fetch(`${baseUrl}/events/${futureOpenEvent._id}`, {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${clubAToken}`,
+        },
+        body: JSON.stringify(payload),
+      });
+    assert.equal((await sendPut({ fee: -1 })).status, 400);
+    assert.equal((await sendPut({ slug: "bad--slug" })).status, 400);
+    assert.equal((await sendPut({ date: "not-a-date" })).status, 400);
+    assert.equal(
+      (await sendPut({ date: new Date(Date.now() - 86400_000).toISOString() })).status,
+      400,
+    );
+  });
+
   it("3. Public lookup GET /api/events/:slug rejects expired or non-public events with 404", async () => {
     // 1. Future open event returns 200
     const resOpen = await fetch(
