@@ -47,6 +47,18 @@ function splitDateAndTime(isoDate) {
     return { date: iso.slice(0, 10), time: "" };
   }
 
+  if (
+    parsed.getHours() === 23 &&
+    parsed.getMinutes() === 59 &&
+    parsed.getSeconds() === 59 &&
+    parsed.getMilliseconds() === 999
+  ) {
+    return {
+      date: `${parsed.getFullYear()}-${pad(parsed.getMonth() + 1)}-${pad(parsed.getDate())}`,
+      time: "",
+    };
+  }
+
   return {
     date: `${parsed.getFullYear()}-${pad(parsed.getMonth() + 1)}-${pad(parsed.getDate())}`,
     time: `${pad(parsed.getHours())}:${pad(parsed.getMinutes())}`,

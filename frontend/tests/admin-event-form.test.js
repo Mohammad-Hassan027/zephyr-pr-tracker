@@ -40,6 +40,12 @@ assert.deepEqual(splitDateAndTime(roundTripIso), {
   time: roundTripTime,
 });
 
+const dateOnlyIso = combineDateAndTime("2099-08-17", "");
+assert.deepEqual(splitDateAndTime(dateOnlyIso), {
+  date: "2099-08-17",
+  time: "",
+});
+
 const emptyForm = createEmptyEventForm("draft");
 assert.equal(emptyForm.status, "draft");
 assert.equal(emptyForm.eventType, "");
