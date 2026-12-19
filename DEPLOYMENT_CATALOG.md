@@ -1,106 +1,106 @@
-# Event Lifecycle Guide
+# Deployment and Operations Catalog
 
-## Overview
+This catalog describes the supported runtime topology and deployment checks for Zephyr PR Tracker.
 
-This document specifies the operational rules, event lifecycle semantics,and expiration enforcement procedures for the Zephyr PR Tracker platform.
+## Canonical components
 
----
+| Component | Platform | Source | Entry point |
+| --- | --- | --- | --- |
+| Backend API | Render | `render.yaml` | `cd backend && npm start` |
+| Frontend | Vercel | `frontend/` | Next.js build and server |
+| Database | MongoDB | External Atlas or local MongoDB | `MONGO_URI` |
+| Payment provider | Razorpay | Backend environment | `/api/webhooks/razorpay` |
 
-## 1. Event Lifecycle Semantics
+`render.yaml` is the canonical backend deployment definition. `Procfile` is retained only for backward-compatible platforms and must remain aligned with the Render start command.
 
-Events in Zephyr transition through four explicit lifecycle states:
+## Backend environment
 
-```mermaid
-stateDiagram-v2
-    [*] --> draft : Initial state for unannounced events
+At minimum, configure:
 
-    draft --> open : Admin publishes
-    open --> closed : Admin closes (or capacity full)
-    closed --> open : Admin reopens
-    closed --> completed : Event date/time passes
+- `MONGO_URI`
+- `AUTH_SECRET` - at least 32 characters
+- `PLATFORM_ADMIN_PASSWORD` - at least 8 characters
+- `CLIENT_ORIGIN` or `CLIENT_URL`
+- `EMAIL_PROVIDER`
 
-    note right of open
-        Publicly listed
-        Registerable until date
-    end note
+Optional or feature-specific configuration includes SMTP, Razorpay, webhook reconciliation, notification worker, and participant-session settings. Use [backend/.env.example](backend/.env.example) as the complete local template.
 
-    note right of closed
-        Public listing hidden
-        Registrations blocked
-    end note
+Render also declares the backend variables in [render.yaml](render.yaml). Secret values marked with `sync: false` must be entered in the Render dashboard.
 
-    note right of completed
-        Historical event
-        Preserved for reports & audit
-    end note
+## Frontend environment
+
+Set these in Vercel:
+
+| Variable | Production value |
+| --- | --- |
+| `BACKEND_API_URL` | Absolute backend URL ending in `/api`, for example `https://zephyr-backend.onrender.com/api` |
+| `NEXT_PUBLIC_API_URL` | `/api` |
+| `NEXT_PUBLIC_SITE_URL` | Canonical frontend origin |
+
+The backend URL is server-side routing configuration. Never place a Razorpay secret or webhook secret in a frontend environment variable.
+
+## Deployment steps
+
+### Backend
+
+1. Connect the repository to Render using `render.yaml`.
+2. Configure all secret `sync: false` variables.
+3. Verify the database connection and event lifecycle configuration.
+4. Configure the Razorpay webhook URL if payment features are enabled.
+5. Confirm `/healthz` returns `200`.
+6. Confirm `/readyz` returns `200` before accepting traffic.
+
+### Frontend
+
+1. Set `frontend` as the Vercel project root.
+2. Set the production environment variables.
+3. Deploy and verify `/robots.txt` and `/sitemap.xml`.
+4. Verify public API routes through the frontend origin.
+5. Confirm protected routes reject unauthenticated requests.
+
+## Health checks
+
+| Endpoint | Purpose | Ready behavior |
+| --- | --- | --- |
+| `GET /healthz` | Process liveness | `200` while Express is running |
+| `GET /readyz` | Database and configuration readiness | `200` when ready; `503` otherwise |
+| `GET /api/healthz` | Frontend proxy health check | Uses the frontend response or backend forwarding |
+| `GET /api/readyz` | Frontend proxy readiness check | Reflects backend readiness |
+
+Health and readiness responses use `Cache-Control: no-store`.
+
+## Smoke test
+
+```bash
+curl -i https://<backend-host>/healthz
+curl -i https://<backend-host>/readyz
+curl -i https://<backend-host>/api/clubs
+curl -i https://<frontend-host>/api/clubs
+curl -i https://<frontend-host>/robots.txt
+curl -i https://<frontend-host>/sitemap.xml
 ```
 
-| Lifecycle State |  Public Catalog Listing   |   Registration Ingestion   | Description                                                                            |
-| :-------------- | :-----------------------: | :------------------------: | :------------------------------------------------------------------------------------- |
-| **`draft`**     |         Excluded          | Blocked (`EVENT_NOT_OPEN`) | Internal event in preparation by club administrators.                                  |
-| **`open`**      | Visible (if future-dated) |          Allowed           | Published active event accepting participant registrations until its date/time passes. |
-| **`closed`**    |         Excluded          |  Blocked (`EVENT_CLOSED`)  | Registration window explicitly closed by administrators.                               |
-| **`completed`** |         Excluded          | Blocked (`EVENT_EXPIRED`)  | Event date has elapsed or festival concluded. Preserved for historical reporting.      |
+An unauthenticated request to a protected admin or platform proxy should return `401` or `403`, not application data.
 
----
+## Configuration validation
 
-## 2. How Expiration is Calculated
-
-An event is registerable **only** when all of the following conditions hold true:
-
-1. `status === "open"`
-2. `date` is a valid date object or ISO timestamp.
-3. `new Date(event.date).getTime() > Date.now()` (the scheduled time is in the future).
-
-**Missing or Undated Events**:
-
-- Undated events (`date: null` or missing) are treated as expired/non-registerable by default to prevent indefinite unverified registrations.
-- Server-side validation rejects registration attempts on expired/completed events with HTTP `422 Unprocessable Entity` and stable code `EVENT_EXPIRED`.
-
----
-
-## 3. Manual Event Corrections & Reopening
-
-Club administrators can manage and correct event states via the authenticated API:
-
-### Reopening a Closed Event:
-
-```http
-POST /api/events/:id/reopen
-Authorization: Bearer <club_session_token>
+```bash
+npm run check:deployment
+npm run check:all
+npm run audit:all
 ```
 
-_Sets `status: "open"`. Note: The event must have a future date to become registerable._
+The deployment audit verifies the Render service, health path, build/start commands, required environment keys, Procfile alignment, environment templates, and package scripts.
 
-### Explicitly Closing an Event:
+## SEO caching
 
-```http
-POST /api/events/:id/close
-Authorization: Bearer <club_session_token>
-```
+`/robots.txt` and `/sitemap.xml` are generated by Next.js metadata routes. Public catalog responses are eligible for short revalidation. Registration status, health probes, exports, and authenticated operations must remain uncached.
 
-_Sets `status: "closed"`._
+## Rollback
 
-### Marking an Event Completed:
+1. Restore the previous frontend deployment or backend service revision.
+2. Confirm the previous environment contract.
+3. Recheck `/healthz`, `/readyz`, and public API routes.
+4. Do not disable webhook signature verification or authentication to recover from a rollout issue.
 
-```http
-POST /api/events/:id/complete
-Authorization: Bearer <club_session_token>
-```
-
-_Sets `status: "completed"`._
-
-### Updating Date or Details:
-
-```http
-PUT /api/events/:id
-Authorization: Bearer <club_session_token>
-Content-Type: application/json
-
-{
-  "date": "2026-11-20T10:00:00.000Z",
-  "status": "open"
-}
-```
-
----
+For payment incidents, use [docs/PAYMENT_RUNBOOK.md](docs/PAYMENT_RUNBOOK.md).

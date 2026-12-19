@@ -1,47 +1,54 @@
 # Dependency Security Audit Policy
 
-Zephyr PR Tracker runs independent dependency vulnerability audits for `backend` and `frontend` in Continuous Integration (`.github/workflows/ci.yml`) via `scripts/dependency-audit.js`.
+Zephyr PR Tracker runs independent backend and frontend npm dependency audits in CI.
 
-## Default Gate Behavior
+## CI policy
 
-- **Fail threshold:** `high` and `critical` vulnerabilities fail CI by default (`--audit-level high`).
-- **Informational severities:** `moderate`, `low`, and `info` vulnerabilities are printed in the audit summary for visibility without failing the build.
-- **Independent workspace audits:** `backend` (`backend/package-lock.json`) and `frontend` (`frontend/package-lock.json`) are audited separately in their respective CI jobs (`backend-test` and `frontend-check`).
-- **No silent suppression:** `continue-on-error: true` is prohibited on dependency audit steps, and registry/network failures fail loudly rather than passing silently.
+- CI runs on Node.js 20.
+- Backend and frontend dependencies are audited separately.
+- `high` and `critical` advisories fail the relevant job.
+- `moderate`, `low`, and `info` findings are reported without failing.
+- Network, registry, and audit-tool failures fail loudly.
+- Audit steps must not use `continue-on-error`.
 
-## Running Locally
+## Run locally
 
 ```bash
-# Audit both workspaces
 npm run audit:all
-
-# Audit individually
 npm run audit:backend
 npm run audit:frontend
 ```
 
-To remediate fixable vulnerabilities:
+Use npm's audit fix only after reviewing the dependency and lockfile changes:
 
 ```bash
 npm --prefix backend audit fix
 npm --prefix frontend audit fix
 ```
 
-Always run the relevant test suites (`npm run check:all` and `npm --prefix frontend test`) after updating lockfiles.
+After lockfile or dependency updates, run:
 
-## Temporary Exception Mechanism
+```bash
+npm run check:all
+npm --prefix frontend test
+```
 
-If a `high` or `critical` advisory has no safe upgrade path yet (e.g., upstream fix is unavailable or requires an invasive major migration), a **temporary, reviewed, time-bounded exception** may be added to `security/audit-exceptions.json`.
+## Temporary exceptions
 
-### Rules & Guardrails
+An exception is appropriate only when no safe upgrade is available and the affected code path has a documented mitigation.
 
-- **No global suppression:** Wildcards (`*`) for packages or workspaces are rejected by `scripts/dependency-audit.js`.
-- **Advisory-specific:** Each exception must target an exact GitHub Advisory ID (`GHSA-xxxx-xxxx-xxxx`), a specific `workspace` (`"backend"` or `"frontend"`), and an exact `package` name.
-- **Accountable owner & rationale:** Every entry requires a named `owner` and a clear `rationale` (minimum 10 characters) explaining why the vulnerability cannot be immediately patched and what mitigations apply.
-- **Hard expiry date:** Every entry requires an `expiresAt` date (`YYYY-MM-DD`, UTC). Once `expiresAt` passes, CI **automatically fails** until the dependency is upgraded or the exception is renewed through code review.
-- **Cleanup:** When an excepted vulnerability is no longer present in `npm audit`, the runner logs a stale-exception notice so maintainers can prune `security/audit-exceptions.json`.
+Exceptions are stored in [security/audit-exceptions.json](../security/audit-exceptions.json). Every entry must include:
 
-### Example `security/audit-exceptions.json` Entry
+- exact GitHub Advisory ID
+- exact package name
+- exact workspace: `backend` or `frontend`
+- accountable owner
+- rationale of at least 10 characters
+- UTC expiry date in `YYYY-MM-DD` format
+
+Wildcards and package-wide suppressions are rejected.
+
+Example:
 
 ```json
 {
@@ -52,9 +59,20 @@ If a `high` or `critical` advisory has no safe upgrade path yet (e.g., upstream 
       "package": "example-pkg",
       "ghsa": "GHSA-1234-5678-9abc",
       "owner": "@platform-maintainers",
-      "rationale": "Upstream patch requires major v9 migration; affected parser path is unused in Zephyr.",
+      "rationale": "Affected parser path is unused; upstream fix requires a reviewed major migration.",
       "expiresAt": "2026-12-31"
     }
   ]
 }
 ```
+
+CI fails expired exceptions. When npm no longer reports an excepted advisory, remove the stale entry.
+
+## Secret handling
+
+- Keep `.env`, `.env.local`, and `.env.test` files local.
+- Never commit credentials or private keys.
+- Use `AUTH_SECRET` for at least 32 characters of cryptographically random signing material.
+- Use strong platform and club administrator passwords.
+- Keep Razorpay secrets and webhook secrets only in backend/deployment variables.
+- Rotate exposed secrets immediately and revoke the corresponding provider credentials.

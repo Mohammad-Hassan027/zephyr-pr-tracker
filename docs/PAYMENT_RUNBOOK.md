@@ -1,85 +1,139 @@
-# Payment Gateway & Webhook Reconciliation Runbook
+# Payment Runbook
 
-This guide covers Razorpay Test Mode staging setup, webhook secret rotation, dead-letter replay, and manual reconciliation operations for **Zephyr PR Tracker**.
+This runbook covers Razorpay setup, webhook secret rotation, webhook retries, reconciliation, and operational checks.
 
----
+## Source-of-truth model
 
-## 1. Architecture Summary
+- Browser checkout is only a client interaction signal.
+- The Razorpay webhook is the authoritative payment event.
+- `WebhookEvent` provides durable storage and deduplication.
+- A verified captured or authorized event updates the payment state monotonically.
+- Registration review state is separate from payment state.
+- A reconciler may fetch current provider state when configured, but it must apply the same monotonic state rules.
 
-- **Browser Checkout is a UX signal only.** `POST /api/registrations/:id/payment/confirm-attempt` verifies the Razorpay callback signature using the `providerOrderId` stored in MongoDB and fetches the provider payment snapshot, but **never** marks a registration `paid` on its own.
-- **Verified Webhooks are the financial source of truth.** `POST /api/webhooks/razorpay` is mounted before `express.json()` with `express.raw({ type: "application/json", limit: "256kb" })`, verifies `X-Razorpay-Signature` over the unmodified raw `Buffer`, deduplicates via `x-razorpay-event-id` (`WebhookEvent` unique index), stores the event durably, and returns `200` immediately.
-- **Asynchronous Worker & Reconciliation.** Events are claimed atomically via lease locks (`lockedAt`, `lockedBy`, `leaseExpiresAt`), processed monotonically (`applyProviderEventToPayment`), and emails are queued **only after** the database transaction commits.
-- **Separation of Concerns.** Capturing payment sets `registration.paymentState = "paid"` and `registration.paidAt`, while `registration.status` (`pending`, `approved`, etc.) remains controlled by organizer review.
+## Local or staging setup
 
----
+Copy [backend/.env.example](../backend/.env.example) to `backend/.env`, then configure:
 
-## 2. Razorpay Test Mode Staging Setup
+```env
+PAYMENT_PROVIDER=razorpay
+RAZORPAY_MODE=test
+RAZORPAY_KEY_ID=rzp_test_replace_with_key_id
+RAZORPAY_KEY_SECRET=replace_with_key_secret
+RAZORPAY_WEBHOOK_SECRET=replace_with_webhook_secret
+PAYMENT_WEBHOOK_TOLERANCE_SECONDS=300
+PAYMENT_RECONCILIATION_ENABLED=true
+PAYMENT_QUEUE_DRIVER=mongodb
+NOTIFICATION_QUEUE_DRIVER=mongodb
+```
 
-1. Log in to the [Razorpay Dashboard](https://dashboard.razorpay.com/) and switch the top toggle to **Test Mode**.
-2. Go to **Account & Settings → API Keys → Generate Test Key**:
-   - Copy **Key ID** (`rzp_test_...`) into backend `RAZORPAY_KEY_ID`.
-   - Copy **Key Secret** into backend `RAZORPAY_KEY_SECRET`.
-3. Configure **Backend Environment Variables** (Render / `.env`):
-   ```env
-   PAYMENT_PROVIDER=razorpay
-   RAZORPAY_MODE=test
-   RAZORPAY_KEY_ID=rzp_test_xxxxxxxxxxxx
-   RAZORPAY_KEY_SECRET=xxxxxxxxxxxxxxxxxxxx
-   RAZORPAY_WEBHOOK_SECRET=whsec_xxxxxxxxxxxx
-   PAYMENT_WEBHOOK_TOLERANCE_SECONDS=300
-   PAYMENT_RECONCILIATION_ENABLED=true
-   PAYMENT_MANUAL_FALLBACK_ENABLED=true
-   PAYMENT_QUEUE_DRIVER=mongodb
-   ```
-4. Register the Webhook Endpoint in **Razorpay Dashboard → Account & Settings → Webhooks → Add New Webhook**:
-   - **Webhook URL**: `https://<your-backend-domain>/api/webhooks/razorpay` (HTTPS required in staging/production).
-   - **Secret**: Generate a strong random secret and set it in `RAZORPAY_WEBHOOK_SECRET`.
-   - **Active Events** (select all):
-     - `payment.authorized`
-     - `payment.captured`
-     - `payment.failed`
-     - `order.paid`
-     - `refund.created`
-     - `refund.failed`
-     - `payment.dispute.created`
-5. Verify readiness via:
-   - `GET /readyz` (inspects `payment.configured`, `payment.webhookConfigured`, `payment.mode` without exposing secrets)
-   - `GET /api/payments/health`
+Never commit real key or webhook values.
 
----
+## Razorpay webhook
 
-## 3. Production Queue Scaling Notes
+Register this endpoint in the Razorpay Dashboard:
 
-The default built-in worker (`PAYMENT_QUEUE_DRIVER=mongodb`) claims `WebhookEvent` documents atomically with lease timeouts (`leaseExpiresAt`) and exponential backoff retries, making it safe for multiple worker instances on MongoDB Atlas replica sets.
+```text
+https://<backend-host>/api/webhooks/razorpay
+```
 
-For high-volume production bursts, connect an external queue (`bullmq` with Redis or AWS `sqs`) by setting `PAYMENT_QUEUE_DRIVER=bullmq` (`PAYMENT_QUEUE_REDIS_URL`) or `PAYMENT_QUEUE_DRIVER=sqs` (`PAYMENT_QUEUE_SQS_URL`) while keeping `WebhookEvent` in MongoDB as the durable idempotency ledger.
+At minimum, the active event set should include:
 
----
+- `payment.authorized`
+- `payment.captured`
+- `payment.failed`
+- `order.paid`
+- `refund.created`
+- `refund.failed`
+- `payment.dispute.created`
 
-## 4. Webhook Secret Rotation (Zero Downtime)
+Razorpay sends the webhook with `X-Razorpay-Signature`. The backend verifies that signature against the raw JSON body before parsing and processing the event.
 
-1. Set the current `RAZORPAY_WEBHOOK_SECRET` value into `RAZORPAY_WEBHOOK_SECRET_PREVIOUS` on the backend service and deploy/restart.
-2. Generate and save the new webhook secret in the Razorpay Dashboard, then update `RAZORPAY_WEBHOOK_SECRET` on the backend and redeploy.
-3. During the Razorpay retry window (up to 24 hours), `RazorpayProvider.verifyWebhook` accepts signatures computed with either `RAZORPAY_WEBHOOK_SECRET` or `RAZORPAY_WEBHOOK_SECRET_PREVIOUS`.
-4. After 24 hours, clear `RAZORPAY_WEBHOOK_SECRET_PREVIOUS` and redeploy.
+## Readiness
 
----
+Check:
 
-## 5. Replaying Failed / Dead-Letter Webhooks & Manual Reconciliation
+```bash
+curl -i https://<backend-host>/readyz
+curl -i https://<backend-host>/api/payments/health
+```
 
-### Option A: Admin Dashboard / API Manual Reconciliation (Recommended)
-1. Open the Club Admin Dashboard → **Razorpay Payments & Reconciliation Queue** (or query `GET /api/admin/payments/reconciliation-queue`).
-2. Filter by `reconciliation_required`, `authorized`, `checkout_started`, or `failed`.
-3. Click **Reconcile** and provide a mandatory audit reason (calls `POST /api/admin/payments/:id/reconcile`). This fetches authoritative order and payment state directly from Razorpay and applies the monotonic state transition.
+The ready response includes safe payment configuration flags such as provider, mode, credentials configured, webhook configured, and reconciliation enabled. It does not expose secrets.
 
-### Option B: Replaying a Dead-Letter Webhook Event
-1. Inspect dead-lettered events in MongoDB (`db.webhookevents.find({ status: "dead_letter" })`) and check `lastErrorSafe` and `payloadRedacted`.
-2. Resolve the underlying transient/configuration issue (for example, missing key or temporary gateway outage).
-3. Reset the event for worker pickup:
-   ```js
-   db.webhookevents.updateOne(
-     { providerEventId: "evt_...", status: "dead_letter" },
-     { $set: { status: "received", nextAttemptAt: new Date(), lockedAt: null, lockedBy: null, leaseExpiresAt: null } }
-   );
-   ```
-   > **Note:** Never bypass `signatureVerified: true` — events with `signatureVerified: false` must be re-sent from the Razorpay Dashboard webhook delivery logs instead.
+## Webhook retry behavior
+
+Incoming events are persisted before worker processing. A worker claims events with a lease, applies the provider event, and retries transient failures with backoff.
+
+Inspect documents in the `webhookevents` collection for:
+
+- `status`
+- `attemptCount`
+- `lastErrorSafe`
+- `nextAttemptAt`
+- `leaseExpiresAt`
+
+Do not mark an event as signature-verified manually. Invalid signatures must be rejected or redelivered through Razorpay.
+
+To retry a failed event after fixing the underlying issue, reset the worker fields and status in MongoDB:
+
+```javascript
+db.webhookevents.updateOne(
+  { providerEventId: "<event-id>", status: "dead_letter" },
+  {
+    $set: {
+      status: "received",
+      nextAttemptAt: new Date(),
+      lockedAt: null,
+      lockedBy: null,
+      leaseExpiresAt: null
+    }
+  }
+);
+```
+
+## Secret rotation
+
+1. Put the existing webhook secret in `RAZORPAY_WEBHOOK_SECRET_PREVIOUS`.
+2. Deploy and restart the backend.
+3. Generate a new secret in Razorpay.
+4. Set `RAZORPAY_WEBHOOK_SECRET` to the new secret and update the Razorpay endpoint.
+5. Deploy again.
+6. Keep the previous secret only for the webhook retry window.
+7. Remove `RAZORPAY_WEBHOOK_SECRET_PREVIOUS` after retries are confirmed.
+
+The provider validates signatures against the current and previous secret during the rotation window.
+
+## Manual reconciliation
+
+Use the club admin payment reconciliation queue or the authenticated reconciliation API when:
+
+- a provider event was delayed or missing,
+- a checkout state does not match Razorpay,
+- a dead-letter event cannot be safely replayed,
+- support needs an audited manual intervention.
+
+Every manual reconciliation should record a reason and operator identity. The reconciler must still fetch provider state and apply a supported monotonic transition.
+
+## Queue configuration
+
+The default `mongodb` queue is appropriate for the built-in application topology. Do not select `bullmq` or `sqs` without implementing and configuring the corresponding external queue URL and worker contract.
+
+Relevant variables include:
+
+- `PAYMENT_RECONCILIATION_ENABLED`
+- `PAYMENT_RECONCILIATION_INTERVAL_MS`
+- `PAYMENT_RECONCILIATION_BACKLOG_THRESHOLD`
+- `PAYMENT_QUEUE_DRIVER`
+- `PAYMENT_WEBHOOK_MAX_ATTEMPTS`
+- `NOTIFICATION_QUEUE_DRIVER`
+
+## Incident checklist
+
+1. Confirm the backend `/readyz` response.
+2. Check payment configuration flags.
+3. Check Razorpay delivery logs and response codes.
+4. Search `WebhookEvent` by Razorpay event ID.
+5. Inspect registration and `Payment` state separately.
+6. Resolve the transient provider/configuration issue.
+7. Replay or reconcile safely.
+8. Verify the registration and notification outcomes.
