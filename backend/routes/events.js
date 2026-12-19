@@ -63,11 +63,16 @@ function normalizeEventOption(value, allowedValues, fieldName) {
   return canonical;
 }
 
-function validateEventSchedule({ status, date, registrationDeadline }) {
+function validateEventSchedule({
+  status,
+  date,
+  registrationDeadline,
+  enforceOpenFutureDate = true,
+}) {
   if (date && registrationDeadline && registrationDeadline > date) {
     throw new BadRequestError("Registration deadline must be on or before the event date");
   }
-  if (status === "open" && (!date || date.getTime() <= Date.now())) {
+  if (enforceOpenFutureDate && status === "open" && (!date || date.getTime() <= Date.now())) {
     throw new BadRequestError("Open events require a future event date");
   }
 }
@@ -370,6 +375,7 @@ router.put("/:id", requireClub, async (req, res, next) => {
       status: nextStatus,
       date: nextDate,
       registrationDeadline: nextDeadline,
+      enforceOpenFutureDate: status !== undefined || date !== undefined,
     });
 
     if (name) event.name = nextName;
@@ -444,6 +450,9 @@ router.put("/:id", requireClub, async (req, res, next) => {
     await event.save();
     return res.json(formatEventResponse(event, { includeCapacityHistory: true }));
   } catch (err) {
+    if (err.code === 11000) {
+      return next(new ConflictError("An event with this slug already exists in your club"));
+    }
     next(err);
   }
 });

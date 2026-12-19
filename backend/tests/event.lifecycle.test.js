@@ -440,6 +440,36 @@ describe("Event Lifecycle & Expiration Suite", () => {
         assert.equal(updatedPublicData[field], value);
       }
     }
+
+    // Duplicate slug on PUT returns 409 Conflict instead of 500
+    const dupSlugUpdate = await fetch(
+      `${baseUrl}/events/${createdEvent._id}`,
+      {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${clubAToken}`,
+        },
+        body: JSON.stringify({ slug: futureOpenEvent.slug }),
+      },
+    );
+    assert.equal(dupSlugUpdate.status, 409);
+
+    // Toggling waitlistEnabled on an expired open event succeeds when date/status are untouched
+    const toggleExpiredWaitlist = await fetch(
+      `${baseUrl}/events/${pastEvent._id}`,
+      {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${clubAToken}`,
+        },
+        body: JSON.stringify({ waitlistEnabled: false }),
+      },
+    );
+    assert.equal(toggleExpiredWaitlist.status, 200);
+    const toggledExpired = await toggleExpiredWaitlist.json();
+    assert.equal(toggledExpired.waitlistEnabled, false);
   });
 
   it("3. Public lookup GET /api/events/:slug rejects expired or non-public events with 404", async () => {
