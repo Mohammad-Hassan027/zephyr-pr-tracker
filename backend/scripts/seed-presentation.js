@@ -96,7 +96,6 @@ const PRESENTATION_REGISTRATIONS = [
     studentPhone: "9876500001",
     college: "Institute of Engineering & Technology",
     amount: 150,
-    utr: "DEMOUTR100001",
     eventSlug: "presentation-coding-war",
     referralCode: "ALEX101",
     status: "approved",
@@ -105,7 +104,6 @@ const PRESENTATION_REGISTRATIONS = [
     attendanceStatus: "present",
     checkedInBy: "ALEX101",
     checkInSource: "qr_scan",
-    paymentScreenshot: "https://placehold.co/600x800/png?text=Payment+Proof+001",
   },
   // Event 1: Coding War (Approved not checked-in)
   {
@@ -115,14 +113,12 @@ const PRESENTATION_REGISTRATIONS = [
     studentPhone: "9876500002",
     college: "Metropolitan Technical University",
     amount: 150,
-    utr: "DEMOUTR100002",
     eventSlug: "presentation-coding-war",
     referralCode: "ALEX101",
     status: "approved",
     regNo: "ZP-0102",
     reviewedBy: "ALEX101",
     attendanceStatus: "not_marked",
-    paymentScreenshot: "https://placehold.co/600x800/png?text=Payment+Proof+002",
   },
   // Event 1: Coding War (Pending review)
   {
@@ -132,13 +128,11 @@ const PRESENTATION_REGISTRATIONS = [
     studentPhone: "9876500003",
     college: "State Science & Tech Institute",
     amount: 150,
-    utr: "DEMOUTR100003",
     eventSlug: "presentation-coding-war",
     referralCode: "SAMIRA202",
     status: "pending",
-    paymentScreenshot: "https://placehold.co/600x800/png?text=Payment+Proof+003",
   },
-  // Event 1: Coding War (Needs correction)
+  // Event 1: Coding War (Awaiting Razorpay Checkout)
   {
     seedId: "pres-reg-004",
     studentName: "Ananya Iyer",
@@ -146,24 +140,11 @@ const PRESENTATION_REGISTRATIONS = [
     studentPhone: "9876500004",
     college: "City Polytechnic College",
     amount: 150,
-    utr: "DEMOUTR100004",
     eventSlug: "presentation-coding-war",
     referralCode: "JORDAN303",
-    status: "needs_correction",
-    correctionNote: "Transaction screenshot is blurry. Please re-upload a clear receipt showing the 12-digit UTR.",
-    lastCorrectionRequestedAt: new Date(Date.now() - 2 * 60 * 60 * 1000),
-    paymentScreenshot: "https://placehold.co/600x800/png?text=Blurry+Proof+004",
-    history: [
-      {
-        action: "correction_requested",
-        status: "needs_correction",
-        performedBy: "JORDAN303",
-        note: "Transaction screenshot is blurry. Please re-upload a clear receipt showing the 12-digit UTR.",
-        timestamp: new Date(Date.now() - 2 * 60 * 60 * 1000),
-      },
-    ],
+    status: "pending",
   },
-  // Event 1: Coding War (Resubmitted)
+  // Event 1: Coding War (Awaiting Razorpay Checkout)
   {
     seedId: "pres-reg-005",
     studentName: "Rohan Gupta",
@@ -171,29 +152,9 @@ const PRESENTATION_REGISTRATIONS = [
     studentPhone: "9876500005",
     college: "Federal Engineering College",
     amount: 150,
-    utr: "DEMOUTR100005",
     eventSlug: "presentation-coding-war",
     referralCode: "TAYLOR404",
-    status: "resubmitted",
-    correctionNote: "Initial screenshot had cropped reference number.",
-    resubmittedAt: new Date(Date.now() - 30 * 60 * 1000),
-    paymentScreenshot: "https://placehold.co/600x800/png?text=Resubmitted+Proof+005",
-    history: [
-      {
-        action: "correction_requested",
-        status: "needs_correction",
-        performedBy: "TAYLOR404",
-        note: "Initial screenshot had cropped reference number.",
-        timestamp: new Date(Date.now() - 3 * 60 * 60 * 1000),
-      },
-      {
-        action: "resubmitted",
-        status: "resubmitted",
-        performedBy: "student",
-        note: "Updated payment receipt with full UTR visible.",
-        timestamp: new Date(Date.now() - 30 * 60 * 1000),
-      },
-    ],
+    status: "pending",
   },
   // Event 1: Coding War (Rejected)
   {
@@ -203,13 +164,11 @@ const PRESENTATION_REGISTRATIONS = [
     studentPhone: "9876500006",
     college: "Apex College of Computing",
     amount: 150,
-    utr: "DEMOUTR100006",
     eventSlug: "presentation-coding-war",
     referralCode: "ALEX101",
     status: "rejected",
     reviewedBy: "ALEX101",
     rejectionReason: "Payment amount does not match event fee.",
-    paymentScreenshot: "https://placehold.co/600x800/png?text=Invalid+Amount+Proof+006",
   },
   // Event 2: Cloud Workshop (Approved & Direct/Organic)
   {
@@ -219,7 +178,6 @@ const PRESENTATION_REGISTRATIONS = [
     studentPhone: "9876500007",
     college: "Global Institute of Technology",
     amount: 100,
-    utr: "DEMOUTR100007",
     eventSlug: "presentation-cloud-workshop",
     referralCode: null,
     status: "approved",
@@ -228,7 +186,6 @@ const PRESENTATION_REGISTRATIONS = [
     attendanceStatus: "present",
     checkedInBy: "admin",
     checkInSource: "manual",
-    paymentScreenshot: "https://placehold.co/600x800/png?text=Payment+Proof+007",
   },
   // Event 2: Cloud Workshop (Approved)
   {
@@ -238,16 +195,14 @@ const PRESENTATION_REGISTRATIONS = [
     studentPhone: "9876500008",
     college: "Institute of Engineering & Technology",
     amount: 100,
-    utr: "DEMOUTR100008",
     eventSlug: "presentation-cloud-workshop",
     referralCode: "SAMIRA202",
     status: "approved",
     regNo: "ZP-0202",
     reviewedBy: "SAMIRA202",
     attendanceStatus: "not_marked",
-    paymentScreenshot: "https://placehold.co/600x800/png?text=Payment+Proof+008",
   },
-  // Event 2: Cloud Workshop (Suspicious flagged, marked legitimate)
+  // Event 2: Cloud Workshop (Suspicious and awaiting review)
   {
     seedId: "pres-reg-009",
     studentName: "Sara Nair",
@@ -255,14 +210,10 @@ const PRESENTATION_REGISTRATIONS = [
     studentPhone: "9876500009",
     college: "Metropolitan Technical University",
     amount: 100,
-    utr: "DEMOUTR100009",
     eventSlug: "presentation-cloud-workshop",
     referralCode: "JORDAN303",
-    status: "approved",
-    regNo: "ZP-0203",
-    reviewedBy: "JORDAN303",
+    status: "pending",
     attendanceStatus: "not_marked",
-    paymentScreenshot: "https://placehold.co/600x800/png?text=Payment+Proof+009",
     suspicionFlags: {
       isSuspicious: true,
       signals: [
@@ -274,10 +225,7 @@ const PRESENTATION_REGISTRATIONS = [
         },
       ],
       resolution: {
-        status: "marked_legitimate",
-        resolvedBy: "JORDAN303",
-        resolvedAt: new Date(Date.now() - 1 * 60 * 60 * 1000),
-        notes: "Verified bank transfer slip directly with student.",
+        status: "pending",
       },
     },
   },
@@ -289,11 +237,9 @@ const PRESENTATION_REGISTRATIONS = [
     studentPhone: "9876500010",
     college: "Fr. CRCE Tech Campus",
     amount: 50,
-    utr: "DEMOUTR100010",
     eventSlug: "presentation-treasure-hunt",
     referralCode: "TAYLOR404",
     status: "pending",
-    paymentScreenshot: "https://placehold.co/600x800/png?text=Payment+Proof+010",
   },
 ];
 
@@ -422,7 +368,6 @@ export async function seedPresentation({ disconnectOnComplete = true, silent = f
 
     const normalizedEmail = regSpec.studentEmail.toLowerCase().trim();
     const normalizedPhone = regSpec.studentPhone.trim();
-    const normalizedUtr = regSpec.utr ? regSpec.utr.toUpperCase().trim() : "";
 
     const registrationData = {
       studentName: regSpec.studentName,
@@ -432,19 +377,22 @@ export async function seedPresentation({ disconnectOnComplete = true, silent = f
       normalizedPhone,
       college: regSpec.college,
       amount: regSpec.amount,
-      utr: regSpec.utr,
-      normalizedUtr,
       event: targetEvent._id,
       club: club._id,
       referralCode: regSpec.referralCode,
-      paymentScreenshot: regSpec.paymentScreenshot,
       status: regSpec.status,
       regNo: regSpec.regNo || undefined,
       reviewedBy: regSpec.reviewedBy || null,
       rejectionReason: regSpec.rejectionReason || null,
-      correctionNote: regSpec.correctionNote || null,
-      lastCorrectionRequestedAt: regSpec.lastCorrectionRequestedAt || null,
-      resubmittedAt: regSpec.resubmittedAt || null,
+      paymentState:
+        targetEvent.fee <= 0
+          ? "not_required"
+          : regSpec.status === "approved"
+            ? "paid"
+            : regSpec.status === "rejected"
+              ? "failed"
+              : "pending",
+      paidAt: regSpec.status === "approved" && targetEvent.fee > 0 ? new Date() : null,
       attendanceStatus: regSpec.attendanceStatus || "not_marked",
       checkedInAt: regSpec.attendanceStatus === "present" ? new Date() : null,
       checkedInBy: regSpec.checkedInBy || null,

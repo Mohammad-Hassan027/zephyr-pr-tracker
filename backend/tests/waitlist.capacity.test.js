@@ -3,10 +3,10 @@
  *
  * End-to-end integration tests for Capacity & Waitlist Management:
  * 1. Maximum capacity, live remaining-seat count, and automatic 'full' state.
- * 2. Waitlist registration when event is full (FIFO queue, optional proof, waitlistEnabled=false rejection).
+ * 2. Waitlist registration when event is full (FIFO queue, waitlistEnabled=false rejection).
  * 3. Automatic waitlist promotion on rejection of an approved registration.
  * 4. Automatic waitlist promotion on participant self-cancellation & reviewer cancellation.
- * 5. Paid event waitlist promotion flow (needs_correction -> resubmit -> approve).
+ * 5. Paid event waitlist promotion flow (needs_correction awaits Razorpay Checkout).
  * 6. Admin capacity override (upward with auto-promotion & downward below approvedCount) with audit history.
  */
 
@@ -107,26 +107,20 @@ describe("Capacity & Waitlist Management Suite", () => {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          studentName: `Student ${idx}`,
+          studentName: idx === 1 ? "Ada Lovelace" : "Grace Hopper",
           studentEmail: `student${idx}@example.com`,
           studentPhone: `987654320${idx}`,
           college: "Test Institute",
           amount: 0,
           clubSlug: club.slug,
           eventSlug: "waitlist-free-summit",
-          paymentScreenshot: `https://res.cloudinary.com/demo/image/upload/v1/zephyr-payments/free_${idx}.png`,
-          paymentScreenshotPublicId: `zephyr-payments/free_${idx}`,
         }),
       });
       assert.equal(regRes.status, 201);
       const regBody = await regRes.json();
-      assert.equal(regBody.status, "pending");
-
-      const appRes = await fetch(`${baseUrl}/registrations/${regBody.id}/approve`, {
-        method: "PATCH",
-        headers: { Authorization: `Bearer ${adminToken}` },
-      });
-      assert.equal(appRes.status, 200);
+      assert.equal(regBody.status, "approved");
+      const savedRegistration = await Registration.findById(regBody.id);
+      assert.ok(savedRegistration.regNo);
       return regBody;
     };
 
@@ -225,7 +219,7 @@ describe("Capacity & Waitlist Management Suite", () => {
     assert.equal(detail.remainingCapacity, 0);
   });
 
-  it("2. Paid event waitlist promotion transitions to needs_correction -> resubmit -> approve, and respects waitlistEnabled=false", async () => {
+  it("2. Paid waitlist promotion requires Razorpay Checkout and rejects manual payment", async () => {
     const futureDate = new Date(Date.now() + 20 * 24 * 60 * 60 * 1000).toISOString();
 
     const paidEvent = await Event.create({
@@ -238,7 +232,23 @@ describe("Capacity & Waitlist Management Suite", () => {
       club: club._id,
     });
 
-    // Submit & approve p1
+    const manualPaymentRes = await fetch(`${baseUrl}/registrations`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        studentName: "Manual Payment",
+        studentEmail: "manual-payment@example.com",
+        studentPhone: "9876543499",
+        college: "MIT",
+        paymentMethod: "manual",
+        clubSlug: club.slug,
+        eventSlug: paidEvent.slug,
+      }),
+    });
+    assert.equal(manualPaymentRes.status, 400);
+    assert.equal((await manualPaymentRes.json()).code, "MANUAL_PAYMENT_DISABLED");
+
+    // Seed a captured payment to occupy the first seat.
     const p1Res = await fetch(`${baseUrl}/registrations`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -250,17 +260,20 @@ describe("Capacity & Waitlist Management Suite", () => {
         amount: 100,
         clubSlug: club.slug,
         eventSlug: paidEvent.slug,
-        paymentScreenshot: "https://res.cloudinary.com/demo/image/upload/v1/zephyr-payments/p1.png",
-        paymentScreenshotPublicId: "zephyr-payments/p1",
       }),
     });
     const p1 = await p1Res.json();
+    assert.equal(p1.status, "pending");
+    await Registration.findByIdAndUpdate(p1.id, {
+      paymentState: "paid",
+      paidAt: new Date(),
+    });
     await fetch(`${baseUrl}/registrations/${p1.id}/approve`, {
       method: "PATCH",
       headers: { Authorization: `Bearer ${adminToken}` },
     });
 
-    // Waitlist p2 without payment proof
+    // Paid registration joins the waitlist without creating a payment attempt.
     const p2Res = await fetch(`${baseUrl}/registrations`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -278,7 +291,7 @@ describe("Capacity & Waitlist Management Suite", () => {
     const p2 = await p2Res.json();
     assert.equal(p2.status, "waitlisted");
 
-    // Admin cancels p1 -> p2 promoted to needs_correction (awaiting payment proof)
+    // Admin cancels p1 -> p2 is promoted to needs_correction, awaiting Checkout.
     const cancelRes = await fetch(`${baseUrl}/registrations/${p1.id}/cancel`, {
       method: "PATCH",
       headers: {
@@ -291,8 +304,10 @@ describe("Capacity & Waitlist Management Suite", () => {
     const cancelBody = await cancelRes.json();
     assert.equal(cancelBody.promotedCount, 1);
     assert.equal(cancelBody.promotedRegistrations[0].status, "needs_correction");
+    const promotedRegistration = await Registration.findById(p2.id);
+    assert.match(promotedRegistration.correctionNote, /Razorpay Checkout/);
 
-    // p2 submits payment proof -> resubmitted -> approved
+    // The removed proof-resubmission endpoint cannot approve p2.
     const resubmitRes = await fetch(`${baseUrl}/registrations/${p2.id}/resubmit`, {
       method: "POST",
       headers: {
@@ -300,18 +315,33 @@ describe("Capacity & Waitlist Management Suite", () => {
         "x-registration-token": p2.accessToken,
       },
       body: JSON.stringify({
-        utr: "WAITLISTUTR123",
-        paymentScreenshot: "https://res.cloudinary.com/demo/image/upload/v1/zephyr-payments/p2proof.png",
-        paymentScreenshotPublicId: "zephyr-payments/p2proof",
+        paymentMethod: "manual",
       }),
     });
-    assert.equal(resubmitRes.status, 200);
+    assert.equal(resubmitRes.status, 404);
 
-    const approveP2Res = await fetch(`${baseUrl}/registrations/${p2.id}/approve`, {
+    const p3Res = await fetch(`${baseUrl}/registrations`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        studentName: "Replacement Paid Attendee",
+        studentEmail: "replacement@example.com",
+        studentPhone: "9876543404",
+        college: "MIT",
+        eventSlug: paidEvent.slug,
+        clubSlug: club.slug,
+      }),
+    });
+    const p3 = await p3Res.json();
+    await Registration.findByIdAndUpdate(p3.id, {
+      paymentState: "paid",
+      paidAt: new Date(),
+    });
+    const p3ApproveRes = await fetch(`${baseUrl}/registrations/${p3.id}/approve`, {
       method: "PATCH",
       headers: { Authorization: `Bearer ${adminToken}` },
     });
-    assert.equal(approveP2Res.status, 200);
+    assert.equal(p3ApproveRes.status, 200);
 
     // Disable waitlist and verify new registration is blocked with 400 EVENT_FULL
     await Event.findByIdAndUpdate(paidEvent._id, { waitlistEnabled: false });
@@ -326,8 +356,6 @@ describe("Capacity & Waitlist Management Suite", () => {
         amount: 100,
         clubSlug: club.slug,
         eventSlug: paidEvent.slug,
-        paymentScreenshot: "https://res.cloudinary.com/demo/image/upload/v1/zephyr-payments/p3.png",
-        paymentScreenshotPublicId: "zephyr-payments/p3",
       }),
     });
     assert.equal(blockedRes.status, 400);
@@ -364,8 +392,6 @@ describe("Capacity & Waitlist Management Suite", () => {
           studentEmail: "arena1@example.com",
           clubSlug: club.slug,
           eventSlug: ev.slug,
-          paymentScreenshot: "https://res.cloudinary.com/demo/image/upload/v1/zephyr-payments/a1.png",
-          paymentScreenshotPublicId: "zephyr-payments/a1",
         }),
       })
     ).json();

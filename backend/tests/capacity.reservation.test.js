@@ -26,40 +26,36 @@ import PRMember from "../models/PRMember.js";
 import registrationReviewService from "../services/registrations/registration-review.service.js";
 import registrationService from "../services/registrations/registration.service.js";
 import registrationRepository from "../repositories/registration.repository.js";
+import { withTransaction } from "../utils/transaction.js";
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
 async function makeRegistration(event, club, prMember, overrides = {}) {
   const suffix = Math.random().toString(36).slice(2, 7);
-  return registrationService.createRegistration({
+  const registration = await registrationService.createRegistration({
     studentName: overrides.studentName || `Student ${suffix}`,
     studentEmail: overrides.studentEmail || `student_${suffix}@example.com`,
     studentPhone: "9876543210",
     college: "Test College",
     amount: event.fee || 100,
-    utr: overrides.utr || `UTR${suffix}`,
     eventSlug: event.slug,
     clubSlug: club.slug,
     referralCode: prMember?.code || null,
-    paymentScreenshot: `https://res.cloudinary.com/demo/image/upload/v1/zephyr-payments/ss_${suffix}.jpg`,
-    paymentScreenshotPublicId: `zephyr-payments/ss_${suffix}`,
     ...overrides,
   });
+  if (Number(event.fee || 0) > 0) {
+    await Registration.findByIdAndUpdate(registration.id, {
+      paymentState: "paid",
+      paidAt: new Date(),
+    });
+  }
+  return registration;
 }
 
 // ─── Main ─────────────────────────────────────────────────────────────────────
 
 async function runCapacityReservationTests() {
   console.log("=== RUNNING ATOMIC EVENT-CAPACITY RESERVATION TESTS ===");
-
-  const cloudinaryEnv = {
-    CLOUDINARY_CLOUD_NAME: process.env.CLOUDINARY_CLOUD_NAME,
-    CLOUDINARY_API_KEY: process.env.CLOUDINARY_API_KEY,
-    CLOUDINARY_API_SECRET: process.env.CLOUDINARY_API_SECRET,
-  };
-  delete process.env.CLOUDINARY_CLOUD_NAME;
-  delete process.env.CLOUDINARY_API_KEY;
-  delete process.env.CLOUDINARY_API_SECRET;
 
   await setupTestDb();
 
@@ -399,11 +395,9 @@ async function runCapacityReservationTests() {
       );
     }
 
-    // ── Test 8: Transaction rollback on save failure ───────────────────────────
-    // This test requires a real replica set for multi-document transaction support.
-    // It is skipped when running against a standalone MongoMemoryServer.
+    // ── Test 8: Transaction rollback after a reservation ──────────────────────
     console.log(
-      "\n[Test 8] Transaction Rollback — counter rolls back if save fails mid-transaction:",
+      "\n[Test 8] Transaction Rollback — counter rolls back when the transaction fails:",
     );
     {
       const isReplicaSet = mongoose.connection.db
@@ -425,31 +419,24 @@ async function runCapacityReservationTests() {
           club: club._id,
           date: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
           status: "open",
+          fee: 100,
           capacity: 10,
           approvedCount: 0,
         });
 
-        const rollbackReg = await makeRegistration(rollbackEvent, club, prMember);
-
-        // Corrupt the registration to trigger a Mongoose validation error on save
-        await Registration.findByIdAndUpdate(rollbackReg.id, {
-          $unset: { studentEmail: 1 },
-        });
-
         const counterBefore = (await Event.findById(rollbackEvent._id).lean())
           .approvedCount;
-
-        let didThrow = false;
-        try {
-          await registrationReviewService.approveRegistration({
-            id: rollbackReg.id,
-            auth: clubAuth,
-          });
-        } catch (_err) {
-          didThrow = true;
-        }
-
-        assert.ok(didThrow, "Approval should have thrown due to save failure");
+        await assert.rejects(
+          withTransaction(async (session) => {
+            const reserved = await registrationRepository.reserveEventCapacity(
+              rollbackEvent._id,
+              session,
+            );
+            assert.ok(reserved);
+            throw new Error("force transaction rollback");
+          }),
+          /force transaction rollback/,
+        );
 
         const counterAfter = (await Event.findById(rollbackEvent._id).lean())
           .approvedCount;
@@ -459,7 +446,7 @@ async function runCapacityReservationTests() {
           "approvedCount must roll back to original value after transaction abort",
         );
         console.log(
-          "✔ Transaction rolled back; approvedCount restored to pre-approval value!",
+          "✔ Transaction rolled back; approvedCount restored to pre-reservation value!",
         );
       }
     }
@@ -573,6 +560,7 @@ async function runCapacityReservationTests() {
         club: club._id,
         date: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
         status: "open",
+        fee: 100,
         capacity: 10,
       });
 
@@ -607,10 +595,6 @@ async function runCapacityReservationTests() {
     console.log("\n=== ALL ATOMIC EVENT-CAPACITY RESERVATION TESTS PASSED ===");
   } finally {
     await teardownTestDb();
-    for (const [key, value] of Object.entries(cloudinaryEnv)) {
-      if (value === undefined) delete process.env[key];
-      else process.env[key] = value;
-    }
   }
 }
 

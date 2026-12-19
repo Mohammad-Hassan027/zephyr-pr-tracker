@@ -55,7 +55,7 @@ test("Workflow Audit Log & Audit CSV Export Integration Suite", async (t) => {
   const eventA2 = await Event.create({
     name: "Alpha Workshop",
     slug: "alpha-workshop",
-    fee: 0,
+    fee: 100,
     capacity: 20,
     date: futureDate,
     status: "open",
@@ -118,8 +118,8 @@ test("Workflow Audit Log & Audit CSV Export Integration Suite", async (t) => {
     Authorization: `Bearer ${clubAToken}`,
   };
 
-  // Seed multi-step workflow histories through real endpoints so every workflow event is tested
-  // 1. Reg 1 (eventA1): submit -> request correction -> resubmit -> approve -> check-in -> check-in override
+  // Seed workflow histories through real endpoints so each supported event is tested.
+  // 1. Reg 1 (eventA1): submit -> captured payment -> approve -> check-in -> check-in override
   const create1Res = await fetch(baseUrl, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -129,37 +129,19 @@ test("Workflow Audit Log & Audit CSV Export Integration Suite", async (t) => {
       studentPhone: "9876543210",
       college: "Audit Tech",
       amount: 100,
-      utr: "UTR100OLD",
       clubSlug: clubA.slug,
       eventSlug: eventA1.slug,
       referralCode: prMemberA.code,
-      paymentScreenshot: "https://res.cloudinary.com/demo/image/upload/v1/zephyr-payments/a1.png",
-      paymentScreenshotPublicId: "zephyr-payments/a1",
     }),
   });
   assert.equal(create1Res.status, 201);
   const reg1 = await create1Res.json();
   assert.ok(reg1.accessToken);
 
-  const corrRes = await fetch(`${baseUrl}/${reg1.id}/request-correction`, {
-    method: "PATCH",
-    headers: clubAHeaders,
-    body: JSON.stringify({ correctionNote: "UTR unclear, please update" }),
+  await Registration.findByIdAndUpdate(reg1.id, {
+    paymentState: "paid",
+    paidAt: new Date(),
   });
-  assert.equal(corrRes.status, 200);
-
-  const resubmitRes = await fetch(`${baseUrl}/${reg1.id}/resubmit`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "x-registration-token": reg1.accessToken,
-    },
-    body: JSON.stringify({
-      utr: "UTR100NEW",
-      amount: 100,
-    }),
-  });
-  assert.equal(resubmitRes.status, 200);
 
   const approve1Res = await fetch(`${baseUrl}/${reg1.id}/approve`, {
     method: "PATCH",
@@ -229,8 +211,6 @@ test("Workflow Audit Log & Audit CSV Export Integration Suite", async (t) => {
       amount: 0,
       clubSlug: clubA.slug,
       eventSlug: eventA2.slug,
-      paymentScreenshot: "https://res.cloudinary.com/demo/image/upload/v1/zephyr-payments/a3.png",
-      paymentScreenshotPublicId: "zephyr-payments/a3",
     }),
   });
   assert.equal(create3Res.status, 201);
@@ -310,13 +290,11 @@ test("Workflow Audit Log & Audit CSV Export Integration Suite", async (t) => {
     const body = await res.json();
 
     assert.ok(Array.isArray(body.items));
-    assert.ok(body.pagination.total >= 10);
+    assert.ok(body.pagination.total >= 8);
 
     const actions = new Set(body.items.map((item) => item.action));
     for (const expected of [
       "submitted",
-      "requested_correction",
-      "resubmitted",
       "approved",
       "check_in",
       "check_in_override",
@@ -328,16 +306,15 @@ test("Workflow Audit Log & Audit CSV Export Integration Suite", async (t) => {
     }
 
     // Verify required event-level fields and absence of sensitive fields
-    const resubmitEvent = body.items.find((item) => item.action === "resubmitted");
-    assert.ok(resubmitEvent);
-    assert.ok(resubmitEvent.auditEventId);
-    assert.equal(resubmitEvent.registrationId, reg1.id);
-    assert.equal(resubmitEvent.regNo, approved1.regNo);
-    assert.equal(resubmitEvent.studentName, "Aarav Mehta");
-    assert.equal(resubmitEvent.event?.slug, eventA1.slug);
-    assert.equal(resubmitEvent.registrationStatus, "approved");
-    assert.equal(resubmitEvent.actor, "contributor");
-    assert.deepEqual(resubmitEvent.changes?.utr, { from: "UTR100OLD", to: "UTR100NEW" });
+    const approvalEvent = body.items.find(
+      (item) => item.registrationId === reg1.id && item.action === "approved",
+    );
+    assert.ok(approvalEvent);
+    assert.ok(approvalEvent.auditEventId);
+    assert.equal(approvalEvent.regNo, approved1.regNo);
+    assert.equal(approvalEvent.studentName, "Aarav Mehta");
+    assert.equal(approvalEvent.event?.slug, eventA1.slug);
+    assert.equal(approvalEvent.registrationStatus, "approved");
 
     // Sensitive tokens must never appear in response payload
     const rawJson = JSON.stringify(body);
@@ -368,12 +345,12 @@ test("Workflow Audit Log & Audit CSV Export Integration Suite", async (t) => {
 
   await t.test("4. Action, event, actor, status, search, date-range filters & pagination", async () => {
     // Action filter
-    const corrFilterRes = await fetch(`${baseUrl}/audit?action=requested_correction`, {
+    const approvalFilterRes = await fetch(`${baseUrl}/audit?action=approved`, {
       headers: { Authorization: `Bearer ${clubAToken}` },
     });
-    const corrFilterBody = await corrFilterRes.json();
-    assert.equal(corrFilterBody.items.length, 1);
-    assert.equal(corrFilterBody.items[0].action, "requested_correction");
+    const approvalFilterBody = await approvalFilterRes.json();
+    assert.ok(approvalFilterBody.items.length >= 1);
+    assert.ok(approvalFilterBody.items.every((item) => item.action === "approved"));
 
     // Check-in override filter
     const overrideFilterRes = await fetch(`${baseUrl}/audit?action=check_in_override`, {

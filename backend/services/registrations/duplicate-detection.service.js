@@ -30,17 +30,6 @@ export function normalizePhone(phone) {
 }
 
 /**
- * Normalizes a transaction ID / UTR reference:
- * - Trims whitespace
- * - Strips non-alphanumeric punctuation/spaces
- * - Converts to uppercase
- */
-export function normalizeUtr(utr) {
-  if (!utr || typeof utr !== "string") return "";
-  return utr.replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
-}
-
-/**
  * Normalizes a participant name:
  * - Lowercases, trims
  * - Collapses consecutive spaces
@@ -106,7 +95,6 @@ export function calculateNameSimilarity(name1, name2) {
 export const duplicateDetectionService = {
   normalizeEmail,
   normalizePhone,
-  normalizeUtr,
   normalizeName,
   calculateNameSimilarity,
 
@@ -121,8 +109,6 @@ export const duplicateDetectionService = {
   async detectSuspiciousSignals(input, { eventId, clubId, session = null, excludeRegistrationId = null } = {}) {
     const normEmail = normalizeEmail(input.studentEmail);
     const normPhone = normalizePhone(input.studentPhone);
-    const normUtr = normalizeUtr(input.utr);
-    const publicId = (input.paymentScreenshotPublicId || "").trim();
     const studentName = input.studentName || "";
 
     const signals = [];
@@ -133,8 +119,6 @@ export const duplicateDetectionService = {
       clubId,
       normalizedEmail: normEmail,
       normalizedPhone: normPhone,
-      normalizedUtr: normUtr,
-      paymentScreenshotPublicId: publicId,
       excludeRegistrationId,
       session,
     });
@@ -166,32 +150,7 @@ export const duplicateDetectionService = {
         });
       }
 
-      // Signal 3: Reused transaction ID / UTR
-      if (normUtr && normUtr.length >= 4 && candidate.normalizedUtr === normUtr) {
-        const approvedNotice = candidate.status === "approved" ? " [ALREADY APPROVED]" : "";
-        signals.push({
-          signal: "REUSED_TRANSACTION_ID",
-          reason: `Payment transaction ID/UTR (${input.utr}) is already linked to registration ${candidate.regNo || candidate._id}${approvedNotice}`,
-          matchingRegistrationId: candidate._id,
-          matchingField: "utr",
-          detectedAt: new Date(),
-          confidence: "high",
-        });
-      }
-
-      // Signal 4: Reused payment proof asset fingerprint
-      if (publicId && candidate.paymentScreenshotPublicId && candidate.paymentScreenshotPublicId === publicId) {
-        signals.push({
-          signal: "REUSED_PAYMENT_PROOF",
-          reason: `Identical payment screenshot asset uploaded for registration ${candidate.regNo || candidate._id}`,
-          matchingRegistrationId: candidate._id,
-          matchingField: "paymentScreenshotPublicId",
-          detectedAt: new Date(),
-          confidence: "high",
-        });
-      }
-
-      // Signal 5: Similar name with matching college / contact details
+      // Signal 3: Similar name with matching college / contact details
       if (isSameEvent && studentName && candidate.studentName) {
         const sim = calculateNameSimilarity(studentName, candidate.studentName);
         if (sim >= 0.85 && sim < 1.0) {
@@ -209,7 +168,7 @@ export const duplicateDetectionService = {
         }
       }
 
-      // Signal 6: Repeated registrations within short window (< 5 minutes)
+      // Signal 4: Repeated registrations within short window (< 5 minutes)
       if (candidate.createdAt) {
         const diffMs = Math.abs(Date.now() - new Date(candidate.createdAt).getTime());
         if (diffMs < 5 * 60 * 1000 && (candidate.normalizedEmail === normEmail || candidate.normalizedPhone === normPhone)) {

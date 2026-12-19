@@ -74,17 +74,15 @@ test("Email Service Domain Suite", async (t) => {
     assert.strictEqual(text.includes("<div"), false);
   });
 
-  await t.test("3. All 10 Event Templates Generation", async () => {
+  await t.test("3. All supported Event Templates Generation", async () => {
     const dummyReg = {
       _id: "65f01a2b3c4d5e6f7a8b9c0d",
       studentName: "Ada Lovelace",
       studentEmail: "ada@example.com",
       amount: 250,
-      utr: "UTR987654321",
       regNo: "ZEP-2026-0042",
       status: "pending",
-      rejectionReason: "Invalid payment screenshot",
-      correctionNote: "Please re-upload a clear screenshot showing transaction reference.",
+      rejectionReason: "Payment could not be verified",
     };
 
     const dummyEvent = {
@@ -134,50 +132,40 @@ test("Email Service Domain Suite", async (t) => {
     assert.ok(t1Wait.html.includes("wait_token_456"));
     assert.ok(t1Wait.html.includes("What happens next?"));
 
-    // 2. Payment Proof Resubmitted
-    const t2 = templates.buildPaymentProofUploadedTemplate({ registration: dummyReg, event: dummyEvent, club: dummyClub, statusUrl });
-    assert.ok(t2.subject.includes("Payment Proof Resubmitted"));
-    assert.ok(t2.html.includes("Under Review"));
+    // 2. Registration Approved
+    const t2 = templates.buildRegistrationApprovedTemplate({ registration: dummyReg, event: dummyEvent, club: dummyClub, statusUrl });
+    assert.ok(t2.subject.includes("Confirmed: Your Registration"));
+    assert.ok(t2.html.includes("ZEP-2026-0042"));
+    assert.ok(t2.html.includes("Main Auditorium"));
 
-    // 3. Registration Approved
-    const t3 = templates.buildRegistrationApprovedTemplate({ registration: dummyReg, event: dummyEvent, club: dummyClub, statusUrl });
-    assert.ok(t3.subject.includes("Confirmed: Your Registration"));
-    assert.ok(t3.html.includes("ZEP-2026-0042"));
-    assert.ok(t3.html.includes("Main Auditorium"));
+    // 3. Registration Rejected
+    const t3 = templates.buildRegistrationRejectedTemplate({ registration: dummyReg, event: dummyEvent, club: dummyClub, statusUrl, reason: "Payment could not be verified" });
+    assert.ok(t3.subject.includes("Registration Update"));
+    assert.ok(t3.html.includes("Payment could not be verified"));
 
-    // 4. Registration Rejected
-    const t4 = templates.buildRegistrationRejectedTemplate({ registration: dummyReg, event: dummyEvent, club: dummyClub, statusUrl, reason: "Invalid payment screenshot" });
-    assert.ok(t4.subject.includes("Registration Update"));
-    assert.ok(t4.html.includes("Invalid payment screenshot"));
+    // 4. Capacity Alert
+    const t4 = templates.buildEventCapacityNearlyFullTemplate({ event: dummyEvent, club: dummyClub, capacityInfo: { approvedCount: 85, capacity: 100, remaining: 15 }, adminUrl });
+    assert.ok(t4.subject.includes("Capacity Warning"));
+    assert.ok(t4.html.includes("85 / 100"));
 
-    // 5. Correction Requested
-    const t5 = templates.buildCorrectionRequestedTemplate({ registration: dummyReg, event: dummyEvent, club: dummyClub, statusUrl, correctionNote: "Please re-upload a clear screenshot" });
-    assert.ok(t5.subject.includes("Action Required: Fix details"));
-    assert.ok(t5.html.includes("Please re-upload a clear screenshot"));
+    // 5. Event Closed / Full
+    const t5 = templates.buildEventClosedTemplate({ event: dummyEvent, club: dummyClub, capacityInfo: { capacity: 100 }, adminUrl });
+    assert.ok(t5.subject.includes("Capacity Reached"));
+    assert.ok(t5.html.includes("100"));
 
-    // 6. Capacity Alert
-    const t6 = templates.buildEventCapacityNearlyFullTemplate({ event: dummyEvent, club: dummyClub, capacityInfo: { approvedCount: 85, capacity: 100, remaining: 15 }, adminUrl });
-    assert.ok(t6.subject.includes("Capacity Warning"));
-    assert.ok(t6.html.includes("85 / 100"));
+    // 6. Waitlist Promotion
+    const t6 = templates.buildWaitlistPromotionTemplate({ registration: dummyReg, event: dummyEvent, club: dummyClub, statusUrl });
+    assert.ok(t6.subject.includes("Waitlist"));
 
-    // 7. Event Closed / Full
-    const t7 = templates.buildEventClosedTemplate({ event: dummyEvent, club: dummyClub, capacityInfo: { capacity: 100 }, adminUrl });
-    assert.ok(t7.subject.includes("Capacity Reached"));
-    assert.ok(t7.html.includes("100"));
+    // 7. QR Entry Pass Generated
+    const t7 = templates.buildQrEntryPassGeneratedTemplate({ registration: dummyReg, event: dummyEvent, club: dummyClub, statusUrl });
+    assert.ok(t7.subject.includes("Your Entry Pass"));
+    assert.ok(t7.html.includes("ZEP-2026-0042"));
 
-    // 8. Waitlist Promotion
-    const t8 = templates.buildWaitlistPromotionTemplate({ registration: dummyReg, event: dummyEvent, club: dummyClub, statusUrl });
-    assert.ok(t8.subject.includes("Waitlist"));
-
-    // 9. QR Entry Pass Generated
-    const t9 = templates.buildQrEntryPassGeneratedTemplate({ registration: dummyReg, event: dummyEvent, club: dummyClub, statusUrl });
-    assert.ok(t9.subject.includes("Your Entry Pass"));
-    assert.ok(t9.html.includes("ZEP-2026-0042"));
-
-    // 10. Registration Cancelled / Refunded
-    const t10 = templates.buildRegistrationCancelledOrRefundedTemplate({ registration: dummyReg, event: dummyEvent, club: dummyClub, statusUrl, refundDetails: "Full refund of ₹250 initiated." });
-    assert.ok(t10.subject.includes("Cancellation Notice"));
-    assert.ok(t10.html.includes("Full refund of ₹250 initiated"));
+    // 8. Registration Cancelled / Refunded
+    const t8 = templates.buildRegistrationCancelledOrRefundedTemplate({ registration: dummyReg, event: dummyEvent, club: dummyClub, statusUrl, refundDetails: "Full refund of ₹250 initiated." });
+    assert.ok(t8.subject.includes("Cancellation Notice"));
+    assert.ok(t8.html.includes("Full refund of ₹250 initiated"));
   });
 
   await t.test("4. Notification Queue Deduplication & Non-Blocking Async Execution", async () => {

@@ -338,7 +338,6 @@ export const registrationRepository = {
         { studentName: regex },
         { studentEmail: regex },
         { studentPhone: regex },
-        { utr: regex },
       ];
     }
 
@@ -394,8 +393,6 @@ export const registrationRepository = {
     clubId,
     normalizedEmail,
     normalizedPhone,
-    normalizedUtr,
-    paymentScreenshotPublicId,
     excludeRegistrationId = null,
     session = null,
   }) {
@@ -408,15 +405,6 @@ export const registrationRepository = {
 
     if (eventId && normalizedPhone && normalizedPhone.length >= 7) {
       conditions.push({ event: eventId, normalizedPhone });
-    }
-
-    if (normalizedUtr && normalizedUtr.length >= 4) {
-      conditions.push({ normalizedUtr });
-      conditions.push({ utr: normalizedUtr });
-    }
-
-    if (paymentScreenshotPublicId) {
-      conditions.push({ paymentScreenshotPublicId });
     }
 
     // Include recent registrations for the same event (limit to last 50) for name similarity / frequency
@@ -433,33 +421,13 @@ export const registrationRepository = {
 
     const query = Registration.find(filter)
       .select(
-        "_id regNo studentName studentEmail studentPhone college utr normalizedEmail normalizedPhone normalizedUtr paymentScreenshot paymentScreenshotPublicId status event club createdAt suspicionFlags"
+        "_id regNo studentName studentEmail studentPhone college normalizedEmail normalizedPhone status event club createdAt suspicionFlags"
       )
       .sort({ createdAt: -1 })
       .limit(100);
 
     if (session) query.session(session);
     return query.lean();
-  },
-
-  async findApprovedRegistrationByUtr(normalizedUtr, excludeRegistrationId = null, session = null) {
-    if (!normalizedUtr || typeof normalizedUtr !== "string" || normalizedUtr.trim().length === 0) {
-      return null;
-    }
-
-    const cleanUtr = normalizedUtr.trim().toUpperCase();
-    const filter = {
-      $or: [{ normalizedUtr: cleanUtr }, { utr: cleanUtr }],
-      status: "approved",
-    };
-
-    if (excludeRegistrationId) {
-      filter._id = { $ne: excludeRegistrationId };
-    }
-
-    const query = Registration.findOne(filter);
-    if (session) query.session(session);
-    return query;
   },
 
   async updateDuplicateResolution(id, resolutionData, session = null) {

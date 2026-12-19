@@ -59,21 +59,7 @@ export function validateEnv(options = {}) {
     }
   }
 
-  // 5. Optional Provider Configuration (Cloudinary)
-  const cloudName = process.env.CLOUDINARY_CLOUD_NAME;
-  const apiKey = process.env.CLOUDINARY_API_KEY;
-  const apiSecret = process.env.CLOUDINARY_API_SECRET;
-
-  const hasAnyCloudinary = Boolean(cloudName || apiKey || apiSecret);
-  const hasFullCloudinary = Boolean(cloudName && apiKey && apiSecret);
-
-  if (hasAnyCloudinary && !hasFullCloudinary) {
-    warnings.push("Cloudinary configuration is partial. CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, and CLOUDINARY_API_SECRET must all be set for uploads to work.");
-  } else if (!hasFullCloudinary) {
-    warnings.push("Cloudinary configuration missing. File upload signature generation will be disabled.");
-  }
-
-  // 6. Email Provider Configuration
+  // 5. Email Provider Configuration
   const emailProvider = (process.env.EMAIL_PROVIDER || (isTest ? "mock" : "console")).toLowerCase().trim();
   const validProviders = ["console", "mock", "smtp", "nodemailer"];
   if (!validProviders.includes(emailProvider)) {
@@ -96,9 +82,9 @@ export function validateEnv(options = {}) {
     if (!smtpPass && smtpUser) warnings.push("SMTP_PASSWORD is not set while SMTP_USER is specified.");
   }
 
-  // 7. Payment Gateway Configuration (Razorpay / Manual / Future Stripe)
+  // 6. Payment Gateway Configuration
   const paymentProvider = (process.env.PAYMENT_PROVIDER || "razorpay").toLowerCase().trim();
-  const validPaymentProviders = ["razorpay", "manual", "stripe"];
+  const validPaymentProviders = ["razorpay"];
   if (!validPaymentProviders.includes(paymentProvider)) {
     errors.push(`Invalid PAYMENT_PROVIDER '${paymentProvider}'. Must be one of: ${validPaymentProviders.join(", ")}`);
   }
@@ -148,10 +134,6 @@ export function validateEnv(options = {}) {
     process.env.PAYMENT_RECONCILIATION_ENABLED !== undefined
       ? process.env.PAYMENT_RECONCILIATION_ENABLED === "true"
       : !isTest;
-  const manualFallbackEnabled =
-    process.env.PAYMENT_MANUAL_FALLBACK_ENABLED !== undefined
-      ? process.env.PAYMENT_MANUAL_FALLBACK_ENABLED !== "false"
-      : true;
   const queueDriver = (process.env.PAYMENT_QUEUE_DRIVER || "mongodb").toLowerCase().trim();
   if (!["mongodb", "bullmq", "sqs"].includes(queueDriver)) {
     errors.push(`Invalid PAYMENT_QUEUE_DRIVER '${queueDriver}'. Must be one of: mongodb, bullmq, sqs`);
@@ -185,7 +167,6 @@ export function validateEnv(options = {}) {
     authSecret: AUTH_SECRET,
     platformAdminPassword: PLATFORM_ADMIN_PASSWORD,
     clientOrigin: CLIENT_ORIGIN || "*",
-    isCloudinaryConfigured: hasFullCloudinary,
     email: {
       provider: emailProvider,
       from: process.env.EMAIL_FROM || "Zephyr Events <noreply@zephyr.local>",
@@ -198,10 +179,9 @@ export function validateEnv(options = {}) {
     payment: {
       provider: paymentProvider,
       mode: razorpayMode,
-      configured: paymentProvider === "manual" ? true : hasFullRazorpayKeys,
+      configured: hasFullRazorpayKeys,
       webhookConfigured: Boolean(razorpayWebhookSecret),
       reconciliationEnabled,
-      manualFallbackEnabled,
       queueDriver,
     },
   };

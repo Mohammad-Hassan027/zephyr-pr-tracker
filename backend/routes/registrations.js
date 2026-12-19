@@ -1,14 +1,11 @@
 import { Router } from "express";
-import rateLimit from "express-rate-limit";
 import { registrationLimiter } from "../middleware/security.js";
 import { requireClub, requireClubOrPRMember } from "../utils/auth.js";
 import { optionalAuthenticate } from "../middleware/authenticate.js";
 
 // Controllers
-import { getUploadSignature } from "../controllers/registration-upload.controller.js";
 import {
   createRegistration,
-  resubmitRegistration,
   checkDuplicate,
   lookupRegistrations,
   getRegistrationById,
@@ -23,7 +20,6 @@ import {
 import {
   approveRegistration,
   rejectRegistration,
-  requestCorrection,
   bulkApprove,
   bulkReject,
   resolveDuplicate,
@@ -54,29 +50,15 @@ import {
 
 const router = Router();
 
-const uploadSignatureLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 20,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: {
-    error: "Too many upload attempts from this IP. Please try again shortly.",
-  },
-});
-
-// Upload Signature
-router.get("/upload-signature", uploadSignatureLimiter, getUploadSignature);
-
 // Gate Check-in Endpoints (Admin & PR Staff)
 router.post("/check-in/verify", requireClubOrPRMember, verifyCheckIn);
 router.post("/check-in/confirm", requireClubOrPRMember, confirmCheckIn);
 router.get("/check-in/lookup", requireClubOrPRMember, lookupAttendees);
 
-// Public Registration Submissions, Lookups & Resubmissions
+// Public Registration Submissions & Lookups
 router.post("/", registrationLimiter, createRegistration);
 router.post("/check-duplicate", checkDuplicate);
 router.post("/lookup", lookupRegistrations);
-router.post("/:id/resubmit", resubmitRegistration);
 router.post("/:id/cancel", cancelMyRegistration);
 
 // Admin & PR Member Statistics, Queues, Audit & Export
@@ -112,7 +94,6 @@ router.patch("/:id/reject", requireClubOrPRMember, rejectRegistration);
 router.patch("/:id/cancel", requireClubOrPRMember, cancelRegistrationByReviewer);
 router.patch("/:id/promote", requireClubOrPRMember, promoteRegistration);
 router.post("/:id/promote", requireClubOrPRMember, promoteRegistration);
-router.patch("/:id/request-correction", requireClubOrPRMember, requestCorrection);
 router.patch("/:id/resolve-duplicate", requireClubOrPRMember, resolveDuplicate);
 
 export default router;

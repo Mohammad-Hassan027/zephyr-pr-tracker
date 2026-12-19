@@ -1,5 +1,5 @@
 import mongoose from "mongoose";
-import { MongoMemoryServer } from "mongodb-memory-server";
+import { MongoMemoryReplSet } from "mongodb-memory-server";
 
 let mongoServer = null;
 
@@ -17,9 +17,9 @@ export async function setupTestDb() {
     }
   }
 
-  // Spin up disposable MongoMemoryServer
+  // Transactions require a replica set, so use a disposable in-memory replset.
   if (!mongoServer) {
-    mongoServer = await MongoMemoryServer.create();
+    mongoServer = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
   }
   const uri = mongoServer.getUri();
   process.env.MONGO_URI = uri;

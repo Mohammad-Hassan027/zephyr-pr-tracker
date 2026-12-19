@@ -25,8 +25,6 @@ test("Audit Domain: action normalization and query value expansion", () => {
     "submitted",
     "waitlisted",
     "waitlist_promoted",
-    "requested_correction",
-    "resubmitted",
     "approved",
     "rejected",
     "cancelled",
@@ -52,14 +50,14 @@ test("Audit Domain: buildAuditEventId produces stable IDs", () => {
 
 test("Audit Domain: sanitizeAuditChanges removes secret/token fields", () => {
   const sanitized = sanitizeAuditChanges({
-    utr: { from: "OLD123", to: "NEW456" },
+    studentName: { from: "Ada", to: "Grace" },
     accessTokenHash: { from: "secret1", to: "secret2" },
     webhookSecret: "whsec_123",
     nested: { amount: 200, keySecret: "rzp_secret" },
   });
 
   assert.deepEqual(sanitized, {
-    utr: { from: "OLD123", to: "NEW456" },
+    studentName: { from: "Ada", to: "Grace" },
     nested: { amount: 200 },
   });
   assert.equal(sanitizeAuditChanges(null), null);
@@ -75,14 +73,12 @@ test("Audit Domain: serializeAuditEvent produces event-level structure without s
     studentPhone: "9876543210",
     college: "NIT Test",
     amount: 250,
-    utr: "UTR999",
     referralCode: "PR01",
-    paymentScreenshot: "https://res.cloudinary.com/demo/image/upload/v1/zephyr-payments/p.png",
     paymentState: "paid",
     status: "approved",
     reviewedBy: "PR01",
     rejectionReason: null,
-    correctionNote: "Updated UTR",
+    correctionNote: "Complete Razorpay Checkout",
     attendanceStatus: "present",
     checkedInAt: new Date("2026-10-10T10:00:00.000Z"),
     checkedInBy: "PR01",
@@ -106,7 +102,7 @@ test("Audit Domain: serializeAuditEvent produces event-level structure without s
       performedBy: "PR01",
       note: "QR entry pass scanned",
       changes: {
-        utr: { from: "UTR111", to: "UTR999" },
+        studentName: { from: "Old Name", to: "Priya Nair" },
         accessTokenHash: { from: "a", to: "b" },
       },
       timestamp: new Date("2026-10-10T10:00:00.000Z"),
@@ -137,7 +133,7 @@ test("Audit Domain: serializeAuditEvent produces event-level structure without s
   assert.equal(serialized.registrationStatus, "approved");
   assert.equal(serialized.actor, "PR01");
   assert.equal(serialized.note, "QR entry pass scanned");
-  assert.deepEqual(serialized.changes, { utr: { from: "UTR111", to: "UTR999" } });
+  assert.deepEqual(serialized.changes, { studentName: { from: "Old Name", to: "Priya Nair" } });
   assert.equal(serialized.timestamp, "2026-10-10T10:00:00.000Z");
 
   // Sensitive fields must never appear

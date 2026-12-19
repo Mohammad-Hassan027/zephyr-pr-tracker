@@ -45,13 +45,9 @@ setDefault("PORT", "0");
 
 // ── MongoDB ───────────────────────────────────────────────────────────────────
 // Leave MONGO_URI unset so setup-test-db.js spins up MongoMemoryServer.
-// Alternatively, set to a local URI and setup-test-db.js will try it first.
+// Alternatively, set USE_EXTERNAL_TEST_DB=true with a replica-set URI.
 
 // ── Email ─────────────────────────────────────────────────────────────────────
 // "mock" provider silently captures emails with no external connections.
 setDefault("EMAIL_PROVIDER", "mock");
 setDefault("EMAIL_FROM", "Zephyr Test <noreply@zephyr.test>");
-
-// ── Cloudinary ───────────────────────────────────────────────────────────────
-// Leave Cloudinary vars unset so upload-signature generation is disabled
-// gracefully (env.js emits a warning, not an error, when all three are absent).

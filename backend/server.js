@@ -16,7 +16,6 @@ import clubRoutes from "./routes/clubs.js";
 import eventRoutes from "./routes/events.js";
 import memberRoutes from "./routes/members.js";
 import registrationRoutes from "./routes/registrations.js";
-import uploadRoutes from "./routes/uploads.js";
 import paymentRoutes from "./routes/payment.routes.js";
 import paymentWebhookRoutes from "./routes/payment-webhooks.js";
 import notificationRoutes from "./routes/notification.routes.js";
@@ -116,7 +115,6 @@ app.get(["/readyz", "/api/readyz"], (_req, res) => {
         configured: validated.payment.configured,
         webhookConfigured: validated.payment.webhookConfigured,
         reconciliationEnabled: validated.payment.reconciliationEnabled,
-        manualFallbackEnabled: validated.payment.manualFallbackEnabled,
       };
     }
   } catch (_err) {
@@ -153,7 +151,6 @@ app.use("/api/clubs", clubRoutes);
 app.use("/api/events", eventRoutes);
 app.use("/api/members", memberRoutes);
 app.use("/api/registrations", registrationRoutes);
-app.use("/api/uploads", uploadRoutes);
 app.use("/api", paymentRoutes);
 app.use("/api", notificationRoutes);
 

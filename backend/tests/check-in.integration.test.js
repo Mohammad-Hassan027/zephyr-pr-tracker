@@ -46,7 +46,6 @@ async function runCheckInIntegrationTests() {
       club: club._id,
       status: "approved",
       regNo: "ROBO-0001",
-      paymentScreenshot: "https://example.com/ss.jpg",
     });
 
     const pendingReg = await Registration.create({
@@ -55,7 +54,6 @@ async function runCheckInIntegrationTests() {
       event: event._id,
       club: club._id,
       status: "pending",
-      paymentScreenshot: "https://example.com/ss2.jpg",
     });
 
     const passRes = await checkInService.getEntryPassForRegistration(String(approvedReg._id));
@@ -87,7 +85,6 @@ async function runCheckInIntegrationTests() {
       club: clubAI._id,
       status: "approved",
       regNo: "AI-0042",
-      paymentScreenshot: "https://example.com/ss.jpg",
     });
 
     const authAI = {
@@ -148,7 +145,6 @@ async function runCheckInIntegrationTests() {
       club: clubCode._id,
       status: "approved",
       regNo: "CODE-0007",
-      paymentScreenshot: "https://example.com/ss.jpg",
       attendanceStatus: "present",
       checkedInAt: new Date(Date.now() - 3600000),
       checkedInBy: "admin",
@@ -202,7 +198,6 @@ async function runCheckInIntegrationTests() {
       club: clubA._id,
       status: "approved",
       regNo: "ALP-001",
-      paymentScreenshot: "https://example.com/ss.jpg",
     });
 
     const tokenA = issueEntryPassToken({ registration: regA, event: eventA, club: clubA });
@@ -248,7 +243,6 @@ async function runCheckInIntegrationTests() {
         regNo: "DSGN-0001",
         attendanceStatus: "present",
         checkedInAt: new Date(),
-        paymentScreenshot: "https://example.com/ss1.jpg",
       },
       {
         studentName: "Dieter Rams",
@@ -259,7 +253,6 @@ async function runCheckInIntegrationTests() {
         status: "approved",
         regNo: "DSGN-0002",
         attendanceStatus: "not_marked",
-        paymentScreenshot: "https://example.com/ss2.jpg",
       },
       {
         studentName: "Massimo Vignelli",
@@ -268,7 +261,6 @@ async function runCheckInIntegrationTests() {
         event: eventDesign._id,
         club: clubDesign._id,
         status: "pending",
-        paymentScreenshot: "https://example.com/ss3.jpg",
       },
     ]);
 

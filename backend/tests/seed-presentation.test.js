@@ -49,7 +49,6 @@ describe("Presentation Seeder Suite", () => {
       studentEmail: "external@external.org",
       college: "External University",
       amount: 100,
-      paymentScreenshot: "https://placehold.co/100",
       event: unrelatedEvent._id,
       club: unrelatedClub._id,
       status: "pending",
@@ -86,7 +85,7 @@ describe("Presentation Seeder Suite", () => {
       status: "approved",
     });
     assert.equal(cloudWorkshop.approvedCount, cloudWorkshopApproved, "Cloud Workshop approvedCount must match approved registrations");
-    assert.equal(cloudWorkshop.approvedCount, 3, "Expected exactly 3 approved registrations for Cloud Workshop");
+    assert.equal(cloudWorkshop.approvedCount, 2, "Expected exactly 2 settled registrations for Cloud Workshop");
 
     // Verify unrelated data remains completely untouched
     const stillUnrelatedClub = await Club.findById(unrelatedClub._id);

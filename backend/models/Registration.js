@@ -9,8 +9,6 @@ const registrationSchema = new mongoose.Schema(
     normalizedPhone: { type: String, trim: true, default: "", index: true },
     college: { type: String, default: "" },
     amount: { type: Number, default: 0 },
-    utr: { type: String, trim: true, default: "" }, // UPI transaction reference number
-    normalizedUtr: { type: String, trim: true, uppercase: true, default: "", index: true },
     regNo: { type: String, unique: true, sparse: true }, // assigned on approval only
     event: {
       type: mongoose.Schema.Types.ObjectId,
@@ -23,10 +21,6 @@ const registrationSchema = new mongoose.Schema(
     accessTokenIssuedAt: { type: Date, default: null },
     accessTokenVersion: { type: Number, default: 1, min: 1, select: false },
     accessTokenRevokedAt: { type: Date, default: null, select: false },
-
-    // UPI payment proof, hosted on Cloudinary (optional when joining waitlist without immediate payment)
-    paymentScreenshot: { type: String, default: "" }, // secure_url
-    paymentScreenshotPublicId: { type: String, default: "" }, // for cleanup on rejection
 
     paymentState: {
       type: String,
@@ -58,8 +52,6 @@ const registrationSchema = new mongoose.Schema(
         "rejected",
         "cancelled",
         "needs_correction",
-        "resubmitted",
-        "under_review",
       ],
       default: "pending",
     },
@@ -70,8 +62,6 @@ const registrationSchema = new mongoose.Schema(
     reviewedBy: { type: String, default: null }, // PRMember.code that approved/rejected
     rejectionReason: { type: String, default: null },
     correctionNote: { type: String, default: null },
-    lastCorrectionRequestedAt: { type: Date, default: null },
-    resubmittedAt: { type: Date, default: null },
     customFields: { type: mongoose.Schema.Types.Mixed, default: {} },
 
     // Duplicate and Suspicion Detection Flags
@@ -84,8 +74,6 @@ const registrationSchema = new mongoose.Schema(
             enum: [
               "SAME_EMAIL_SAME_EVENT",
               "SAME_PHONE_SAME_EVENT",
-              "REUSED_TRANSACTION_ID",
-              "REUSED_PAYMENT_PROOF",
               "SIMILAR_NAME_MATCHING_CONTACT",
               "HIGH_FREQUENCY_SUBMISSION",
               "OTHER",
@@ -182,9 +170,7 @@ registrationSchema.index({ event: 1, status: 1, waitlistedAt: 1, createdAt: 1 })
 registrationSchema.index({ event: 1, attendanceStatus: 1 });
 registrationSchema.index({ club: 1, attendanceStatus: 1 });
 
-// 6. Duplicate transaction ID & suspicion indexes
-registrationSchema.index({ club: 1, normalizedUtr: 1, status: 1 });
-registrationSchema.index({ normalizedUtr: 1, status: 1 });
+// 6. Duplicate and suspicion indexes
 registrationSchema.index({ event: 1, "suspicionFlags.isSuspicious": 1 });
 registrationSchema.index({ club: 1, paymentState: 1 });
 

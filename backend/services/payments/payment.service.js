@@ -20,6 +20,11 @@ import {
 import { canReviewRegistration, getReviewerCode } from "../../policies/registration.policy.js";
 import { getEventRegistrationRejectionReason } from "../../utils/event-lifecycle.js";
 import { statusEmitter } from "../../utils/statusEmitter.js";
+import registrationRepository from "../../repositories/registration.repository.js";
+import {
+  approveRegistrationAtomically,
+  dispatchRegistrationApproval,
+} from "../registrations/registration-approval.service.js";
 import { emailService } from "../email/email.service.js";
 import { razorpayProvider } from "./razorpay.provider.js";
 import {
@@ -131,12 +136,8 @@ function buildStatusEmitterPayload(reg, payment = null) {
     paymentId: reg.paymentId || payment?._id || null,
     paidAt: reg.paidAt || null,
     amount: reg.amount,
-    utr: reg.utr || "",
-    paymentScreenshot: reg.paymentScreenshot || "",
     rejectionReason: reg.rejectionReason || null,
     correctionNote: reg.correctionNote || null,
-    lastCorrectionRequestedAt: reg.lastCorrectionRequestedAt || null,
-    resubmittedAt: reg.resubmittedAt || null,
     waitlistedAt: reg.waitlistedAt || null,
     promotedAt: reg.promotedAt || null,
     cancelledAt: reg.cancelledAt || null,
@@ -181,6 +182,13 @@ export async function dispatchPostCommitPaymentEffects(effects) {
         regId,
         buildStatusEmitterPayload(populatedReg, payment),
       );
+      if (effects.autoApprovalEvent && populatedReg.status === "approved") {
+        dispatchRegistrationApproval(
+          populatedReg,
+          populatedReg.event,
+          populatedReg.club,
+        );
+      }
     }
 
     if (!emailType) return;
@@ -1170,11 +1178,24 @@ export const paymentService = {
       reg.paymentState = "paid";
       reg.paidAt = reg.paidAt || payment.capturedAt;
       reg.amount = fromMinorUnits(payment.amountMinor);
-
-      // If registration was promoted from waitlist awaiting payment, return to review queue without auto-approving
-      if (reg.status === "needs_correction" && reg.promotedAt) {
-        reg.status = "resubmitted";
-        reg.resubmittedAt = new Date();
+      let autoApprovalEvent = null;
+      let capacityException = false;
+      if (
+        ["pending", "needs_correction"].includes(reg.status) &&
+        !reg.suspicionFlags?.isSuspicious
+      ) {
+        autoApprovalEvent = await approveRegistrationAtomically(reg, session);
+        if (!autoApprovalEvent) {
+          capacityException = true;
+          const event = await registrationRepository.findEventById(reg.event, session);
+          if (reg.promotedAt && event?.waitlistEnabled !== false) {
+            reg.status = "waitlisted";
+            reg.waitlistedAt = new Date();
+            await registrationRepository.incrementEventWaitlist(reg.event, session);
+          } else {
+            reg.status = "pending";
+          }
+        }
       }
 
       if (!Array.isArray(reg.history)) reg.history = [];
@@ -1182,7 +1203,9 @@ export const paymentService = {
         action: "payment_captured",
         status: reg.status,
         performedBy,
-        note: `Verified payment captured (${effectivePaymentId || payment.providerOrderId}) for ₹${fromMinorUnits(payment.amountMinor)}`,
+        note: capacityException
+          ? `Payment captured (${effectivePaymentId || payment.providerOrderId}), but capacity was filled during checkout; organizer follow-up is required`
+          : `Verified payment captured (${effectivePaymentId || payment.providerOrderId}) for ₹${fromMinorUnits(payment.amountMinor)}`,
         timestamp: new Date(),
       });
 
@@ -1191,6 +1214,7 @@ export const paymentService = {
         registration: reg.toObject(),
         payment: payment.toObject(),
         providerEventId: webhookEventId || null,
+        autoApprovalEvent: autoApprovalEvent?.toObject?.() || autoApprovalEvent,
       };
     } else if (targetStatus === "failed") {
       payment.failureCode = normalizedEvent.failureCode || snapshot?.failureCode || "PAYMENT_FAILED";

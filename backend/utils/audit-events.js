@@ -3,8 +3,8 @@ import { buildDateFilter } from "../validators/registration.validators.js";
 
 /**
  * Canonical action names written to Registration.history across the backend:
- * - registration.service.js: submitted, waitlisted, resubmitted
- * - registration-review.service.js: waitlist_promoted, requested_correction, approved, rejected, cancelled, duplicate_flag_resolved
+ * - registration.service.js: submitted, waitlisted
+ * - registration-review.service.js: waitlist_promoted, approved, rejected, cancelled, duplicate_flag_resolved
  * - check-in.service.js: check_in, check_in_override
  * - payment.service.js: payment_order_created, payment_authorized, payment_captured, payment_failed,
  *   payment_refunded, payment_partially_refunded, payment_disputed, payment_reconciliation_required
@@ -13,8 +13,6 @@ export const AUDIT_WORKFLOW_ACTIONS = Object.freeze([
   "submitted",
   "waitlisted",
   "waitlist_promoted",
-  "requested_correction",
-  "resubmitted",
   "approved",
   "rejected",
   "cancelled",
@@ -50,8 +48,6 @@ export const VALID_REGISTRATION_STATUSES = Object.freeze([
   "rejected",
   "cancelled",
   "needs_correction",
-  "resubmitted",
-  "under_review",
 ]);
 
 const SENSITIVE_KEY_PATTERN =
@@ -157,9 +153,7 @@ export function serializeAuditEvent(row) {
     studentPhone: row.studentPhone || "",
     college: row.college || "",
     amount: row.amount ?? 0,
-    utr: row.utr || "",
     referralCode: row.referralCode || null,
-    paymentScreenshot: row.paymentScreenshot || "",
     paymentState: row.paymentState || "pending",
     event: eventSummary,
     action,
@@ -206,9 +200,7 @@ export const AUDIT_EVENT_LOOKUP_AND_PROJECT_STAGES = Object.freeze([
       studentPhone: 1,
       college: 1,
       amount: 1,
-      utr: 1,
       referralCode: 1,
-      paymentScreenshot: 1,
       paymentState: 1,
       status: 1,
       reviewedBy: 1,
@@ -267,7 +259,6 @@ export function buildAuditBasePipeline({
       { regNo: { $regex: new RegExp(`^${safePattern}`, "i") } },
       { studentName: regex },
       { studentEmail: regex },
-      { utr: regex },
     ];
   }
 
@@ -318,8 +309,7 @@ export function buildAuditBasePipeline({
                     branches: [
                       { case: { $eq: ["$status", "waitlisted"] }, then: "waitlisted" },
                       { case: { $eq: ["$status", "pending"] }, then: "submitted" },
-                      { case: { $eq: ["$status", "needs_correction"] }, then: "requested_correction" },
-                      { case: { $eq: ["$status", "resubmitted"] }, then: "resubmitted" },
+                      { case: { $eq: ["$status", "needs_correction"] }, then: "waitlist_promoted" },
                       { case: { $eq: ["$status", "approved"] }, then: "approved" },
                       { case: { $eq: ["$status", "rejected"] }, then: "rejected" },
                       { case: { $eq: ["$status", "cancelled"] }, then: "cancelled" },

@@ -11,8 +11,6 @@ export const registrationStatsService = {
   async getPendingQueue({ auth, query }) {
     const validStatuses = [
       "pending",
-      "resubmitted",
-      "under_review",
       "needs_correction",
       "waitlisted",
     ];
@@ -219,7 +217,6 @@ export const registrationStatsService = {
         studentPhone: r.studentPhone,
         college: r.college,
         amount: r.amount,
-        utr: r.utr || "",
         status: r.status,
         rejectionReason: r.rejectionReason,
         event: r.event,

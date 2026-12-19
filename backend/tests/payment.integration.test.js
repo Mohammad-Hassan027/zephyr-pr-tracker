@@ -223,6 +223,7 @@ test("Razorpay Payment Gateway & Webhook Reconciliation Integration Suite", asyn
     clubSlug: clubB.slug,
   });
 
+  let participantSequence = 0;
   const futureDate = new Date(Date.now() + 10 * 24 * 60 * 60 * 1000);
   const pastDate = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
 
@@ -260,13 +261,14 @@ test("Razorpay Payment Gateway & Webhook Reconciliation Integration Suite", asyn
   });
 
   async function registerParticipant(email, eventSlug = paidEvent.slug, clubSlug = clubA.slug) {
+    participantSequence += 1;
     const res = await fetch(`${baseUrl}/registrations`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        studentName: "Participant One",
+        studentName: `Registrant ${crypto.randomUUID()}`,
         studentEmail: email,
-        studentPhone: "9876543210",
+        studentPhone: String(9876500000 + participantSequence),
         college: "Test Institute",
         amount: 1, // deliberately wrong client amount to ensure server ignores it
         eventSlug,
@@ -491,8 +493,63 @@ test("Razorpay Payment Gateway & Webhook Reconciliation Integration Suite", asyn
 
       const updatedReg = await Registration.findById(reg.id);
       assert.equal(updatedReg.paymentState, "paid");
-      assert.equal(updatedReg.status, "pending"); // organizer approval remains separate!
+      assert.equal(updatedReg.status, "approved");
+      assert.ok(updatedReg.regNo);
       assert.equal(await WebhookEvent.countDocuments({ providerEventId: "evt_dup_once_1" }), 1);
+
+      const suspiciousReg = await registerParticipant("suspicious-capture@example.com");
+      const suspiciousOrder = await (
+        await fetch(`${baseUrl}/registrations/${suspiciousReg.id}/payment/order`, {
+          method: "POST",
+          headers: { "x-registration-token": suspiciousReg.accessToken },
+        })
+      ).json();
+      const suspiciousDoc = await Registration.findById(suspiciousReg.id);
+      suspiciousDoc.suspicionFlags.isSuspicious = true;
+      await suspiciousDoc.save();
+
+      const suspiciousPaymentId = "pay_suspicious_capture_1";
+      gateway.seedPayment({
+        id: suspiciousPaymentId,
+        order_id: suspiciousOrder.orderId,
+        amount: 15000,
+        currency: "INR",
+        status: "captured",
+        captured: true,
+        notes: {
+          registrationId: suspiciousReg.id,
+          eventId: paidEvent._id.toString(),
+          clubId: clubA._id.toString(),
+        },
+      });
+      await postWebhook(
+        {
+          event: "payment.captured",
+          payload: {
+            payment: {
+              entity: {
+                id: suspiciousPaymentId,
+                order_id: suspiciousOrder.orderId,
+                amount: 15000,
+                currency: "INR",
+                status: "captured",
+                captured: true,
+                notes: {
+                  registrationId: suspiciousReg.id,
+                  eventId: paidEvent._id.toString(),
+                  clubId: clubA._id.toString(),
+                },
+              },
+            },
+          },
+        },
+        "evt_suspicious_capture_1",
+      );
+      await webhookWorker.drain();
+
+      const suspiciousAfterCapture = await Registration.findById(suspiciousReg.id);
+      assert.equal(suspiciousAfterCapture.paymentState, "paid");
+      assert.equal(suspiciousAfterCapture.status, "pending");
     });
 
     // 9. Duplicate payment ID cannot be attached to another registration
@@ -773,6 +830,8 @@ test("Razorpay Payment Gateway & Webhook Reconciliation Integration Suite", asyn
       const regOopDoc = await Registration.findById(regOop.id);
       assert.equal(payOop.status, "captured");
       assert.equal(regOopDoc.paymentState, "paid");
+      assert.equal(regOopDoc.status, "approved");
+      assert.ok(regOopDoc.regNo);
     });
 
     // 15. Failed payment can be retried safely with a new attempt
@@ -871,12 +930,6 @@ test("Razorpay Payment Gateway & Webhook Reconciliation Integration Suite", asyn
         "evt_order_paid_ref_1",
       );
       await webhookWorker.drain();
-
-      // Approve registration so entry pass exists prior to refund
-      await registrationReviewService.approveRegistration({
-        id: regRef.id,
-        auth: { role: "club", clubId: clubA._id.toString() },
-      });
 
       // Issue full refund via admin API
       const refundRes = await fetch(`${baseUrl}/admin/payments/${ordRef.paymentId}/refund`, {

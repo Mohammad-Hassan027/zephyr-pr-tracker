@@ -10,6 +10,7 @@ import { createSessionToken } from "../utils/auth.js";
 import registrationRoutes from "../routes/registrations.js";
 import errorHandler from "../middleware/errorHandler.js";
 import { setupTestDb, teardownTestDb } from "./setup-test-db.js";
+import backendApp from "../server.js";
 
 async function runRouteSmokeTests() {
   console.log("=== RUNNING REGISTRATION ROUTES SMOKE TESTS ===");
@@ -34,21 +35,30 @@ async function runRouteSmokeTests() {
   app.use(errorHandler);
 
   const server = http.createServer(app);
+  const fullServer = http.createServer(backendApp);
 
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  await new Promise((resolve) => fullServer.listen(0, "127.0.0.1", resolve));
   const port = server.address().port;
   const baseUrl = `http://127.0.0.1:${port}/api/registrations`;
+  const fullApiUrl = `http://127.0.0.1:${fullServer.address().port}/api`;
 
   try {
-    // 1. GET /upload-signature
-    console.log("\n[Smoke Test 1] GET /upload-signature");
+    // 1. Removed upload-signature route
+    console.log("\n[Smoke Test 1] GET removed /upload-signature route");
     const sigRes = await fetch(`${baseUrl}/upload-signature`, {
       headers: { Connection: "close" },
     });
-    assert.ok([200, 500].includes(sigRes.status));
     const sigBody = await sigRes.json();
-    assert.ok(sigBody.signature || sigBody.error);
-    console.log(`✔ Upload signature route responded (status ${sigRes.status})`);
+    assert.notEqual(sigRes.status, 200);
+    assert.equal(sigBody.signature, undefined);
+    console.log("✔ Upload signature route is absent");
+
+    const uploadsRes = await fetch(`${fullApiUrl}/uploads/sign`, {
+      headers: { Connection: "close" },
+    });
+    assert.equal(uploadsRes.status, 404);
+    console.log("✔ Removed /api/uploads/sign endpoint returns 404");
 
     // 2. POST /check-duplicate (validation error)
     console.log("\n[Smoke Test 2] POST /check-duplicate (validation error)");
@@ -237,7 +247,11 @@ async function runRouteSmokeTests() {
     if (typeof server.closeAllConnections === "function") {
       server.closeAllConnections();
     }
+    if (typeof fullServer.closeAllConnections === "function") {
+      fullServer.closeAllConnections();
+    }
     await new Promise((resolve) => server.close(resolve));
+    await new Promise((resolve) => fullServer.close(resolve));
     await teardownTestDb();
   }
 }

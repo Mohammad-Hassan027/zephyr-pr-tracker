@@ -3,16 +3,12 @@ import { canReviewRegistration, getReviewerCode } from "../../policies/registrat
 import { withTransaction } from "../../utils/transaction.js";
 import { AppError, ConflictError, ForbiddenError, NotFoundError } from "../../utils/errors.js";
 import { statusEmitter } from "../../utils/statusEmitter.js";
-import cloudinary, { isCloudinaryConfigured } from "../../config/cloudinary.js";
 import { emailService } from "../email/email.service.js";
 import { notificationQueue } from "../email/notification-queue.service.js";
-import { normalizeUtr } from "./duplicate-detection.service.js";
 import { verifyRegistrationAccess } from "../../utils/registration-access.js";
 
 const REVIEWABLE_STATUSES = [
   "pending",
-  "resubmitted",
-  "under_review",
   "needs_correction",
   "waitlisted",
 ];
@@ -43,8 +39,6 @@ function buildStatusPayload(reg, extra = {}) {
     status: reg.status,
     rejectionReason: reg.rejectionReason || null,
     correctionNote: reg.correctionNote || null,
-    lastCorrectionRequestedAt: reg.lastCorrectionRequestedAt || null,
-    resubmittedAt: reg.resubmittedAt || null,
     waitlistedAt: reg.waitlistedAt || null,
     promotedAt: reg.promotedAt || null,
     cancelledAt: reg.cancelledAt || null,
@@ -54,8 +48,6 @@ function buildStatusPayload(reg, extra = {}) {
     studentPhone: reg.studentPhone,
     college: reg.college,
     amount: reg.amount,
-    utr: reg.utr || "",
-    paymentScreenshot: reg.paymentScreenshot,
     paymentState: reg.paymentState || "pending",
     paymentId: reg.paymentId || null,
     paidAt: reg.paidAt || null,
@@ -93,95 +85,6 @@ function dispatchPromotionNotifications(promotedRegistrations = []) {
 }
 
 export const registrationReviewService = {
-  async requestCorrection({ id, note, auth }) {
-    const trimmedNote = typeof note === "string" ? note.trim() : "";
-    if (!trimmedNote) {
-      throw new AppError("Correction note is required explaining what must be fixed", 400);
-    }
-
-    const result = await withTransaction(async (session) => {
-      const reg = await registrationRepository.findRegistrationById(id, {
-        populate: true,
-        session,
-      });
-
-      if (!reg) {
-        throw new NotFoundError("Registration not found");
-      }
-
-      if (!canReviewRegistration(auth, reg)) {
-        throw new ForbiddenError("You cannot review this registration");
-      }
-
-      if (reg.status === "approved") {
-        throw new ConflictError("Cannot request correction on an approved registration");
-      }
-
-      const reviewerCode = getReviewerCode(auth);
-
-      reg.status = "needs_correction";
-      reg.correctionNote = trimmedNote;
-      reg.lastCorrectionRequestedAt = new Date();
-      reg.reviewedBy = reviewerCode;
-
-      if (!Array.isArray(reg.history)) {
-        reg.history = [];
-      }
-
-      reg.history.push({
-        action: "requested_correction",
-        status: "needs_correction",
-        performedBy: reviewerCode,
-        note: trimmedNote,
-        timestamp: new Date(),
-      });
-
-      await reg.save({ session });
-
-      return {
-        id: reg._id,
-        status: reg.status,
-        correctionNote: reg.correctionNote,
-        lastCorrectionRequestedAt: reg.lastCorrectionRequestedAt,
-        studentName: reg.studentName,
-        studentEmail: reg.studentEmail,
-        studentPhone: reg.studentPhone,
-        college: reg.college,
-        amount: reg.amount,
-        createdAt: reg.createdAt,
-        event: reg.event,
-        club: reg.club,
-        reviewedBy: reg.reviewedBy,
-        history: reg.history,
-      };
-    });
-
-    statusEmitter.emitStatusUpdate(id, result);
-
-    // Dispatch correction requested email non-blockingly
-    notificationQueue.trackDispatch(async () => {
-      try {
-        let eventDoc = result.event;
-        let clubDoc = result.club || eventDoc?.club;
-        if (eventDoc && !eventDoc.name) {
-          eventDoc = await registrationRepository.findEventById(eventDoc).catch(() => null);
-        }
-        if (clubDoc && !clubDoc.name) {
-          clubDoc = await registrationRepository.findClubById(clubDoc).catch(() => null);
-        }
-        await emailService.sendCorrectionRequested(result, eventDoc, clubDoc, trimmedNote);
-      } catch (emailErr) {
-        console.error("Non-blocking email dispatch failed for correction request:", emailErr?.message || emailErr);
-      }
-    });
-
-    return {
-      ok: true,
-      message: "Correction requested successfully",
-      data: result,
-    };
-  },
-
   async approveRegistration({ id, auth }) {
     const result = await withTransaction(async (session) => {
       const reg = await registrationRepository.findRegistrationById(id, {
@@ -229,27 +132,11 @@ export const registrationReviewService = {
         );
       }
 
-      if (reg.paymentId && reg.paymentState !== "paid" && !reg.paymentScreenshot) {
+      if (Number(reg.event?.fee || reg.amount || 0) > 0 && reg.paymentState !== "paid") {
         throw new ConflictError(
           "Cannot approve online-payment registration before payment is captured and verified",
           { code: "PAYMENT_NOT_CAPTURED" },
         );
-      }
-
-      // --- Duplicate transaction ID (UTR) approval defense ---
-      const cleanUtr = (reg.normalizedUtr || (reg.utr ? normalizeUtr(reg.utr) : "")).trim().toUpperCase();
-      if (cleanUtr && cleanUtr.length >= 4) {
-        const existingApproved = await registrationRepository.findApprovedRegistrationByUtr(cleanUtr, reg._id, session);
-        if (existingApproved) {
-          throw new ConflictError(
-            `Cannot approve registration: Payment transaction ID (UTR) '${reg.utr}' has already been approved on registration ${existingApproved.regNo || existingApproved._id}`,
-            {
-              code: "DUPLICATE_TRANSACTION_APPROVED",
-              duplicateRegistrationId: existingApproved._id,
-              duplicateRegNo: existingApproved.regNo,
-            }
-          );
-        }
       }
 
       // --- Atomic capacity reservation ---
@@ -375,8 +262,6 @@ export const registrationReviewService = {
   },
 
   async rejectRegistration({ id, reason, auth }) {
-    let publicIdToClean = null;
-
     const result = await withTransaction(async (session) => {
       const reg = await registrationRepository.findRegistrationById(id, {
         populate: true,
@@ -433,8 +318,6 @@ export const registrationReviewService = {
         });
       }
 
-      publicIdToClean = reg.paymentScreenshotPublicId || null;
-
       return {
         id: reg._id,
         status: reg.status,
@@ -444,16 +327,9 @@ export const registrationReviewService = {
         event: reg.event,
         club: reg.club,
         history: reg.history,
-        paymentScreenshotPublicId: reg.paymentScreenshotPublicId,
         promotedRegistrations,
       };
     });
-
-    if (publicIdToClean && isCloudinaryConfigured()) {
-      try {
-        cloudinary.uploader.destroy(publicIdToClean).catch(() => {});
-      } catch (err) {}
-    }
 
     statusEmitter.emitStatusUpdate(id, result);
     if (result.promotedRegistrations?.length) {
@@ -499,8 +375,6 @@ export const registrationReviewService = {
 
     const results = [];
     const errors = [];
-    const batchApprovedUtrs = new Set();
-
     await withTransaction(async (session) => {
       for (const id of ids) {
         try {
@@ -548,37 +422,13 @@ export const registrationReviewService = {
             continue;
           }
 
-          if (reg.paymentId && reg.paymentState !== "paid" && !reg.paymentScreenshot) {
+          if (Number(reg.event?.fee || reg.amount || 0) > 0 && reg.paymentState !== "paid") {
             errors.push({
               id,
               error: "Online payment has not been captured and verified yet",
               code: "PAYMENT_NOT_CAPTURED",
             });
             continue;
-          }
-
-          // Duplicate transaction ID (UTR) approval defense
-          const cleanUtr = (reg.normalizedUtr || (reg.utr ? normalizeUtr(reg.utr) : "")).trim().toUpperCase();
-          if (cleanUtr && cleanUtr.length >= 4) {
-            if (batchApprovedUtrs.has(cleanUtr)) {
-              errors.push({
-                id,
-                error: `Duplicate payment transaction ID (UTR) '${reg.utr}' appears multiple times in this batch`,
-                code: "DUPLICATE_TRANSACTION_APPROVED",
-              });
-              continue;
-            }
-
-            const existingApproved = await registrationRepository.findApprovedRegistrationByUtr(cleanUtr, reg._id, session);
-            if (existingApproved) {
-              errors.push({
-                id,
-                error: `Payment transaction ID (UTR) '${reg.utr}' already approved on registration ${existingApproved.regNo || existingApproved._id}`,
-                code: "DUPLICATE_TRANSACTION_APPROVED",
-                duplicateRegistrationId: existingApproved._id,
-              });
-              continue;
-            }
           }
 
           // Atomic per-item capacity reservation
@@ -626,8 +476,6 @@ export const registrationReviewService = {
           if (wasWaitlisted && eventId) {
             await registrationRepository.decrementEventWaitlist(eventId, session);
           }
-          if (cleanUtr) batchApprovedUtrs.add(cleanUtr);
-
           results.push({
             id: reg._id,
             regNo: reg.regNo,
@@ -723,7 +571,6 @@ export const registrationReviewService = {
     const rejectionReason = reason || "Payment could not be verified";
     const results = [];
     const errors = [];
-    const publicIdsToClean = [];
     const promotedRegistrations = [];
 
     await withTransaction(async (session) => {
@@ -788,10 +635,6 @@ export const registrationReviewService = {
             promotedRegistrations.push(...promoted);
           }
 
-          if (reg.paymentScreenshotPublicId) {
-            publicIdsToClean.push(reg.paymentScreenshotPublicId);
-          }
-
           results.push({
             id: reg._id,
             status: reg.status,
@@ -807,14 +650,6 @@ export const registrationReviewService = {
         }
       }
     });
-
-    if (isCloudinaryConfigured()) {
-      for (const pubId of publicIdsToClean) {
-        try {
-          cloudinary.uploader.destroy(pubId).catch(() => {});
-        } catch (err) {}
-      }
-    }
 
     if (promotedRegistrations.length > 0) {
       dispatchPromotionNotifications(promotedRegistrations);
@@ -876,9 +711,9 @@ export const registrationReviewService = {
       const candidate = await registrationRepository.findNextWaitlistedRegistration(eventId, session);
       if (!candidate) break;
 
-      const requiresPaymentProof = Number(event.fee || 0) > 0 && !candidate.paymentScreenshot;
+      const requiresPayment = Number(event.fee || 0) > 0 && candidate.paymentState !== "paid";
 
-      if (!requiresPaymentProof) {
+      if (!requiresPayment) {
         const reserved = await registrationRepository.reserveEventCapacity(eventId, session);
         if (!reserved) break;
 
@@ -912,8 +747,7 @@ export const registrationReviewService = {
         candidate.status = "needs_correction";
         candidate.promotedAt = new Date();
         candidate.correctionNote =
-          "You have been promoted from the waitlist! Please upload your UPI payment screenshot and UTR to confirm your seat.";
-        candidate.lastCorrectionRequestedAt = new Date();
+          "You have been promoted from the waitlist. Complete Razorpay Checkout on your status page to confirm your seat.";
         candidate.reviewedBy = performedBy;
 
         if (!Array.isArray(candidate.history)) candidate.history = [];
@@ -921,7 +755,7 @@ export const registrationReviewService = {
           action: "waitlist_promoted",
           status: "needs_correction",
           performedBy,
-          note: "Promoted from waitlist; awaiting payment proof submission",
+          note: "Promoted from waitlist; awaiting Razorpay Checkout",
           timestamp: new Date(),
         });
 
@@ -965,9 +799,9 @@ export const registrationReviewService = {
       }
 
       const reviewerCode = getReviewerCode(auth);
-      const requiresPaymentProof = Number(event.fee || 0) > 0 && !reg.paymentScreenshot;
+      const requiresPayment = Number(event.fee || 0) > 0 && reg.paymentState !== "paid";
 
-      if (!requiresPaymentProof) {
+      if (!requiresPayment) {
         const reserved = await registrationRepository.reserveEventCapacity(eventId, session);
         if (!reserved) {
           const info = await registrationRepository.getEventCapacityInfo(eventId, session);
@@ -1019,8 +853,7 @@ export const registrationReviewService = {
         reg.status = "needs_correction";
         reg.promotedAt = new Date();
         reg.correctionNote =
-          "You have been promoted from the waitlist! Please upload your UPI payment screenshot and UTR to confirm your seat.";
-        reg.lastCorrectionRequestedAt = new Date();
+          "You have been promoted from the waitlist. Complete Razorpay Checkout here to confirm your seat.";
         reg.reviewedBy = reviewerCode;
 
         if (!Array.isArray(reg.history)) reg.history = [];
@@ -1028,7 +861,7 @@ export const registrationReviewService = {
           action: "waitlist_promoted",
           status: "needs_correction",
           performedBy: reviewerCode,
-          note: "Promoted from waitlist by reviewer; awaiting payment proof submission",
+          note: "Promoted from waitlist by reviewer; awaiting Razorpay Checkout",
           timestamp: new Date(),
         });
 

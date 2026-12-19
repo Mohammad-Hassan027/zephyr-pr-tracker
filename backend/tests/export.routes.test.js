@@ -70,12 +70,10 @@ async function runExportRouteTests() {
     studentPhone: "9876543210",
     college: "Engineering College",
     amount: 300,
-    utr: `UTR${uid}A`,
     regNo: `REG-${uid}1`,
     event: eventA1._id,
     club: clubA._id,
     referralCode: prCodeA,
-    paymentScreenshot: "https://res.cloudinary.com/demo/image/upload/v1/zephyr-payments/p1.jpg",
     status: "approved",
     reviewedBy: prCodeA,
     attendanceStatus: "present",
@@ -86,15 +84,13 @@ async function runExportRouteTests() {
   const regA_injection = await Registration.create({
     studentName: "=cmd|' /C calc'!A0",
     studentEmail: `inj-${uid}@example.com`,
-    studentPhone: "9876543211",
+    studentPhone: "-5+2",
     college: "@DangerousCollege",
     amount: 300,
-    utr: "-5+2",
     regNo: `REG-${uid}2`,
     event: eventA1._id,
     club: clubA._id,
     referralCode: prCodeA,
-    paymentScreenshot: "https://res.cloudinary.com/demo/image/upload/v1/zephyr-payments/p2.jpg",
     status: "pending",
   });
 
@@ -104,11 +100,9 @@ async function runExportRouteTests() {
     studentPhone: "9876543212",
     college: "Science Institute",
     amount: 300,
-    utr: `UTR${uid}B`,
     event: eventA1._id,
     club: clubA._id,
     referralCode: `OTHER${uid % 1000}`,
-    paymentScreenshot: "https://res.cloudinary.com/demo/image/upload/v1/zephyr-payments/p3.jpg",
     status: "rejected",
     reviewedBy: "admin",
     rejectionReason: "Blurry screenshot",
@@ -123,7 +117,6 @@ async function runExportRouteTests() {
     regNo: `REG-${uid}B`,
     event: eventB1._id,
     club: clubB._id,
-    paymentScreenshot: "https://res.cloudinary.com/demo/image/upload/v1/zephyr-payments/pb.jpg",
     status: "approved",
   });
 
@@ -240,8 +233,9 @@ async function runExportRouteTests() {
     });
     assert.equal(payRes.status, 200);
     const payCsv = await payRes.text();
-    assert.ok(payCsv.includes("UTR / Transaction Reference"), "Header must include UTR column");
-    assert.ok(payCsv.includes(`UTR${uid}A`), "Must include UTR number");
+    assert.ok(payCsv.includes("Payment Status"), "Header must include payment status");
+    assert.ok(payCsv.includes("Amount Paid (INR)"), "Header must include captured amount");
+    assert.ok(!payCsv.includes("UTR / Transaction Reference"), "Export omits removed UTR column");
     console.log("✔ Payment reconciliation export verified!");
 
     // 10. Filter by event

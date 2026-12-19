@@ -19,10 +19,6 @@ function extractAccessToken(req, res) {
 
 export async function getPaymentPublicConfig(_req, res) {
   const providerName = (process.env.PAYMENT_PROVIDER || "razorpay").toLowerCase().trim();
-  const manualFallbackEnabled =
-    process.env.PAYMENT_MANUAL_FALLBACK_ENABLED !== undefined
-      ? process.env.PAYMENT_MANUAL_FALLBACK_ENABLED !== "false"
-      : true;
 
   let providerConfig = {
     provider: providerName,
@@ -33,12 +29,8 @@ export async function getPaymentPublicConfig(_req, res) {
   };
 
   try {
-    if (providerName !== "manual") {
-      const provider = getPaymentProvider(providerName);
-      providerConfig = provider.getPublicConfig();
-    } else {
-      providerConfig.configured = true;
-    }
+    const provider = getPaymentProvider(providerName);
+    providerConfig = provider.getPublicConfig();
   } catch {
     // Graceful fallback if provider is unconfigured
   }
@@ -50,7 +42,6 @@ export async function getPaymentPublicConfig(_req, res) {
     configured: Boolean(providerConfig.configured),
     currency: providerConfig.currency || "INR",
     keyId: providerConfig.keyId || null,
-    manualFallbackEnabled,
   });
 }
 
@@ -70,14 +61,10 @@ export async function getPaymentHealth(_req, res) {
     configured: Boolean(process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET),
     webhookConfigured: Boolean(process.env.RAZORPAY_WEBHOOK_SECRET),
     reconciliationEnabled: process.env.PAYMENT_RECONCILIATION_ENABLED === "true",
-    manualFallbackEnabled: process.env.PAYMENT_MANUAL_FALLBACK_ENABLED !== "false",
     queueDriver: (process.env.PAYMENT_QUEUE_DRIVER || "mongodb").toLowerCase().trim(),
   };
 
-  const healthy =
-    valid &&
-    (payment.provider === "manual" ||
-      (payment.configured && payment.webhookConfigured));
+  const healthy = valid && payment.configured && payment.webhookConfigured;
 
   return res.status(healthy ? 200 : 503).json({
     ok: healthy,

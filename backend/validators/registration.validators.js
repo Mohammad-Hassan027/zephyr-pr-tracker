@@ -1,40 +1,5 @@
-export const CLOUDINARY_UPLOAD_FOLDER = "zephyr-payments";
-export const CLOUDINARY_ALLOWED_FORMATS = ["jpg", "jpeg", "png", "webp"];
-export const CLOUDINARY_MAX_FILE_SIZE = 5 * 1024 * 1024;
-
 export function toTrimmedString(value) {
   return typeof value === "string" ? value.trim() : "";
-}
-
-export function isValidCloudinaryPublicId(value) {
-  const publicId = toTrimmedString(value);
-  return (
-    publicId.length > CLOUDINARY_UPLOAD_FOLDER.length + 1 &&
-    publicId.length <= 255 &&
-    publicId.startsWith(`${CLOUDINARY_UPLOAD_FOLDER}/`) &&
-    /^[A-Za-z0-9/_-]+$/.test(publicId) &&
-    !publicId.includes("..") &&
-    !publicId.includes("//")
-  );
-}
-
-export function isValidCloudinaryImageUrl(value, publicId, cloudName = null) {
-  try {
-    const url = new URL(value);
-    const pathWithoutExtension = url.pathname.replace(/\.[^/.]+$/, "");
-
-    return (
-      url.protocol === "https:" &&
-      url.hostname === "res.cloudinary.com" &&
-      url.search === "" &&
-      url.hash === "" &&
-      url.pathname.includes("/image/upload/") &&
-      (!cloudName || url.pathname.includes(`/${cloudName}/image/upload/`)) &&
-      pathWithoutExtension.endsWith(`/${publicId}`)
-    );
-  } catch (_err) {
-    return false;
-  }
 }
 
 export function parsePagination(query = {}) {

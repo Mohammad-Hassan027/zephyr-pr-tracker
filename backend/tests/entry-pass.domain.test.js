@@ -64,7 +64,6 @@ test("Entry Pass Token & Security Domain Suite", async (t) => {
     assert.strictEqual(decoded.studentEmail, undefined);
     assert.strictEqual(decoded.studentPhone, undefined);
     assert.strictEqual(decoded.amount, undefined);
-    assert.strictEqual(decoded.paymentScreenshot, undefined);
   });
 
   await t.test("2. Verification succeeds for genuine unexpired token", async () => {

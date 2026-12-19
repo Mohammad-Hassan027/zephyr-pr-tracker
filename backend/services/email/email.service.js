@@ -183,36 +183,6 @@ export class EmailService {
   }
 
   /**
-   * 2. Payment Proof Resubmitted
-   */
-  async sendPaymentProofUploaded(registration, event, club) {
-    if (!registration?.studentEmail) {
-      return { enqueued: false, reason: "missing_recipient_email" };
-    }
-
-    const statusUrl = this.getStatusUrl(registration._id || registration.id);
-    const template = templates.buildPaymentProofUploadedTemplate({
-      registration,
-      event,
-      club,
-      statusUrl,
-    });
-
-    return this._dispatch({
-      to: registration.studentEmail,
-      subject: template.subject,
-      html: template.html,
-      text: template.text,
-      clubId: extractClubId(registration, event, club),
-      entityType: "registration",
-      entityId: String(registration._id || registration.id),
-      eventType: "payment_proof_uploaded",
-      status: registration.status || "resubmitted",
-      dedupKey: `registration:${registration._id || registration.id}:resubmitted:${Date.now()}`,
-    });
-  }
-
-  /**
    * 3. Registration Approved
    */
   async sendRegistrationApproved(registration, event, club) {
@@ -268,37 +238,6 @@ export class EmailService {
       entityId: String(registration._id || registration.id),
       eventType: "registration_rejected",
       status: "rejected",
-    });
-  }
-
-  /**
-   * 5. Correction Requested
-   */
-  async sendCorrectionRequested(registration, event, club, correctionNote) {
-    if (!registration?.studentEmail) {
-      return { enqueued: false, reason: "missing_recipient_email" };
-    }
-
-    const statusUrl = this.getStatusUrl(registration._id || registration.id);
-    const template = templates.buildCorrectionRequestedTemplate({
-      registration,
-      event,
-      club,
-      statusUrl,
-      correctionNote,
-    });
-
-    return this._dispatch({
-      to: registration.studentEmail,
-      subject: template.subject,
-      html: template.html,
-      text: template.text,
-      clubId: extractClubId(registration, event, club),
-      entityType: "registration",
-      entityId: String(registration._id || registration.id),
-      eventType: "correction_requested",
-      status: "needs_correction",
-      dedupKey: `registration:${registration._id || registration.id}:needs_correction:${Date.now()}`,
     });
   }
 

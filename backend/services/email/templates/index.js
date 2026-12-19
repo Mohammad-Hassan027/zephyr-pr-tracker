@@ -11,7 +11,7 @@ function formatAmount(amount) {
 }
 
 /**
- * 1. Registration Submitted (Initial submission awaiting payment review or waitlist)
+ * 1. Registration Submitted (Initial submission awaiting checkout or waitlist)
  */
 export function buildRegistrationSubmittedTemplate({ registration, event, club, statusUrl, accessToken = null }) {
   const clubName = club?.name || "Event Organizers";
@@ -20,14 +20,14 @@ export function buildRegistrationSubmittedTemplate({ registration, event, club, 
   const title = isWaitlisted
     ? `Waitlist Confirmed for ${eventName}`
     : `Registration Received for ${eventName}`;
-  const statusLabel = isWaitlisted ? "Waitlisted" : "Pending Verification";
+  const statusLabel = isWaitlisted ? "Waitlisted" : "Received";
 
   const contentHtml = `
     <p>Hi <strong>${registration.studentName || "Participant"}</strong>,</p>
     <p>${
       isWaitlisted
         ? `<strong>${eventName}</strong> organized by <strong>${clubName}</strong> is currently at capacity. Your waitlist entry has been recorded.`
-        : `Thank you for registering for <strong>${eventName}</strong> organized by <strong>${clubName}</strong>. We have received your submission and payment proof.`
+        : `Thank you for registering for <strong>${eventName}</strong> organized by <strong>${clubName}</strong>. We have received your submission.`
     }</p>
     
     <div style="background-color: #f9fafb; border: 1px solid #e5e7eb; border-radius: 6px; padding: 16px; margin: 20px 0;">
@@ -39,7 +39,6 @@ export function buildRegistrationSubmittedTemplate({ registration, event, club, 
         <tr><td style="color: #6b7280;">Club:</td><td style="font-weight: 500;">${clubName}</td></tr>
         ${event?.venue ? `<tr><td style="color: #6b7280;">Venue:</td><td style="font-weight: 500;">${event.venue}</td></tr>` : ""}
         <tr><td style="color: #6b7280;">Amount Paid:</td><td style="font-weight: 500;">${formatAmount(registration.amount)}</td></tr>
-        ${registration.utr ? `<tr><td style="color: #6b7280;">UTR / Ref:</td><td style="font-weight: 500;">${registration.utr}</td></tr>` : ""}
         <tr><td style="color: #6b7280;">Verification Status:</td><td><strong style="color: ${isWaitlisted ? "#7e22ce" : "#4f46e5"};">${statusLabel}</strong></td></tr>
       </table>
     </div>
@@ -54,8 +53,8 @@ export function buildRegistrationSubmittedTemplate({ registration, event, club, 
               <li>Once confirmed, your official QR Entry Pass will unlock on your status page.</li>
             </ol>`
           : `<ol style="margin: 0; padding-left: 18px; line-height: 1.6;">
-              <li>The organizing team will verify your UPI payment proof and transaction reference.</li>
-              <li>Once approved, your official Registration Number and QR Entry Pass will appear automatically on your status page.</li>
+              <li>Paid events require secure Razorpay Checkout. Your registration is approved automatically once payment is captured, unless flagged for review.</li>
+              <li>Your Registration Number and QR Entry Pass appear on your status page once approved.</li>
               <li>Keep your Registration ID and Access Token safe to access your pass or download your receipt from any device.</li>
             </ol>`
       }
@@ -77,49 +76,6 @@ export function buildRegistrationSubmittedTemplate({ registration, event, club, 
     subject: isWaitlisted
       ? `[${clubName}] Waitlist Confirmed: ${eventName}`
       : `[${clubName}] Registration Received: ${eventName}`,
-    html,
-    text: htmlToPlainText(html),
-  };
-}
-
-/**
- * 2. Payment Proof Uploaded / Resubmitted
- */
-export function buildPaymentProofUploadedTemplate({ registration, event, club, statusUrl }) {
-  const clubName = club?.name || "Event Organizers";
-  const eventName = event?.name || "Event";
-  const title = `Payment Proof Resubmitted for ${eventName}`;
-
-  const contentHtml = `
-    <p>Hi <strong>${registration.studentName || "Participant"}</strong>,</p>
-    <p>We received your updated payment details for <strong>${eventName}</strong>. Your registration is back in the review queue.</p>
-    
-    <div style="background-color: #f9fafb; border: 1px solid #e5e7eb; border-radius: 6px; padding: 16px; margin: 20px 0;">
-      <h3 style="margin: 0 0 12px 0; font-size: 14px; text-transform: uppercase; color: #4b5563;">Updated Submission Details</h3>
-      <table role="presentation" border="0" cellpadding="4" cellspacing="0" width="100%" style="font-size: 14px;">
-        <tr><td style="color: #6b7280; width: 35%;">Registration ID:</td><td style="font-weight: 600; font-family: monospace;">${registration._id || registration.id}</td></tr>
-        <tr><td style="color: #6b7280;">Event:</td><td style="font-weight: 500;">${eventName}</td></tr>
-        ${registration.utr ? `<tr><td style="color: #6b7280;">Updated UTR:</td><td style="font-weight: 500;">${registration.utr}</td></tr>` : ""}
-        <tr><td style="color: #6b7280;">Current Status:</td><td><strong style="color: #4f46e5;">Under Review (Resubmitted)</strong></td></tr>
-      </table>
-    </div>
-
-    <p>We will notify you as soon as the reviewer finishes checking your updated submission.</p>
-  `;
-
-  const html = renderEmailTemplate({
-    title,
-    contentHtml,
-    statusBadge: "Resubmitted",
-    statusType: "resubmitted",
-    actionUrl: statusUrl,
-    actionText: "Track Status",
-    clubName,
-    eventName,
-  });
-
-  return {
-    subject: `[${clubName}] Payment Proof Resubmitted: ${eventName}`,
     html,
     text: htmlToPlainText(html),
   };
@@ -211,45 +167,6 @@ export function buildRegistrationRejectedTemplate({ registration, event, club, s
 
   return {
     subject: `[${clubName}] Registration Update: ${eventName}`,
-    html,
-    text: htmlToPlainText(html),
-  };
-}
-
-/**
- * 5. Correction Requested
- */
-export function buildCorrectionRequestedTemplate({ registration, event, club, statusUrl, correctionNote }) {
-  const clubName = club?.name || "Event Organizers";
-  const eventName = event?.name || "Event";
-  const note = correctionNote || registration.correctionNote || "Please update your payment screenshot or UTR number.";
-  const title = `Action Required: Correction Needed for ${eventName}`;
-
-  const contentHtml = `
-    <p>Hi <strong>${registration.studentName || "Participant"}</strong>,</p>
-    <p>The organizers of <strong>${eventName}</strong> have reviewed your registration and requested a correction before your registration can be approved.</p>
-    
-    <div style="background-color: #fffbeb; border: 1px solid #fde68a; border-radius: 6px; padding: 16px; margin: 20px 0;">
-      <h3 style="margin: 0 0 8px 0; font-size: 14px; text-transform: uppercase; color: #92400e;">Note from Reviewer</h3>
-      <p style="margin: 0; color: #78350f; font-size: 14px; font-weight: 500; line-height: 1.5;">${note}</p>
-    </div>
-
-    <p>Please visit your registration status page below to update your details and resubmit your payment proof.</p>
-  `;
-
-  const html = renderEmailTemplate({
-    title,
-    contentHtml,
-    statusBadge: "Needs Correction",
-    statusType: "needs_correction",
-    actionUrl: statusUrl,
-    actionText: "Update & Resubmit Registration",
-    clubName,
-    eventName,
-  });
-
-  return {
-    subject: `[${clubName}] Action Required: Fix details for ${eventName}`,
     html,
     text: htmlToPlainText(html),
   };
@@ -550,10 +467,8 @@ export function buildPaymentRefundedTemplate({ registration, event, club, status
 
 export default {
   buildRegistrationSubmittedTemplate,
-  buildPaymentProofUploadedTemplate,
   buildRegistrationApprovedTemplate,
   buildRegistrationRejectedTemplate,
-  buildCorrectionRequestedTemplate,
   buildEventCapacityNearlyFullTemplate,
   buildEventClosedTemplate,
   buildWaitlistPromotionTemplate,

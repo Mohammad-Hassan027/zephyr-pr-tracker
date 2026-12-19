@@ -59,7 +59,7 @@ export async function buildExportFilter(auth, query = {}, exportType = "all") {
       filter.status = "approved";
       break;
     case "pending":
-      filter.status = { $in: ["pending", "resubmitted", "under_review"] };
+      filter.status = "pending";
       break;
     case "rejected":
       filter.status = "rejected";
@@ -146,7 +146,7 @@ function getPaymentStatus(reg) {
   if (!reg.amount || reg.amount === 0) return "Free";
   if (reg.status === "approved") return "Verified";
   if (reg.status === "rejected") return "Rejected";
-  if (reg.status === "needs_correction") return "Correction Requested";
+  if (reg.status === "needs_correction") return "Payment Required";
   return "Pending Verification";
 }
 
@@ -188,7 +188,6 @@ export async function streamRegistrationsCsv({ auth, query, res, exportType = "a
       "Registration Status",
       "Payment Status",
       "Payment Amount (INR)",
-      "UTR / Ref Number",
       "Referral Code",
       "Created Date",
       "Reviewed Date",
@@ -221,7 +220,6 @@ export async function streamRegistrationsCsv({ auth, query, res, exportType = "a
     const status = reg.status || "pending";
     const paymentStatus = getPaymentStatus(reg);
     const amount = reg.amount ?? 0;
-    const utr = reg.utr || "";
     const referralCode = reg.referralCode || "Direct";
     const createdAt = reg.createdAt ? new Date(reg.createdAt).toISOString() : "";
     const reviewedAt =
@@ -266,7 +264,6 @@ export async function streamRegistrationsCsv({ auth, query, res, exportType = "a
         status,
         paymentStatus,
         amount,
-        utr,
         referralCode,
         createdAt,
         reviewedAt,
@@ -316,7 +313,7 @@ export async function streamReferralPerformanceCsv({ auth, query, res }) {
       { $group: { _id: "$referralCode", count: { $sum: 1 } } },
     ]),
     Registration.aggregate([
-      { $match: { club: clubObjId, status: { $in: ["pending", "resubmitted", "under_review"] }, referralCode: { $ne: null } } },
+      { $match: { club: clubObjId, status: "pending", referralCode: { $ne: null } } },
       { $group: { _id: "$referralCode", count: { $sum: 1 } } },
     ]),
     Registration.aggregate([
@@ -371,8 +368,6 @@ export async function streamPaymentReconciliationCsv({ auth, query, res }) {
     "Fee (INR)",
     "Amount Paid (INR)",
     "Payment Status",
-    "UTR / Transaction Reference",
-    "Payment Proof URL",
     "Referral Code",
     "Status",
     "Reviewed By",
@@ -396,8 +391,6 @@ export async function streamPaymentReconciliationCsv({ auth, query, res }) {
     const eventFee = reg.event?.fee ?? 0;
     const amountPaid = reg.amount ?? 0;
     const paymentStatus = getPaymentStatus(reg);
-    const utr = reg.utr || "";
-    const proofUrl = reg.paymentScreenshot || "";
     const referralCode = reg.referralCode || "Direct";
     const status = reg.status || "pending";
     const reviewedBy = reg.reviewedBy || "";
@@ -413,8 +406,6 @@ export async function streamPaymentReconciliationCsv({ auth, query, res }) {
       eventFee,
       amountPaid,
       paymentStatus,
-      utr,
-      proofUrl,
       referralCode,
       status,
       reviewedBy,

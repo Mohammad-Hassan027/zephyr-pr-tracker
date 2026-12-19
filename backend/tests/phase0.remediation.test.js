@@ -201,7 +201,7 @@ async function runPhase0Tests() {
     console.log("\n[Test 9] Hermetic Integration DB Operations");
     await setupTestDb();
     assert.equal(mongoose.connection.readyState, 1);
-    console.log("✔ Connected hermetically to MongoMemoryServer!");
+    console.log("✔ Connected hermetically to an in-memory replica set!");
     await teardownTestDb();
     console.log("✔ Closed hermetic test database connection!");
 

@@ -13,7 +13,6 @@ import paymentRoutes from "../routes/payment.routes.js";
 import errorHandler from "../middleware/errorHandler.js";
 import { createSessionToken } from "../utils/auth.js";
 import { registrationService } from "../services/registrations/registration.service.js";
-import { registrationReviewService } from "../services/registrations/registration-review.service.js";
 import { emailService } from "../services/email/email.service.js";
 import { MockProvider } from "../services/email/providers/mock.provider.js";
 import { notificationQueue } from "../services/email/notification-queue.service.js";
@@ -30,9 +29,6 @@ test("Participant Registration Access Token & Session Security Suite", async (t)
   let baseUrl;
 
   t.before(async () => {
-    delete process.env.CLOUDINARY_CLOUD_NAME;
-    delete process.env.CLOUDINARY_API_KEY;
-    delete process.env.CLOUDINARY_API_SECRET;
     emailService.setProvider(new MockProvider());
 
     replSet = await MongoMemoryReplSet.create({
@@ -82,8 +78,6 @@ test("Participant Registration Access Token & Session Security Suite", async (t)
       amount: 0,
       eventSlug,
       clubSlug,
-      paymentScreenshot: "https://res.cloudinary.com/demo/image/upload/v1/zephyr-payments/test_ss.jpg",
-      paymentScreenshotPublicId: "zephyr-payments/test_ss",
     });
   }
 
@@ -108,7 +102,7 @@ test("Participant Registration Access Token & Session Security Suite", async (t)
   }
 
   await t.test(
-    "1. Header-authenticated status, QR pass, correction resubmission, payment status, and cancellation work cleanly",
+    "1. Header-authenticated status, auto-approved QR pass, payment status, and cancellation work cleanly",
     async () => {
       const { club, event } = await seedClubAndEvent("alpha", 0);
 
@@ -141,13 +135,6 @@ test("Participant Registration Access Token & Session Security Suite", async (t)
       });
       assert.equal(payStatusRes.status, 200);
 
-      // Correction request -> resubmission with header
-      const auth = { role: "club", clubId: String(club._id), clubSlug: club.slug };
-      await registrationReviewService.requestCorrection({
-        id: regId,
-        note: "Fix college name",
-        auth,
-      });
       const resubmitRes = await fetch(`${baseUrl}/registrations/${regId}/resubmit`, {
         method: "POST",
         headers: {
@@ -156,10 +143,9 @@ test("Participant Registration Access Token & Session Security Suite", async (t)
         },
         body: JSON.stringify({ college: "MIT Pune" }),
       });
-      assert.equal(resubmitRes.status, 200);
+      assert.equal(resubmitRes.status, 404);
 
-      // Approve -> unauthenticated entry-pass rejected (404), header-authenticated succeeds
-      await registrationReviewService.approveRegistration({ id: regId, auth });
+      // Auto-approved free registrations expose entry passes only to the token holder.
       const unauthPassRes = await fetch(`${baseUrl}/registrations/${regId}/entry-pass`);
       assert.equal(unauthPassRes.status, 404);
       const passRes = await fetch(`${baseUrl}/registrations/${regId}/entry-pass`, {

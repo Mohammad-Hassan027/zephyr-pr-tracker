@@ -1,16 +1,14 @@
 import registrationRepository from "../../repositories/registration.repository.js";
-import {
-  toTrimmedString,
-  isValidCloudinaryPublicId,
-  isValidCloudinaryImageUrl,
-} from "../../validators/registration.validators.js";
+import { toTrimmedString } from "../../validators/registration.validators.js";
 import { AppError, ConflictError, ForbiddenError, NotFoundError } from "../../utils/errors.js";
-import { canReviewRegistration, getReviewerCode } from "../../policies/registration.policy.js";
 import { statusEmitter } from "../../utils/statusEmitter.js";
-import { isCloudinaryConfigured } from "../../config/cloudinary.js";
-import { registrationUploadService } from "./registration-upload.service.js";
 import { emailService } from "../email/email.service.js";
 import { notificationQueue } from "../email/notification-queue.service.js";
+import { withTransaction } from "../../utils/transaction.js";
+import {
+  canReviewRegistration,
+  getReviewerCode,
+} from "../../policies/registration.policy.js";
 import {
   hashRegistrationAccessToken,
   issueParticipantSessionToken,
@@ -22,8 +20,11 @@ import {
   duplicateDetectionService,
   normalizeEmail,
   normalizePhone,
-  normalizeUtr,
 } from "./duplicate-detection.service.js";
+import {
+  approveRegistrationAtomically,
+  dispatchRegistrationApproval,
+} from "./registration-approval.service.js";
 import {
   getEventRegistrationRejectionReason,
   isEventRegistrationOpen,
@@ -45,15 +46,10 @@ export const registrationService = {
       studentEmail,
       studentPhone,
       college,
-      amount,
-      utr,
       eventSlug,
       clubSlug,
       referralCode,
-      paymentScreenshot,
-      paymentScreenshotPublicId,
       paymentMethod,
-      paymentMode,
     } = body;
 
     if (!clubSlug) {
@@ -88,6 +84,19 @@ export const registrationService = {
       );
     }
 
+    const isFreeEvent = Number(event.fee || 0) <= 0;
+    const requestedPaymentMethod = String(paymentMethod || "").trim().toLowerCase();
+    if (!isFreeEvent && requestedPaymentMethod === "manual") {
+      throw new AppError(
+        "Manual payment is disabled. Use Razorpay Checkout.",
+        400,
+        "MANUAL_PAYMENT_DISABLED",
+      );
+    }
+    if (!isFreeEvent && requestedPaymentMethod && requestedPaymentMethod !== "razorpay") {
+      throw new AppError("Only Razorpay Checkout is supported for paid events", 400);
+    }
+
     let isWaitlistSubmission = false;
     if (event.capacity !== null && event.capacity !== undefined) {
       const approvedCount =
@@ -113,61 +122,10 @@ export const registrationService = {
       if (member) validCode = member.code;
     }
 
-    const screenshotUrl = toTrimmedString(paymentScreenshot);
-    const screenshotPublicId = toTrimmedString(paymentScreenshotPublicId);
-    const requestedGatewayMode =
-      String(paymentMethod || paymentMode || "").trim().toLowerCase() === "razorpay";
-    const isFreeEvent = Number(event.fee || 0) <= 0;
-
-    if (!isWaitlistSubmission && !requestedGatewayMode) {
-      if (!screenshotUrl || !screenshotPublicId) {
-        throw new AppError(
-          "Payment screenshot URL and public ID are required",
-          400,
-        );
-      }
-
-      if (!isValidCloudinaryPublicId(screenshotPublicId)) {
-        throw new AppError("Invalid payment screenshot public ID", 400);
-      }
-
-      if (!isValidCloudinaryImageUrl(screenshotUrl, screenshotPublicId)) {
-        throw new AppError("Invalid payment screenshot URL", 400);
-      }
-
-      if (isCloudinaryConfigured() && process.env.NODE_ENV !== "test") {
-        await registrationUploadService.verifyUploadedAsset({
-          publicId: screenshotPublicId,
-          secureUrl: screenshotUrl,
-        });
-      }
-    } else if (screenshotUrl || screenshotPublicId) {
-      if (!screenshotUrl || !screenshotPublicId) {
-        throw new AppError(
-          "Both payment screenshot URL and public ID are required when attaching payment proof",
-          400,
-        );
-      }
-      if (!isValidCloudinaryPublicId(screenshotPublicId)) {
-        throw new AppError("Invalid payment screenshot public ID", 400);
-      }
-      if (!isValidCloudinaryImageUrl(screenshotUrl, screenshotPublicId)) {
-        throw new AppError("Invalid payment screenshot URL", 400);
-      }
-      if (isCloudinaryConfigured() && process.env.NODE_ENV !== "test") {
-        await registrationUploadService.verifyUploadedAsset({
-          publicId: screenshotPublicId,
-          secureUrl: screenshotUrl,
-        });
-      }
-    }
-
     try {
       const { rawToken, tokenHash } = issueRegistrationAccessToken();
       const normEmail = normalizeEmail(studentEmail);
       const normPhone = normalizePhone(studentPhone);
-      const normUtr = normalizeUtr(utr);
-
       // Evaluate duplicate & suspicion signals without blocking registration ingestion
       const detectionResult = await duplicateDetectionService.detectSuspiciousSignals(
         {
@@ -175,8 +133,6 @@ export const registrationService = {
           studentEmail,
           studentPhone,
           college,
-          utr,
-          paymentScreenshotPublicId: screenshotPublicId,
         },
         {
           eventId: event._id,
@@ -196,90 +152,97 @@ export const registrationService = {
         },
       };
 
-      const initialStatus = isWaitlistSubmission ? "waitlisted" : "pending";
-      const waitlistedAt = isWaitlistSubmission ? new Date() : null;
-      const baseNote = isWaitlistSubmission
-        ? "Added to waitlist (event at capacity)"
-        : "Initial submission";
-      const initialHistory = [
-        {
-          action: isWaitlistSubmission ? "waitlisted" : "submitted",
-          status: initialStatus,
-          performedBy: "contributor",
-          note: detectionResult.isSuspicious
-            ? `${baseNote} (flagged: ${detectionResult.signals.map((s) => s.signal).join(", ")})`
-            : baseNote,
-          timestamp: new Date(),
-        },
-      ];
+      const initiallyWaitlisted = isWaitlistSubmission;
+      const creation = await withTransaction(async (session) => {
+        let isWaitlisted = initiallyWaitlisted;
+        let status = "pending";
+        let waitlistedAt = null;
+        if (isWaitlisted) {
+          status = "waitlisted";
+          waitlistedAt = new Date();
+        }
 
-      const computedAmount = requestedGatewayMode
-        ? Number(event.fee || 0)
-        : amount
-          ? Number(amount)
-          : 0;
-      const initialPaymentState = isFreeEvent
-        ? "not_required"
-        : requestedGatewayMode || isWaitlistSubmission
-          ? screenshotUrl
-            ? "manual_review"
-            : "pending"
-          : "manual_review";
+        const registration = await registrationRepository.createRegistration({
+          studentName,
+          studentEmail,
+          studentPhone,
+          normalizedEmail: normEmail,
+          normalizedPhone: normPhone,
+          college,
+          amount: isFreeEvent ? 0 : Number(event.fee),
+          event: event._id,
+          club: event.club,
+          referralCode: validCode,
+          paymentState: isFreeEvent ? "not_required" : "pending",
+          accessTokenHash: tokenHash,
+          accessTokenIssuedAt: new Date(),
+          accessTokenVersion: 1,
+          accessTokenRevokedAt: null,
+          status,
+          waitlistedAt,
+          suspicionFlags,
+          history: [{
+            action: isWaitlisted ? "waitlisted" : "submitted",
+            status,
+            performedBy: "contributor",
+            note: isWaitlisted ? "Added to waitlist (event at capacity)" : "Initial submission",
+            timestamp: new Date(),
+          }],
+        }, session);
 
-      const registration = await registrationRepository.createRegistration({
-        studentName,
-        studentEmail,
-        studentPhone,
-        normalizedEmail: normEmail,
-        normalizedPhone: normPhone,
-        college,
-        amount: computedAmount,
-        utr: toTrimmedString(utr),
-        normalizedUtr: normUtr,
-        event: event._id,
-        club: event.club,
-        referralCode: validCode,
-        paymentScreenshot: screenshotUrl,
-        paymentScreenshotPublicId: screenshotPublicId,
-        paymentState: initialPaymentState,
-        accessTokenHash: tokenHash,
-        accessTokenIssuedAt: new Date(),
-        accessTokenVersion: 1,
-        accessTokenRevokedAt: null,
-        status: initialStatus,
-        waitlistedAt,
-        suspicionFlags,
-        history: initialHistory,
+        let reservedEvent = null;
+        if (!isWaitlisted && isFreeEvent && !detectionResult.isSuspicious) {
+          reservedEvent = await approveRegistrationAtomically(registration, session);
+          if (!reservedEvent) {
+            if (event.waitlistEnabled === false || body.joinWaitlist === false) {
+              throw new AppError("Event capacity has been reached", 400, "EVENT_FULL");
+            }
+            registration.status = "waitlisted";
+            registration.waitlistedAt = new Date();
+            registration.history.push({
+              action: "waitlisted",
+              status: "waitlisted",
+              performedBy: "system",
+              note: "Added to waitlist after a concurrent capacity reservation",
+              timestamp: new Date(),
+            });
+            await registration.save({ session });
+            isWaitlisted = true;
+          }
+        }
+
+        if (isWaitlisted) {
+          await registrationRepository.incrementEventWaitlist(event._id, session);
+        }
+        const waitlistPosition = isWaitlisted
+          ? await registrationRepository.getWaitlistPosition(event._id, registration, session)
+          : null;
+        return { registration, waitlistPosition, reservedEvent };
       });
 
-      let waitlistPosition = null;
-      if (isWaitlistSubmission) {
-        await registrationRepository.incrementEventWaitlist(event._id);
-        waitlistPosition = await registrationRepository.getWaitlistPosition(
-          event._id,
-          registration,
+      const registration = creation.registration;
+      if (registration.status === "approved") {
+        dispatchRegistrationApproval(registration, creation.reservedEvent, club);
+      } else {
+        notificationQueue.trackDispatch(() =>
+          emailService
+            .sendRegistrationSubmitted(registration, event, club, { accessToken: rawToken })
+            .catch((emailErr) => {
+              console.error(
+                "Non-blocking email dispatch failed for registration submission:",
+                emailErr?.message || emailErr,
+              );
+            }),
         );
       }
-
-      // Dispatch asynchronous confirmation email non-blockingly
-      notificationQueue.trackDispatch(() =>
-        emailService
-          .sendRegistrationSubmitted(registration, event, club, { accessToken: rawToken })
-          .catch((emailErr) => {
-            console.error(
-              "Non-blocking email dispatch failed for registration submission:",
-              emailErr?.message || emailErr,
-            );
-          }),
-      );
 
       // Return the raw token once. Never persist or log it.
       return {
         id: registration._id,
         status: registration.status,
         paymentState: registration.paymentState,
-        waitlisted: isWaitlistSubmission,
-        waitlistPosition,
+        waitlisted: registration.status === "waitlisted",
+        waitlistPosition: creation.waitlistPosition,
         accessToken: rawToken,
       };
     } catch (err) {
@@ -302,166 +265,6 @@ export const registrationService = {
       }
       throw err;
     }
-  },
-
-  async resubmitRegistration(id, body, accessToken) {
-    const reg = await registrationRepository.findRegistrationById(id, { selectAccessToken: true });
-    if (!reg) {
-      throw new NotFoundError("Registration not found");
-    }
-    requireRegistrationAccess(reg, accessToken);
-
-    if (reg.status !== "needs_correction") {
-      throw new AppError(
-        `Cannot resubmit registration in '${reg.status}' status. Resubmission is only allowed when status is 'needs_correction'.`,
-        400,
-      );
-    }
-
-    const {
-      studentName,
-      studentPhone,
-      college,
-      amount,
-      utr,
-      paymentScreenshot,
-      paymentScreenshotPublicId,
-    } = body;
-
-    let screenshotUrl = reg.paymentScreenshot;
-    let screenshotPublicId = reg.paymentScreenshotPublicId;
-
-    if (paymentScreenshot || paymentScreenshotPublicId) {
-      screenshotUrl =
-        toTrimmedString(paymentScreenshot) || reg.paymentScreenshot;
-      screenshotPublicId =
-        toTrimmedString(paymentScreenshotPublicId) ||
-        reg.paymentScreenshotPublicId;
-
-      if (!screenshotUrl || !screenshotPublicId) {
-        throw new AppError(
-          "Payment screenshot URL and public ID are required when updating screenshot",
-          400,
-        );
-      }
-
-      if (!isValidCloudinaryPublicId(screenshotPublicId)) {
-        throw new AppError("Invalid payment screenshot public ID", 400);
-      }
-
-      if (!isValidCloudinaryImageUrl(screenshotUrl, screenshotPublicId)) {
-        throw new AppError("Invalid payment screenshot URL", 400);
-      }
-
-      if (isCloudinaryConfigured()) {
-        await registrationUploadService.verifyUploadedAsset({
-          publicId: screenshotPublicId,
-          secureUrl: screenshotUrl,
-        });
-      }
-    }
-
-    if (Number(reg.event?.fee || 0) > 0 && !screenshotUrl) {
-      throw new AppError(
-        "Payment screenshot proof is required to complete your registration",
-        400,
-      );
-    }
-
-    const changes = {};
-    if (studentName && studentName !== reg.studentName) {
-      changes.studentName = { from: reg.studentName, to: studentName };
-      reg.studentName = studentName;
-    }
-    if (studentPhone !== undefined && studentPhone !== reg.studentPhone) {
-      changes.studentPhone = { from: reg.studentPhone, to: studentPhone };
-      reg.studentPhone = studentPhone;
-      reg.normalizedPhone = normalizePhone(studentPhone);
-    }
-    if (college !== undefined && college !== reg.college) {
-      changes.college = { from: reg.college, to: college };
-      reg.college = college;
-    }
-    if (amount !== undefined && Number(amount) !== reg.amount) {
-      changes.amount = { from: reg.amount, to: Number(amount) };
-      reg.amount = Number(amount);
-    }
-    if (utr !== undefined && toTrimmedString(utr) !== reg.utr) {
-      changes.utr = { from: reg.utr, to: toTrimmedString(utr) };
-      reg.utr = toTrimmedString(utr);
-      reg.normalizedUtr = normalizeUtr(utr);
-    }
-    if (screenshotUrl !== reg.paymentScreenshot) {
-      changes.paymentScreenshot = { from: "previous", to: "updated" };
-      reg.paymentScreenshot = screenshotUrl;
-      reg.paymentScreenshotPublicId = screenshotPublicId;
-    }
-
-    reg.status = "resubmitted";
-    reg.resubmittedAt = new Date();
-
-    if (!Array.isArray(reg.history)) {
-      reg.history = [];
-    }
-
-    reg.history.push({
-      action: "resubmitted",
-      status: "resubmitted",
-      performedBy: "contributor",
-      note: "Resubmitted corrected details for review",
-      changes: Object.keys(changes).length > 0 ? changes : null,
-      timestamp: new Date(),
-    });
-
-    await reg.save();
-
-    const responseData = {
-      id: reg._id,
-      status: reg.status,
-      regNo: reg.regNo || null,
-      studentName: reg.studentName,
-      studentEmail: reg.studentEmail,
-      studentPhone: reg.studentPhone,
-      college: reg.college,
-      amount: reg.amount,
-      utr: reg.utr,
-      paymentScreenshot: reg.paymentScreenshot,
-      paymentState: reg.paymentState || "pending",
-      paymentId: reg.paymentId || null,
-      paidAt: reg.paidAt || null,
-      correctionNote: reg.correctionNote,
-      lastCorrectionRequestedAt: reg.lastCorrectionRequestedAt,
-      resubmittedAt: reg.resubmittedAt,
-      history: reg.history,
-      createdAt: reg.createdAt,
-      event: reg.event,
-      club: reg.club,
-    };
-
-    statusEmitter.emitStatusUpdate(id, responseData);
-
-    // Dispatch payment proof resubmission notification non-blockingly
-    notificationQueue.trackDispatch(async () => {
-      try {
-        let eventDoc = reg.event;
-        let clubDoc = reg.club;
-        if (eventDoc && !eventDoc.name) {
-          eventDoc = await registrationRepository.findEventById(eventDoc).catch(() => null);
-        }
-        if (clubDoc && !clubDoc.name) {
-          clubDoc = await registrationRepository.findClubById(clubDoc).catch(() => null);
-        }
-        await emailService.sendPaymentProofUploaded(reg, eventDoc, clubDoc);
-      } catch (emailErr) {
-        console.error("Non-blocking email dispatch failed for payment proof resubmission:", emailErr?.message || emailErr);
-      }
-    });
-
-    return {
-      ok: true,
-      message: "Registration resubmitted successfully for review",
-      data: responseData,
-    };
   },
 
   async checkDuplicate({ clubSlug, eventSlug, studentEmail }) {
@@ -539,16 +342,12 @@ export const registrationService = {
         studentPhone: r.studentPhone,
         college: r.college,
         amount: r.amount,
-        utr: r.utr || "",
-        paymentScreenshot: r.paymentScreenshot,
         paymentState: r.paymentState || "pending",
         paymentId: r.paymentId || null,
         paidAt: r.paidAt || null,
         createdAt: r.createdAt,
         rejectionReason: r.rejectionReason,
         correctionNote: r.correctionNote,
-        lastCorrectionRequestedAt: r.lastCorrectionRequestedAt,
-        resubmittedAt: r.resubmittedAt,
         history: r.history || [],
         event: r.event,
         club: r.club,
@@ -573,8 +372,6 @@ export const registrationService = {
       status: reg.status,
       rejectionReason: reg.rejectionReason,
       correctionNote: reg.correctionNote,
-      lastCorrectionRequestedAt: reg.lastCorrectionRequestedAt,
-      resubmittedAt: reg.resubmittedAt,
       waitlistedAt: reg.waitlistedAt || null,
       promotedAt: reg.promotedAt || null,
       cancelledAt: reg.cancelledAt || null,
@@ -587,9 +384,8 @@ export const registrationService = {
       studentPhone: reg.studentPhone,
       college: reg.college,
       amount: reg.amount,
-      utr: reg.utr || "",
-      paymentScreenshot: reg.paymentScreenshot,
       paymentState: reg.paymentState || "pending",
+      isSuspicious: Boolean(reg.suspicionFlags?.isSuspicious),
       paymentId: reg.paymentId || null,
       paidAt: reg.paidAt || null,
       createdAt: reg.createdAt,
@@ -763,8 +559,6 @@ export const registrationService = {
         status: reg.status,
         rejectionReason: reg.rejectionReason,
         correctionNote: reg.correctionNote,
-        lastCorrectionRequestedAt: reg.lastCorrectionRequestedAt,
-        resubmittedAt: reg.resubmittedAt,
         waitlistedAt: reg.waitlistedAt || null,
         promotedAt: reg.promotedAt || null,
         cancelledAt: reg.cancelledAt || null,
@@ -777,9 +571,8 @@ export const registrationService = {
         studentPhone: reg.studentPhone,
         college: reg.college,
         amount: reg.amount,
-        utr: reg.utr || "",
-        paymentScreenshot: reg.paymentScreenshot,
         paymentState: reg.paymentState || "pending",
+        isSuspicious: Boolean(reg.suspicionFlags?.isSuspicious),
         paymentId: reg.paymentId || null,
         paidAt: reg.paidAt || null,
         createdAt: reg.createdAt,

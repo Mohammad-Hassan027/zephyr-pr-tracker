@@ -512,9 +512,6 @@ describe("Event Lifecycle & Expiration Suite", () => {
         amount: 0,
         clubSlug: "alpha-tech",
         eventSlug: "alpha-summer-meetup", // Past event
-        paymentScreenshot:
-          "https://res.cloudinary.com/demo/image/upload/v1/zephyr-payments/proof1.png",
-        paymentScreenshotPublicId: "zephyr-payments/proof1",
       }),
     });
 
@@ -536,9 +533,6 @@ describe("Event Lifecycle & Expiration Suite", () => {
         amount: 75,
         clubSlug: "alpha-tech",
         eventSlug: "alpha-closed-workshop", // Closed event
-        paymentScreenshot:
-          "https://res.cloudinary.com/demo/image/upload/v1/zephyr-payments/proof2.png",
-        paymentScreenshotPublicId: "zephyr-payments/proof2",
       }),
     });
 
@@ -560,9 +554,6 @@ describe("Event Lifecycle & Expiration Suite", () => {
         amount: 200,
         clubSlug: "alpha-tech",
         eventSlug: "alpha-completed-fest", // Completed event
-        paymentScreenshot:
-          "https://res.cloudinary.com/demo/image/upload/v1/zephyr-payments/proof3.png",
-        paymentScreenshotPublicId: "zephyr-payments/proof3",
       }),
     });
 
@@ -585,9 +576,6 @@ describe("Event Lifecycle & Expiration Suite", () => {
         amount: 50,
         clubSlug: "alpha-tech",
         eventSlug: "alpha-draft-event", // Draft event
-        paymentScreenshot:
-          "https://res.cloudinary.com/demo/image/upload/v1/zephyr-payments/proof4.png",
-        paymentScreenshotPublicId: "zephyr-payments/proof4",
       }),
     });
 
@@ -608,9 +596,6 @@ describe("Event Lifecycle & Expiration Suite", () => {
         amount: 0,
         clubSlug: "alpha-tech",
         eventSlug: "alpha-undated-gathering", // Undated event
-        paymentScreenshot:
-          "https://res.cloudinary.com/demo/image/upload/v1/zephyr-payments/proof5.png",
-        paymentScreenshotPublicId: "zephyr-payments/proof5",
       }),
     });
 
@@ -631,9 +616,6 @@ describe("Event Lifecycle & Expiration Suite", () => {
         amount: 100,
         clubSlug: "alpha-tech",
         eventSlug: "alpha-hackathon",
-        paymentScreenshot:
-          "https://res.cloudinary.com/demo/image/upload/v1/zephyr-payments/proof6.png",
-        paymentScreenshotPublicId: "zephyr-payments/proof6",
       }),
     });
 
@@ -705,9 +687,6 @@ describe("Event Lifecycle & Expiration Suite", () => {
       college: "Test Institute",
       amount: 100,
       clubSlug: "beta-soc",
-      paymentScreenshot:
-        "https://res.cloudinary.com/demo/image/upload/v1/zephyr-payments/proof-empty.png",
-      paymentScreenshotPublicId: "zephyr-payments/proof-empty",
     };
 
     // Missing/empty eventSlug rejected with 400 EVENT_REQUIRED

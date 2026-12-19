@@ -6,8 +6,6 @@ import {
 } from "../policies/registration.policy.js";
 import {
   toTrimmedString,
-  isValidCloudinaryPublicId,
-  isValidCloudinaryImageUrl,
   parsePagination,
   buildDateFilter,
 } from "../validators/registration.validators.js";
@@ -47,20 +45,6 @@ async function runDomainUnitTests() {
   console.log("\n[Test 2] Validator Functions:");
   assert.equal(toTrimmedString("  hello  "), "hello");
   assert.equal(toTrimmedString(null), "");
-
-  const validPublicId = "zephyr-payments/abc_123_test";
-  const invalidPublicId = "wrong-folder/abc_123";
-  const traversalPublicId = "zephyr-payments/../secret";
-
-  assert.equal(isValidCloudinaryPublicId(validPublicId), true);
-  assert.equal(isValidCloudinaryPublicId(invalidPublicId), false);
-  assert.equal(isValidCloudinaryPublicId(traversalPublicId), false);
-
-  const validUrl = `https://res.cloudinary.com/demo/image/upload/v12345/${validPublicId}.jpg`;
-  const invalidUrl = `https://malicious.com/upload/${validPublicId}.jpg`;
-
-  assert.equal(isValidCloudinaryImageUrl(validUrl, validPublicId), true);
-  assert.equal(isValidCloudinaryImageUrl(invalidUrl, validPublicId), false);
 
   const pag = parsePagination({ page: "2", limit: "50" });
   assert.equal(pag.page, 2);

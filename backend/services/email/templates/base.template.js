@@ -45,7 +45,6 @@ function getStatusTheme(status) {
     case "cancelled":
       return { bg: "#dc2626", text: "#ffffff", badgeBg: "#fee2e2", badgeText: "#991b1b" };
     case "pending":
-    case "resubmitted":
     default:
       return { bg: "#4f46e5", text: "#ffffff", badgeBg: "#e0e7ff", badgeText: "#3730a3" };
   }
