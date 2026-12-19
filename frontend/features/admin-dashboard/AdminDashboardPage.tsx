@@ -6,6 +6,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import Header from "@/components/Header";
 import PRQueue from "@/components/PRQueue";
 import { ArrowUpRight } from "@/lib/icons";
+import { createEmptyEventForm } from "@/lib/admin-event-form";
 import { useAdminDashboard } from "./useAdminDashboard";
 import { AdminStatsPanel } from "./AdminStatsPanel";
 import { AdminTabBar, type AdminTabKey } from "./AdminTabBar";
@@ -139,6 +140,7 @@ function AdminDashboardContent() {
 
   function handleOpenCreateEvent() {
     setMsg("");
+    setEventForm(createEmptyEventForm("draft"));
     setShowCreateEventModal(true);
   }
 
@@ -291,7 +293,10 @@ function AdminDashboardContent() {
 
         <CreateEventModal
           isOpen={showCreateEventModal}
-          onClose={() => setShowCreateEventModal(false)}
+          onClose={() => {
+            setMsg("");
+            setShowCreateEventModal(false);
+          }}
           eventForm={eventForm}
           existingEvents={events}
           club={club}
@@ -339,7 +344,10 @@ function AdminDashboardContent() {
 
         <CreateMemberModal
           isOpen={showCreateMemberModal}
-          onClose={() => setShowCreateMemberModal(false)}
+          onClose={() => {
+            setMsg("");
+            setShowCreateMemberModal(false);
+          }}
           memberForm={memberForm}
           onMemberFormChange={setMemberForm}
           onCreateMember={createMember}

@@ -339,7 +339,9 @@ export function AdminEventsPanel({
                       <span className="min-w-0 break-all font-mono text-[11px] text-zinc-400">
                         /{e.slug}
                       </span>
-                      {e.status === "open" && clubSlug && (
+                      {e.status === "open" &&
+                        stateDisplay.registrationStatus !== "expired" &&
+                        clubSlug && (
                         <a
                           href={`/events/${encodeURIComponent(e.slug)}?club=${encodeURIComponent(clubSlug)}`}
                           target="_blank"

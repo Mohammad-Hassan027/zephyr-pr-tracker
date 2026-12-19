@@ -265,14 +265,18 @@ export function useAdminDashboard() {
         setEventForm(createEmptyEventForm("draft"));
         if (statusOverride === "open") {
           const createdSlug = String(createdEvent.slug || submittedForm.slug);
-          const clubSlug = String(club?.slug || "");
-          const query = `club=${encodeURIComponent(clubSlug)}`;
+          const clubSlug = String(
+            createdEvent?.club?.slug || club?.slug || "",
+          );
+          const query = clubSlug ? `?club=${encodeURIComponent(clubSlug)}` : "";
           setPostCreateFeedback({
             name: String(createdEvent.name || submittedForm.name),
             slug: createdSlug,
             clubSlug,
-            eventPageUrl: `/events/${encodeURIComponent(createdSlug)}?${query}`,
-            registrationUrl: `/register/${encodeURIComponent(clubSlug)}?event=${encodeURIComponent(createdSlug)}`,
+            eventPageUrl: `/events/${encodeURIComponent(createdSlug)}${query}`,
+            registrationUrl: clubSlug
+              ? `/register/${encodeURIComponent(clubSlug)}?event=${encodeURIComponent(createdSlug)}`
+              : `/register?event=${encodeURIComponent(createdSlug)}`,
           });
         } else {
           setPostCreateFeedback(null);
