@@ -116,9 +116,7 @@ export type WorkflowStatus =
   | "approved"
   | "rejected"
   | "cancelled"
-  | "needs_correction"
-  | "resubmitted"
-  | "under_review";
+  | "needs_correction";
 
 /**
  * Registration Domain Types
@@ -127,12 +125,11 @@ export type RegistrationStatus = {
   id?: string;
   status: WorkflowStatus;
   paymentState?: PaymentState;
+  isSuspicious?: boolean;
   paymentId?: string | null;
   paidAt?: string | null;
   rejectionReason: string | null;
   correctionNote?: string | null;
-  lastCorrectionRequestedAt?: string | null;
-  resubmittedAt?: string | null;
   waitlistedAt?: string | null;
   promotedAt?: string | null;
   cancelledAt?: string | null;
@@ -145,8 +142,6 @@ export type RegistrationStatus = {
   studentPhone?: string;
   college?: string;
   amount?: number;
-  utr?: string;
-  paymentScreenshot?: string;
   createdAt: string;
   event: {
     name: string;
@@ -166,48 +161,17 @@ export type RegistrationStatus = {
   };
 };
 
-export type UploadSignature = {
-  timestamp: number;
-  signature: string;
-  api_key: string;
-  cloud_name: string;
-  folder: string;
-  upload_preset: string;
-  resource_type: "image";
-  allowed_formats: string[];
-  max_file_size: number;
-};
-
-export type CloudinaryUploadResponse = {
-  secure_url?: string;
-  public_id?: string;
-  error?: { message?: string };
-};
-
 export type SubmitRegistrationForm = {
   studentName: string;
   studentEmail: string;
   studentPhone: string;
   college: string;
   amount: string;
-  utr?: string;
   eventSlug: string;
   clubSlug?: string;
   referralCode: string;
-  paymentScreenshot?: string;
-  paymentScreenshotPublicId?: string;
   joinWaitlist?: boolean;
-  paymentMethod?: "razorpay" | "manual";
-};
-
-export type ResubmitRegistrationForm = {
-  studentName?: string;
-  studentPhone?: string;
-  college?: string;
-  amount?: number;
-  utr?: string;
-  paymentScreenshot?: string;
-  paymentScreenshotPublicId?: string;
+  paymentMethod?: "razorpay";
 };
 
 export type SubmitRegistrationResponse = {
@@ -249,8 +213,6 @@ export type LookupResult = {
   createdAt: string;
   rejectionReason?: string;
   correctionNote?: string;
-  lastCorrectionRequestedAt?: string;
-  resubmittedAt?: string;
   history?: HistoryItem[];
   event: {
     name: string;
@@ -273,8 +235,6 @@ export type LookupResult = {
 export type SuspicionSignalType =
   | "SAME_EMAIL_SAME_EVENT"
   | "SAME_PHONE_SAME_EVENT"
-  | "REUSED_TRANSACTION_ID"
-  | "REUSED_PAYMENT_PROOF"
   | "SIMILAR_NAME_MATCHING_CONTACT"
   | "HIGH_FREQUENCY_SUBMISSION"
   | "OTHER";
@@ -333,12 +293,8 @@ export type PendingRegistration = {
   studentPhone?: string;
   college?: string;
   amount?: number;
-  utr?: string;
   referralCode: string | null;
-  paymentScreenshot: string;
   correctionNote?: string | null;
-  lastCorrectionRequestedAt?: string | null;
-  resubmittedAt?: string | null;
   suspicionFlags?: SuspicionFlags;
   history?: HistoryItem[];
   createdAt: string;
@@ -407,7 +363,6 @@ export type PRMemberReferral = {
   studentPhone?: string;
   college?: string;
   amount?: number;
-  utr?: string;
   status: WorkflowStatus;
   rejectionReason?: string;
   correctionNote?: string;
@@ -543,7 +498,6 @@ export type PublicPaymentConfig = {
   configured: boolean;
   currency: string;
   keyId: string | null;
-  manualFallbackEnabled: boolean;
 };
 
 export type CreatePaymentOrderResponse = {
@@ -677,8 +631,6 @@ export type AuditWorkflowAction =
   | "submitted"
   | "waitlisted"
   | "waitlist_promoted"
-  | "requested_correction"
-  | "resubmitted"
   | "approved"
   | "rejected"
   | "cancelled"
@@ -717,9 +669,7 @@ export type AuditEventItem = {
   studentPhone?: string;
   college?: string;
   amount?: number;
-  utr?: string;
   referralCode?: string | null;
-  paymentScreenshot?: string;
   paymentState?: PaymentState;
   event: AuditEventSummary | null;
   action: AuditEventAction;

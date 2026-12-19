@@ -29,9 +29,16 @@ function formatReceiptDate(isoValue) {
 function getPaymentVerificationSummary(data) {
   const amount = Number(data?.amount ?? 0);
   const isFree = !Number.isFinite(amount) || amount <= 0;
-  const hasProof = Boolean(data?.paymentScreenshot);
   const paymentState = data?.paymentState;
-  const isGatewayFlow = Boolean(data?.paymentId) || (!hasProof && !isFree && paymentState && paymentState !== "manual_review");
+  const isGatewayFlow = Boolean(data?.paymentId) || (!isFree && paymentState);
+
+  if (data?.isSuspicious && data?.status !== "approved") {
+    return {
+      label: "Under Review",
+      badgeClass: "badge-pending",
+      summary: "Your registration was flagged for review. The team will verify it before confirming your entry pass.",
+    };
+  }
 
   if (paymentState === "refunded") {
     return {
@@ -61,7 +68,7 @@ function getPaymentVerificationSummary(data) {
     return {
       label: "Reconciliation In Progress",
       badgeClass: "badge-pending",
-      summary: "Your payment is queued for verification and reconciliation by organizers.",
+      summary: "Your payment is being reconciled with Razorpay.",
     };
   }
 
@@ -76,31 +83,17 @@ function getPaymentVerificationSummary(data) {
       };
     case "needs_correction":
       return {
-        label: data?.promotedAt ? "Payment Proof Needed" : "Correction Requested",
+        label: data?.promotedAt ? "Payment Required" : "Review Required",
         badgeClass: "badge-pending",
         summary: data?.promotedAt
-          ? "Promoted from waitlist. Complete payment verification below to confirm your seat."
-          : "Reviewer requested an updated payment screenshot or transaction reference.",
-      };
-    case "resubmitted":
-      return {
-        label: "Re-verification Pending",
-        badgeClass: "badge-pending",
-        summary: "Your updated payment proof was received and is queued for re-verification.",
-      };
-    case "under_review":
-      return {
-        label: "Under Verification",
-        badgeClass: "badge-pending",
-        summary: "A reviewer is actively verifying your submitted payment details.",
+          ? "Promoted from the waitlist. Complete Razorpay Checkout below to confirm your seat."
+          : "Your registration requires review by the organizing team.",
       };
     case "waitlisted":
       return {
-        label: hasProof ? "Waitlisted (Proof Attached)" : "Waitlisted (Payment Deferred)",
+        label: "Waitlisted",
         badgeClass: "pill-chip",
-        summary: hasProof
-          ? "Waitlist spot saved with payment proof. Verification runs automatically if promoted."
-          : "Waitlist spot saved without upfront payment. You will be prompted to pay if promoted.",
+        summary: "Your waitlist spot is saved. If promoted for a paid event, complete Razorpay Checkout to confirm your seat.",
       };
     case "rejected":
       return {
@@ -124,22 +117,22 @@ function getPaymentVerificationSummary(data) {
         return {
           label: "Paid · Awaiting Approval",
           badgeClass: "badge-approved",
-          summary: `Payment of ₹${amount} confirmed via gateway. Awaiting organizer approval for your QR pass.`,
+          summary: `Payment of ₹${amount} was captured. Your registration is awaiting organizer review.`,
         };
       }
       if (isGatewayFlow) {
         return {
           label: "Payment verification pending",
           badgeClass: "badge-pending",
-          summary: "Payment verification pending. Once confirmed by the gateway webhook, your registration moves to organizer review.",
+          summary: "Razorpay is verifying your payment. Your registration will be confirmed automatically when payment is captured.",
         };
       }
       return {
         label: isFree ? "Confirmation Pending" : "Pending Payment Verification",
         badgeClass: "badge-pending",
         summary: isFree
-          ? "Submission received and awaiting final organizer approval."
-          : `Payment receipt for ₹${amount} received and queued for PR team verification.`,
+          ? "Your free registration is awaiting organizer review."
+          : `Payment of ₹${amount} is awaiting Razorpay Checkout.`,
       };
   }
 }
@@ -160,20 +153,14 @@ function getWhatHappensNextSteps(data) {
       ];
     case "needs_correction":
       return [
-        "Review the note from the verification team above.",
-        "Submit a clear UPI screenshot or corrected UTR using the resubmission form.",
-        "Once re-submitted, your entry returns to the priority verification queue immediately.",
-      ];
-    case "resubmitted":
-      return [
-        "Your updated payment details are in the priority verification queue.",
-        "Keep this page open for live automatic updates—no refresh required.",
-        "Once verified, your QR Entry Pass and Registration Number will unlock right here and via email.",
+        "Review the note from the organizing team above.",
+        "Complete Razorpay Checkout to confirm your promoted seat.",
+        "Your registration will be approved automatically after payment is captured, unless it is flagged for review.",
       ];
     case "rejected":
       return [
         "Review the rejection reason provided above.",
-        "Re-apply using the button below with a clear UPI payment screenshot and valid UTR.",
+        "Re-apply using the button below if you still want to attend.",
         "Reach out to the organizing club if you believe a verified payment was declined in error.",
       ];
     case "cancelled":
@@ -183,17 +170,23 @@ function getWhatHappensNextSteps(data) {
         "Browse the Clubs Directory anytime to register for other upcoming events.",
       ];
     case "pending":
-    case "under_review":
     default:
       return [
-        "A club PR reviewer is verifying your submitted payment proof and UTR.",
+        "The organizing team is reviewing your registration and payment status.",
         "Keep this confirmation page open or save your Registration ID & Access Token to check anytime on Lookup Pass.",
         "Once approved, your official Registration Number and QR Entry Pass unlock automatically here and by email.",
       ];
   }
 }
 
-function getProgressSteps(status) {
+function getProgressSteps(status, isSuspicious = false) {
+  if (isSuspicious && status !== "approved") {
+    return [
+      { key: "submitted", label: "Submitted", state: "done" },
+      { key: "verification", label: "Under Review", state: "current" },
+      { key: "pass", label: "QR Pass Locked", state: "upcoming" },
+    ];
+  }
   if (status === "approved") {
     return [
       { key: "submitted", label: "Submitted", state: "done" },
@@ -239,7 +232,7 @@ function getConfirmationFlowViewModel(data, options = {}) {
     typeof options.accessToken === "string" ? options.accessToken.trim() : "";
   const justSubmitted = Boolean(options.justSubmitted);
   const paymentStatus = getPaymentVerificationSummary(data);
-  const steps = getProgressSteps(data?.status);
+  const steps = getProgressSteps(data?.status, Boolean(data?.isSuspicious));
   const whatHappensNext = getWhatHappensNextSteps(data);
 
   let qrPassState = "locked_pending";
@@ -332,7 +325,6 @@ function buildConfirmationReceiptHtml(data, options = {}) {
         <tr><td class="label">Event Date</td><td class="value">${escapeHtml(eventDateDisplay)}</td></tr>
         <tr><td class="label">Verification Status</td><td class="value">${escapeHtml(vm.paymentStatus.label)}</td></tr>
         <tr><td class="label">Amount</td><td class="value mono">${escapeHtml(feeDisplay)}</td></tr>
-        ${data?.utr ? `<tr><td class="label">UTR / Reference</td><td class="value mono">${escapeHtml(data.utr)}</td></tr>` : ""}
         <tr><td class="label">Submitted At</td><td class="value">${escapeHtml(submittedDisplay)}</td></tr>
       </table>
     </div>

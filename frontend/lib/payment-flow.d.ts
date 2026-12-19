@@ -1,4 +1,4 @@
-export type CheckoutMode = "free" | "waitlist" | "razorpay" | "manual" | "unavailable";
+export type CheckoutMode = "free" | "waitlist" | "razorpay" | "unavailable";
 
 export type PaymentUiPhase =
   | "idle"
@@ -33,9 +33,7 @@ export function getCheckoutMode(params: {
     provider?: string;
     configured?: boolean;
     keyId?: string | null;
-    manualFallbackEnabled?: boolean;
   } | null;
-  preferredMode?: "razorpay" | "manual";
 }): CheckoutMode;
 
 export function createInitialPaymentUiState(): PaymentUiState;

@@ -10,7 +10,6 @@ import {
   getPendingQueue,
   promoteWaitlistedRegistration,
   rejectRegistration,
-  requestCorrection,
 } from "@/lib/api/review-queue";
 import { resolveDuplicate } from "@/lib/api/registrations";
 import type { EventItem, PendingRegistration } from "@/lib/api/types";
@@ -24,17 +23,14 @@ export function useReviewQueue(code?: string) {
 
   const [busyId, setBusyId] = useState<string | null>(null);
   const [isBulkBusy, setIsBulkBusy] = useState(false);
-  const [zoomed, setZoomed] = useState<string | null>(null);
   // Per-row approval error messages (e.g. EVENT_FULL)
   const [approveErrors, setApproveErrors] = useState<Record<string, string>>({});
 
   // Selection state
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
 
-  // Review modal state (handles both rejection & correction request)
   const [dialogModal, setDialogModal] = useState<ReviewModalState>({
     isOpen: false,
-    mode: "reject",
     isBulk: false,
     targetId: null,
   });
@@ -58,10 +54,9 @@ export function useReviewQueue(code?: string) {
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
       if (e.key === "Escape") {
-        setZoomed(null);
         setHistoryModalItem(null);
         if (dialogModal.isOpen) {
-          setDialogModal({ isOpen: false, mode: "reject", isBulk: false, targetId: null });
+          setDialogModal({ isOpen: false, isBulk: false, targetId: null });
         }
       }
     }
@@ -184,35 +179,21 @@ export function useReviewQueue(code?: string) {
   }
 
   function openRejectModal(id: string) {
-    setNoteText("Payment screenshot could not be verified");
-    setDialogModal({ isOpen: true, mode: "reject", isBulk: false, targetId: id });
-  }
-
-  function openCorrectionModal(id: string) {
-    setNoteText("UTR number is unreadable in screenshot. Please re-upload clearer image.");
-    setDialogModal({ isOpen: true, mode: "correction", isBulk: false, targetId: id });
+    setNoteText("Registration could not be approved");
+    setDialogModal({ isOpen: true, isBulk: false, targetId: id });
   }
 
   function openBulkRejectModal() {
-    setNoteText("Payment screenshot could not be verified");
-    setDialogModal({ isOpen: true, mode: "reject", isBulk: true, targetId: null });
+    setNoteText("Registration could not be approved");
+    setDialogModal({ isOpen: true, isBulk: true, targetId: null });
   }
 
   async function confirmDialog() {
-    if (dialogModal.mode === "correction" && dialogModal.targetId) {
-      setBusyId(dialogModal.targetId);
-      try {
-        await requestCorrection(dialogModal.targetId, noteText || "Correction required", code);
-        setDialogModal({ isOpen: false, mode: "reject", isBulk: false, targetId: null });
-        invalidateQueue();
-      } finally {
-        setBusyId(null);
-      }
-    } else if (dialogModal.isBulk) {
+    if (dialogModal.isBulk) {
       setIsBulkBusy(true);
       try {
         await bulkRejectRegistrations(Array.from(selectedIds), noteText || undefined, code);
-        setDialogModal({ isOpen: false, mode: "reject", isBulk: false, targetId: null });
+        setDialogModal({ isOpen: false, isBulk: false, targetId: null });
         setSelectedIds(new Set());
         invalidateQueue();
       } finally {
@@ -222,7 +203,7 @@ export function useReviewQueue(code?: string) {
       setBusyId(dialogModal.targetId);
       try {
         await rejectRegistration(dialogModal.targetId, code, noteText || undefined);
-        setDialogModal({ isOpen: false, mode: "reject", isBulk: false, targetId: null });
+        setDialogModal({ isOpen: false, isBulk: false, targetId: null });
         invalidateQueue();
       } finally {
         setBusyId(null);
@@ -278,7 +259,6 @@ export function useReviewQueue(code?: string) {
     events,
     busyId,
     isBulkBusy,
-    zoomed,
     loading: loading || isFetching,
     selectedIds,
     dialogModal,
@@ -295,7 +275,6 @@ export function useReviewQueue(code?: string) {
     to,
     hasActiveFilters,
     isAllSelected,
-    setZoomed,
     setDialogModal,
     setNoteText,
     setHistoryModalItem,
@@ -309,7 +288,6 @@ export function useReviewQueue(code?: string) {
     handleApprove,
     handlePromote,
     openRejectModal,
-    openCorrectionModal,
     openBulkRejectModal,
     confirmDialog,
     handleBulkApprove,

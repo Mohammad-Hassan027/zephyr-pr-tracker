@@ -18,13 +18,11 @@ interface QueueTableProps {
   onApprove: (id: string) => void;
   onPromote?: (id: string) => void;
   onOpenRejectModal: (id: string) => void;
-  onOpenCorrectionModal: (id: string) => void;
   onResolveDuplicate?: (
     id: string,
     action: "confirm_duplicate" | "mark_legitimate" | "link" | "ignore",
     notes?: string
   ) => void;
-  onZoom: (url: string) => void;
   onBulkApprove: () => void;
   onBulkReject: () => void;
   onDeselectAll: () => void;
@@ -45,9 +43,7 @@ export function QueueTable({
   onApprove,
   onPromote,
   onOpenRejectModal,
-  onOpenCorrectionModal,
   onResolveDuplicate,
-  onZoom,
   onBulkApprove,
   onBulkReject,
   onDeselectAll,
@@ -115,9 +111,7 @@ export function QueueTable({
           onApprove={onApprove}
           onPromote={onPromote}
           onOpenRejectModal={onOpenRejectModal}
-          onOpenCorrectionModal={onOpenCorrectionModal}
           onResolveDuplicate={onResolveDuplicate}
-          onZoom={onZoom}
         />
       ))}
     </div>

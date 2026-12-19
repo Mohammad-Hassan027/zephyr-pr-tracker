@@ -3,7 +3,6 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
-  AlertTriangle,
   Calendar,
   Check,
   CheckCircle2,
@@ -21,9 +20,7 @@ import RegistrationTimeline from "@/components/RegistrationTimeline";
 import type { EntryPassData, PaymentState, RegistrationStatus } from "@/lib/api/types";
 import {
   cancelRegistrationByParticipant,
-  resubmitRegistration,
   rotateRegistrationAccessToken,
-  uploadPaymentScreenshot,
 } from "@/lib/api/registrations";
 import {
   confirmPaymentAttempt,
@@ -65,20 +62,6 @@ export function RegistrationStatusCard({
   onCopy,
   onWhatsAppShare,
 }: RegistrationStatusCardProps) {
-  // Resubmission state
-  const [showEditForm, setShowEditForm] = useState(false);
-  const [studentName, setStudentName] = useState(data.studentName || "");
-  const [studentPhone, setStudentPhone] = useState(data.studentPhone || "");
-  const [college, setCollege] = useState(data.college || "");
-  const [amount, setAmount] = useState(data.amount ? String(data.amount) : "0");
-  const [utr, setUtr] = useState(data.utr || "");
-  const [selectedFile, setSelectedFile] = useState<File | null>(null);
-
-  const [confirmModalOpen, setConfirmModalOpen] = useState(false);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [resubmitError, setResubmitError] = useState<string | null>(null);
-  const [resubmitSuccess, setResubmitSuccess] = useState(false);
-
   // Entry pass QR data
   const [entryPass, setEntryPass] = useState<EntryPassData | null>(null);
   const [passLoading, setPassLoading] = useState(false);
@@ -251,43 +234,6 @@ export function RegistrationStatusCard({
         .finally(() => setPassLoading(false));
     }
   }, [effectiveData.status, effectiveData.id, resolvedToken]);
-
-  async function handleConfirmResubmit() {
-    if (!effectiveData.id) return;
-    setIsSubmitting(true);
-    setResubmitError(null);
-
-    try {
-      let screenshotUrl: string | undefined;
-      let screenshotPublicId: string | undefined;
-
-      if (selectedFile) {
-        const uploadRes = await uploadPaymentScreenshot(selectedFile);
-        screenshotUrl = uploadRes.paymentScreenshot;
-        screenshotPublicId = uploadRes.paymentScreenshotPublicId;
-      }
-
-      await resubmitRegistration(effectiveData.id, {
-        studentName: studentName.trim() || undefined,
-        studentPhone: studentPhone.trim() || undefined,
-        college: college.trim() || undefined,
-        amount: amount ? Number(amount) : undefined,
-        utr: utr.trim() || undefined,
-        paymentScreenshot: screenshotUrl,
-        paymentScreenshotPublicId: screenshotPublicId,
-      });
-
-      setConfirmModalOpen(false);
-      setShowEditForm(false);
-      setResubmitSuccess(true);
-    } catch (err: any) {
-      setResubmitError(
-        err.message || "Failed to resubmit corrected details. Please try again.",
-      );
-    } finally {
-      setIsSubmitting(false);
-    }
-  }
 
   async function handleConfirmCancel() {
     if (!effectiveData.id) return;
@@ -504,6 +450,7 @@ export function RegistrationStatusCard({
           {razorpayConfigured &&
             Number(effectiveData.amount ?? 0) > 0 &&
             ["pending", "failed"].includes(effectivePaymentState) &&
+            !(effectiveData.status === "needs_correction" && effectiveData.promotedAt) &&
             !["cancelled", "rejected", "waitlisted", "approved"].includes(
               effectiveData.status,
             ) && (
@@ -558,12 +505,6 @@ export function RegistrationStatusCard({
               </dd>
             </div>
             <div>
-              <dt className="font-mono text-[10px] uppercase text-zinc-400">UTR / Ref</dt>
-              <dd className="mt-0.5 truncate font-mono text-zinc-800">
-                {effectiveData.utr || "—"}
-              </dd>
-            </div>
-            <div>
               <dt className="font-mono text-[10px] uppercase text-zinc-400">Submitted</dt>
               <dd className="mt-0.5 font-mono text-zinc-700">
                 {effectiveData.createdAt
@@ -574,137 +515,29 @@ export function RegistrationStatusCard({
           </dl>
         </div>
 
-        {/* Correction Form & Note (when needs_correction) */}
         {effectiveData.status === "needs_correction" && (
-          <div className="space-y-4 border-t border-zinc-100 pt-4">
-            <div className="rounded-lg border border-amber-300 bg-amber-50/90 p-4 text-xs space-y-1 text-amber-900">
-              <div className="flex items-center gap-1.5 font-bold uppercase text-[10px] tracking-wider text-amber-800">
-                <AlertTriangle size={14} className="shrink-0 text-amber-600" aria-hidden="true" />
-                <span>Reviewer Correction Note</span>
-              </div>
-              <p className="break-words font-medium leading-relaxed">
-                {effectiveData.correctionNote ||
-                  "Please update your payment screenshot or UTR number."}
-              </p>
-            </div>
-
-            {resubmitSuccess && (
-              <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-800">
-                ✓ Corrected details submitted successfully! Your submission is now under review.
-              </div>
+          <div className="space-y-3 border-t border-zinc-100 pt-4">
+            <p className="rounded-lg border border-purple-200 bg-purple-50 p-3 text-xs leading-relaxed text-purple-950">
+              {effectiveData.correctionNote || "You were promoted from the waitlist. Complete Razorpay Checkout to confirm your seat."}
+            </p>
+            {effectiveData.promotedAt && effectivePaymentState !== "paid" && (
+              razorpayConfigured ? (
+                <button
+                  type="button"
+                  disabled={gatewayBusy}
+                  onClick={handleGatewayRetryPayment}
+                  className="btn-primary w-full py-2.5 text-xs font-semibold disabled:opacity-50"
+                >
+                  {gatewayBusy ? "Opening Checkout..." : "Pay with Razorpay →"}
+                </button>
+              ) : (
+                <p className="text-xs text-amber-800">
+                  Razorpay Checkout is temporarily unavailable. Please try again later.
+                </p>
+              )
             )}
-
-            {!showEditForm ? (
-              <button
-                type="button"
-                onClick={() => setShowEditForm(true)}
-                className="btn-primary w-full py-2.5 text-xs font-semibold"
-              >
-                ✏️ Edit &amp; Resubmit Payment Details
-              </button>
-            ) : (
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  setConfirmModalOpen(true);
-                }}
-                className="space-y-3 pt-2 text-xs border-t border-zinc-100"
-              >
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <div>
-                    <label className="block text-[11px] font-medium text-zinc-700">
-                      Full Name
-                    </label>
-                    <input
-                      type="text"
-                      value={studentName}
-                      onChange={(e) => setStudentName(e.target.value)}
-                      className="field-input mt-1 text-xs"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-medium text-zinc-700">
-                      Phone Number
-                    </label>
-                    <input
-                      type="tel"
-                      value={studentPhone}
-                      onChange={(e) => setStudentPhone(e.target.value)}
-                      className="field-input mt-1 text-xs font-mono"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-medium text-zinc-700">
-                      College / Institution
-                    </label>
-                    <input
-                      type="text"
-                      value={college}
-                      onChange={(e) => setCollege(e.target.value)}
-                      className="field-input mt-1 text-xs"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-medium text-zinc-700">
-                      Amount Paid (₹)
-                    </label>
-                    <input
-                      type="number"
-                      value={amount}
-                      onChange={(e) => setAmount(e.target.value)}
-                      className="field-input mt-1 text-xs font-mono"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-medium text-zinc-700">
-                    UTR / Transaction Ref
-                  </label>
-                  <input
-                    type="text"
-                    value={utr}
-                    onChange={(e) => setUtr(e.target.value)}
-                    className="field-input mt-1 text-xs font-mono"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-medium text-zinc-700">
-                    Update Payment Screenshot
-                  </label>
-                  <input
-                    type="file"
-                    accept="image/png,image/jpeg,image/webp"
-                    onChange={(e) => setSelectedFile(e.target.files?.[0] || null)}
-                    className="mt-1 block w-full text-xs text-zinc-500 file:mr-2 file:rounded-md file:border-0 file:bg-zinc-100 file:px-2.5 file:py-1.5 file:text-xs file:font-medium hover:file:bg-zinc-200"
-                  />
-                </div>
-
-                {resubmitError && (
-                  <div className="rounded bg-rose-50 p-2.5 text-xs text-rose-700 font-medium">
-                    {resubmitError}
-                  </div>
-                )}
-
-                <div className="flex gap-2 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => setShowEditForm(false)}
-                    className="btn-secondary flex-1 py-2 text-xs"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={isSubmitting}
-                    className="btn-primary flex-1 py-2 text-xs font-semibold"
-                  >
-                    {isSubmitting ? "Submitting..." : "Review Changes →"}
-                  </button>
-                </div>
-              </form>
-            )}
+            {gatewayMessage && <p className="text-xs text-amber-800">{gatewayMessage}</p>}
+            {gatewayError && <p className="text-xs text-rose-700">{gatewayError}</p>}
           </div>
         )}
 
@@ -717,14 +550,14 @@ export function RegistrationStatusCard({
               </span>
               <p className="break-words font-medium">
                 {effectiveData.rejectionReason ||
-                  "Payment screenshot unreadable or amount mismatch"}
+                  "Please contact the organizing club if you need help with this registration."}
               </p>
             </div>
             <Link
               href={reapplyUrl}
               className="btn-primary w-full py-2.5 text-xs font-medium block text-center"
             >
-              Re-submit with Clear Screenshot →
+              Register Again →
             </Link>
           </div>
         )}
@@ -1066,37 +899,6 @@ export function RegistrationStatusCard({
           </div>
         )}
       </section>
-
-      {/* Confirm Resubmission Modal */}
-      {confirmModalOpen && (
-        <div className="modal-backdrop" role="dialog" aria-modal="true">
-          <div className="modal-panel max-w-sm space-y-3 p-5">
-            <h3 className="font-bold text-sm text-zinc-900">
-              Confirm Resubmission
-            </h3>
-            <p className="text-xs text-zinc-600">
-              Please verify that your updated details and screenshot are clear. Are you ready to submit for review?
-            </p>
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setConfirmModalOpen(false)}
-                className="btn-secondary px-3 py-1.5 text-xs"
-              >
-                Go Back
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmResubmit}
-                disabled={isSubmitting}
-                className="btn-primary px-3 py-1.5 text-xs font-semibold"
-              >
-                {isSubmitting ? "Submitting..." : "Confirm & Send"}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* Confirm Cancellation Modal */}
       {cancelModalOpen && (

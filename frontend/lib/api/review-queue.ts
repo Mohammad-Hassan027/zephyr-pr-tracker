@@ -63,20 +63,6 @@ export async function rejectRegistration(
   });
 }
 
-export async function requestCorrection(
-  id: string,
-  note: string,
-  reviewerCode?: string
-): Promise<any> {
-  const url = reviewerCode
-    ? `/api/pr/registrations/${id}/request-correction`
-    : `/api/admin/registrations/${id}/request-correction`;
-  return apiFetch<any>(url, {
-    method: "PATCH",
-    body: { note },
-  });
-}
-
 export async function bulkApproveRegistrations(
   ids: string[],
   reviewerCode?: string

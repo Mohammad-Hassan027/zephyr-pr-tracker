@@ -6,7 +6,6 @@ import { useQuery } from "@tanstack/react-query";
 import Header from "@/components/Header";
 import RegistrationTimeline, {
   buildFallbackHistory,
-  hasCorrectionHistory,
 } from "@/components/RegistrationTimeline";
 import { useDebouncedValue } from "@/lib/useDebouncedValue";
 import { Download, ChevronLeft, ChevronRight, Eye, Search } from "@/lib/icons";
@@ -32,8 +31,6 @@ const WORKFLOW_STATUS_OPTIONS: Array<{ value: "all" | WorkflowStatus; label: str
   { value: "pending", label: "Pending" },
   { value: "waitlisted", label: "Waitlisted" },
   { value: "needs_correction", label: "Needs Correction" },
-  { value: "resubmitted", label: "Resubmitted" },
-  { value: "under_review", label: "Under Review" },
   { value: "approved", label: "Approved" },
   { value: "rejected", label: "Rejected" },
   { value: "cancelled", label: "Cancelled" },
@@ -444,11 +441,6 @@ export default function AuditPage() {
                 {auditEvents.map((item) => {
                   const actionCfg = getAuditActionBadgeConfig(item.action);
                   const changeRows = extractAuditChangeRows(item.changes);
-                  const hadCorrection =
-                    hasCorrectionHistory(item.history) ||
-                    item.action === "requested_correction" ||
-                    item.action === "resubmitted";
-
                   return (
                     <button
                       key={item.auditEventId}
@@ -463,11 +455,6 @@ export default function AuditPage() {
                           {changeRows.length > 0 && (
                             <span className="rounded border border-brand-200 bg-brand-50 px-1.5 py-0.5 font-mono text-[10px] font-medium text-brand-700">
                               {changeRows.length} change{changeRows.length === 1 ? "" : "s"}
-                            </span>
-                          )}
-                          {hadCorrection && (
-                            <span className="rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 font-mono text-[10px] font-medium text-amber-800">
-                              Correction cycle
                             </span>
                           )}
                         </div>
@@ -792,14 +779,6 @@ export default function AuditPage() {
                   </div>
                   <div>
                     <span className="font-mono text-[10px] uppercase text-zinc-400">
-                      UTR / Ref Number
-                    </span>
-                    <p className="mt-0.5 break-all font-mono text-zinc-700">
-                      {selectedRecord.utr || "—"}
-                    </p>
-                  </div>
-                  <div>
-                    <span className="font-mono text-[10px] uppercase text-zinc-400">
                       Referral Code
                     </span>
                     <p className="mt-0.5 break-all font-mono text-zinc-700">
@@ -844,22 +823,6 @@ export default function AuditPage() {
                 />
               )}
 
-              {selectedRecord.paymentScreenshot && (
-                <div>
-                  <span className="mb-1.5 block font-mono text-[10px] uppercase text-zinc-400">
-                    Payment Verification Screenshot
-                  </span>
-                  <div className="relative h-52 w-full overflow-hidden rounded-lg border border-zinc-200 bg-zinc-900 sm:h-64">
-                    <Image
-                      src={selectedRecord.paymentScreenshot}
-                      alt="Payment screenshot"
-                      fill
-                      sizes="(max-width: 672px) 100vw, 672px"
-                      className="object-contain"
-                    />
-                  </div>
-                </div>
-              )}
 
               <div className="flex justify-end border-t border-zinc-100 pt-2">
                 <button

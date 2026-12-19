@@ -64,8 +64,8 @@ async function runTests() {
       "Exposes public /api/registrations rewrite",
     );
     assertCondition(
-      sources.some((s) => s.startsWith("/api/uploads")),
-      "Exposes public /api/uploads rewrite",
+      !sources.some((s) => s.startsWith("/api/uploads")),
+      "Does NOT expose removed /api/uploads routes",
     );
     assertCondition(
       !sources.some((s) => s.startsWith("/api/members")),

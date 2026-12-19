@@ -22,18 +22,6 @@ const AUDIT_ACTION_CONFIG = {
       "inline-flex items-center rounded border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-emerald-700",
     group: "workflow",
   },
-  requested_correction: {
-    label: "Correction Requested",
-    badgeClass:
-      "inline-flex items-center rounded border border-amber-300 bg-amber-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-800",
-    group: "workflow",
-  },
-  resubmitted: {
-    label: "Resubmitted",
-    badgeClass:
-      "inline-flex items-center rounded border border-indigo-200 bg-indigo-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-indigo-700",
-    group: "workflow",
-  },
   approved: {
     label: "Approved",
     badgeClass:
@@ -125,8 +113,6 @@ const FIELD_LABELS = {
   studentPhone: "Phone",
   college: "College",
   amount: "Amount",
-  utr: "UTR",
-  paymentScreenshot: "Payment Screenshot",
   status: "Status",
   attendanceStatus: "Attendance",
 };

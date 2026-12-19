@@ -114,12 +114,12 @@ export function AdminExportModal({ isOpen, onClose, events }: AdminExportModalPr
             >
               <option value="all">All Event Registrations</option>
               <option value="approved">Approved Registrations (Confirmed Seats)</option>
-              <option value="pending">Pending & Resubmitted Queue</option>
+              <option value="pending">Pending Registrations</option>
               <option value="rejected">Rejected Registrations (With Reasons)</option>
-              <option value="needs_correction">Correction-Requested Registrations</option>
+              <option value="needs_correction">Payment-Required Registrations</option>
               <option value="attendance">Attendance & Check-in Ledger</option>
               <option value="referral_performance">PR Referral Performance & Revenue</option>
-              <option value="payment_reconciliation">Payment Reconciliation & UPI Ledger</option>
+              <option value="payment_reconciliation">Payment Reconciliation Ledger</option>
             </select>
           </div>
 
@@ -159,8 +159,7 @@ export function AdminExportModal({ isOpen, onClose, events }: AdminExportModalPr
                     <option value="all">All Statuses</option>
                     <option value="approved">Approved</option>
                     <option value="pending">Pending</option>
-                    <option value="resubmitted">Resubmitted</option>
-                    <option value="needs_correction">Needs Correction</option>
+                    <option value="needs_correction">Payment Required</option>
                     <option value="rejected">Rejected</option>
                   </select>
                 </div>

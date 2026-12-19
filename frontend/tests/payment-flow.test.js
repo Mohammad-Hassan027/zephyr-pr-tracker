@@ -173,16 +173,16 @@ console.log("\n=== RUNNING FRONTEND PAYMENT FLOW TESTS ===");
   const modeGateway = getCheckoutMode({
     eventFee: 150,
     isWaitlist: false,
-    gatewayConfig: { provider: "razorpay", configured: true, keyId: "rzp_test_123", manualFallbackEnabled: true },
+    gatewayConfig: { provider: "razorpay", configured: true, keyId: "rzp_test_123" },
   });
   check(modeGateway === "razorpay", "Selects razorpay mode when gateway configured");
 
-  const modeManual = getCheckoutMode({
+  const modeUnavailable = getCheckoutMode({
     eventFee: 150,
     isWaitlist: false,
-    gatewayConfig: { provider: "razorpay", configured: false, keyId: null, manualFallbackEnabled: true },
+    gatewayConfig: { provider: "razorpay", configured: false, keyId: null },
   });
-  check(modeManual === "manual", "Falls back to manual mode when gateway unconfigured");
+  check(modeUnavailable === "unavailable", "Disables paid checkout when Razorpay is unconfigured");
 }
 
 // 6. Refunded & disputed confirmation view-model states + no secret values in frontend source

@@ -114,7 +114,7 @@ export default function PRDashboardClient({ code }: { code: string }) {
               </div>
               <h1 className="page-title mt-2">PR Review Station</h1>
               <p className="page-subtitle">
-                Verify payment proofs for student submissions, monitor your referral pipeline, and track conversions.
+                Review flagged registrations, monitor your referral pipeline, and track conversions.
               </p>
             </div>
             <button

@@ -195,7 +195,7 @@ function AdminDashboardContent() {
                   Registration Verification Queue
                 </h2>
                 <p className="text-xs text-zinc-500">
-                  Review payment proofs, resolve duplicate flags, and approve or
+                  Review flagged registrations, resolve duplicate flags, and approve or
                   request corrections.
                 </p>
               </div>

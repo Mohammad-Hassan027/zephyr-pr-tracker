@@ -24,7 +24,7 @@ function sanitizeClientPaymentError(err, fallback = "Unable to process payment. 
   return scrubbed ? scrubbed.slice(0, 220) : fallback;
 }
 
-function getCheckoutMode({ eventFee = 0, isWaitlist = false, gatewayConfig = null, preferredMode = "razorpay" }) {
+function getCheckoutMode({ eventFee = 0, isWaitlist = false, gatewayConfig = null }) {
   const numericFee = Number(eventFee || 0);
   if (isWaitlist) return "waitlist";
   if (!Number.isFinite(numericFee) || numericFee <= 0) return "free";
@@ -35,16 +35,8 @@ function getCheckoutMode({ eventFee = 0, isWaitlist = false, gatewayConfig = nul
       gatewayConfig.configured &&
       gatewayConfig.keyId,
   );
-  const manualAllowed = gatewayConfig?.manualFallbackEnabled !== false;
-
-  if (preferredMode === "manual" && manualAllowed) {
-    return "manual";
-  }
   if (razorpayReady) {
     return "razorpay";
-  }
-  if (manualAllowed) {
-    return "manual";
   }
   return "unavailable";
 }
@@ -164,7 +156,7 @@ function getPaymentStateDisplay(paymentState, options = {}) {
       return {
         label: "Payment Verified",
         badgeClass: "badge-approved",
-        summary: "Payment verified via gateway webhook. Organizer approval remains tracked separately.",
+        summary: "Payment verified by Razorpay.",
       };
     case "failed":
       return {
@@ -188,7 +180,7 @@ function getPaymentStateDisplay(paymentState, options = {}) {
       return {
         label: "Under Review",
         badgeClass: "badge-pending",
-        summary: "Payment details are queued for organizer / reconciliation verification.",
+        summary: "Payment is being reconciled with Razorpay.",
       };
     case "pending":
     default:

@@ -47,8 +47,6 @@ console.log("\n[Test 1] Action badge config & filter options");
     "submitted",
     "waitlisted",
     "waitlist_promoted",
-    "requested_correction",
-    "resubmitted",
     "approved",
     "rejected",
     "cancelled",
@@ -72,14 +70,13 @@ console.log("\n[Test 1] Action badge config & filter options");
 console.log("\n[Test 2] Before / after change extraction");
 {
   const rows = extractAuditChangeRows({
-    utr: { from: "OLD123", to: "NEW456" },
+    studentName: { from: "Ada", to: "Grace" },
     amount: { from: 0, to: 150 },
-    paymentScreenshot: { from: "previous", to: "updated" },
   });
-  check(rows.length === 3, "Extracts all 3 changed fields");
+  check(rows.length === 2, "Extracts changed registration fields");
   check(
-    rows[0].label === "UTR" && rows[0].from === "OLD123" && rows[0].to === "NEW456",
-    "Formats UTR before/after values",
+    rows[0].label === "Name" && rows[0].from === "Ada" && rows[0].to === "Grace",
+    "Formats participant name before/after values",
   );
   check(
     rows[1].label === "Amount" && rows[1].from === "0" && rows[1].to === "150",

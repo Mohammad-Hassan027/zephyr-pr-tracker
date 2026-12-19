@@ -14,11 +14,6 @@ const nextConfig = {
     remotePatterns: [
       {
         protocol: "https",
-        hostname: "res.cloudinary.com",
-        pathname: "/**",
-      },
-      {
-        protocol: "https",
         hostname: "picsum.photos",
         pathname: "/**",
       },
@@ -71,10 +66,6 @@ const nextConfig = {
         destination: `${baseUrl}/api/registrations/:path*`,
       },
       {
-        source: "/api/uploads/:path*",
-        destination: `${baseUrl}/api/uploads/:path*`,
-      },
-      {
         source: "/api/payments/:path*",
         destination: `${baseUrl}/api/payments/:path*`,
       },
@@ -92,7 +83,6 @@ const nextConfig = {
     const connectSrcOrigins = [
       "'self'",
       "https://vercel.live",
-      "https://api.cloudinary.com",
       "https://*.onrender.com",
       "https://api.razorpay.com",
       "https://checkout.razorpay.com",
@@ -134,7 +124,7 @@ const nextConfig = {
             value: [
               "default-src 'self'",
               // vercel.live + vercel.com required for Vercel Toolbar avatars/images (per Vercel docs)
-              "img-src 'self' res.cloudinary.com picsum.photos placehold.co data: blob: https://vercel.live https://vercel.com",
+              "img-src 'self' picsum.photos placehold.co data: blob: https://vercel.live https://vercel.com",
               // vercel.live required for Vercel Toolbar styles
               "style-src 'self' 'unsafe-inline' https://vercel.live",
               // 'unsafe-inline' is required for Next.js inline hydration scripts.

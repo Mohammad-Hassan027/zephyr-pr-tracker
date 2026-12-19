@@ -6,8 +6,6 @@ const ACTION_LABELS: Record<string, string> = {
   submitted: "Registration Submitted",
   waitlisted: "Added to Waitlist",
   waitlist_promoted: "Promoted from Waitlist",
-  requested_correction: "Correction Requested",
-  resubmitted: "Resubmitted with Corrections",
   approved: "Registration Approved",
   rejected: "Registration Rejected",
   cancelled: "Registration Cancelled",
@@ -22,8 +20,6 @@ const ACTION_BORDER_STYLES: Record<string, string> = {
   waitlist_promoted: "border-emerald-500",
   rejected: "border-rose-400",
   cancelled: "border-zinc-400",
-  requested_correction: "border-amber-400",
-  resubmitted: "border-brand-500",
   checked_in: "border-teal-500",
   check_in: "border-teal-500",
   duplicate_flag_resolved: "border-purple-400",
@@ -34,8 +30,6 @@ const FIELD_LABELS: Record<string, string> = {
   studentPhone: "Phone",
   college: "College",
   amount: "Amount",
-  utr: "UTR",
-  paymentScreenshot: "Payment Screenshot",
 };
 
 function formatActionLabel(action: string) {
@@ -70,8 +64,6 @@ export function buildFallbackHistory(record: {
   reviewedBy?: string | null;
   rejectionReason?: string | null;
   correctionNote?: string | null;
-  lastCorrectionRequestedAt?: string | null;
-  resubmittedAt?: string | null;
 }): HistoryItem[] {
   const items: HistoryItem[] = [];
   if (record.createdAt) {
@@ -81,24 +73,6 @@ export function buildFallbackHistory(record: {
       performedBy: "contributor",
       note: "Initial submission",
       timestamp: record.createdAt,
-    });
-  }
-  if (record.lastCorrectionRequestedAt || record.correctionNote) {
-    items.push({
-      action: "requested_correction",
-      status: "needs_correction",
-      performedBy: record.reviewedBy || null,
-      note: record.correctionNote || "Correction requested",
-      timestamp: record.lastCorrectionRequestedAt || record.updatedAt || new Date().toISOString(),
-    });
-  }
-  if (record.resubmittedAt) {
-    items.push({
-      action: "resubmitted",
-      status: "resubmitted",
-      performedBy: "contributor",
-      note: "Resubmitted corrected details for review",
-      timestamp: record.resubmittedAt,
     });
   }
   if (record.status === "approved" || record.status === "rejected") {
@@ -113,20 +87,9 @@ export function buildFallbackHistory(record: {
   return items;
 }
 
-export function hasCorrectionHistory(history?: HistoryItem[] | null): boolean {
-  if (!Array.isArray(history)) return false;
-  return history.some(
-    (h) =>
-      h.action === "requested_correction" ||
-      h.action === "resubmitted" ||
-      h.status === "needs_correction" ||
-      h.status === "resubmitted",
-  );
-}
-
 export default function RegistrationTimeline({
   history,
-  title = "Audit & Correction Timeline",
+  title = "Registration Timeline",
 }: {
   history: HistoryItem[];
   title?: string;

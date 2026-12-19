@@ -1,11 +1,9 @@
 import { useState } from "react";
-import Image from "next/image";
 import {
   AlertTriangle,
   CheckCircle2,
   RefreshCw,
   XCircle,
-  ZoomIn,
   Clock,
   Users,
 } from "@/lib/icons";
@@ -24,13 +22,11 @@ interface QueueRowProps {
   onApprove: (id: string) => void;
   onPromote?: (id: string) => void;
   onOpenRejectModal: (id: string) => void;
-  onOpenCorrectionModal: (id: string) => void;
   onResolveDuplicate?: (
     id: string,
     action: "confirm_duplicate" | "mark_legitimate" | "link" | "ignore",
     notes?: string
   ) => void;
-  onZoom: (url: string) => void;
 }
 
 /**
@@ -82,9 +78,7 @@ export function QueueRow({
   onApprove,
   onPromote,
   onOpenRejectModal,
-  onOpenCorrectionModal,
   onResolveDuplicate,
-  onZoom,
 }: QueueRowProps) {
   const isActionDisabled = isBusy || isBulkBusy;
   const currentStatus = r.status || "pending";
@@ -94,7 +88,7 @@ export function QueueRow({
   const approvedCount = r.event?.approvedCount ?? 0;
   const isFull = capacity !== null && capacity !== undefined && approvedCount >= capacity;
   const isGatewayUnpaid =
-    Boolean(r.paymentId) && !r.paymentScreenshot && r.paymentState !== "paid";
+    Number(r.event?.fee ?? r.amount ?? 0) > 0 && r.paymentState !== "paid";
 
   const paymentBadge = (() => {
     if (!r.paymentState || r.paymentState === "not_required") return null;
@@ -124,11 +118,11 @@ export function QueueRow({
     }
     if (r.paymentState === "manual_review") {
       return {
-        label: "Manual Review",
+        label: "Reconciliation Review",
         cls: "bg-amber-50 border-amber-200 text-amber-800",
       };
     }
-    if (r.paymentId || !r.paymentScreenshot) {
+    if (r.paymentId || Number(r.event?.fee ?? r.amount ?? 0) > 0) {
       return {
         label: "Payment Pending",
         cls: "bg-amber-50 border-amber-200 text-amber-800",
@@ -209,11 +203,6 @@ export function QueueRow({
               <span className="min-w-0 break-all font-mono text-[11px] text-zinc-500">
                 {r.referralCode ? `Ref: ${r.referralCode}` : "Direct submission"}
               </span>
-              {r.utr && (
-                <span className="min-w-0 break-all font-mono text-[11px] text-zinc-500">
-                  UTR: <strong className="text-zinc-700">{r.utr}</strong>
-                </span>
-              )}
             </div>
 
             {/* Suspicion Flags Banner */}
@@ -298,7 +287,7 @@ export function QueueRow({
               <div className="mt-2 rounded-md border border-amber-200 bg-amber-50/80 p-2.5 text-xs text-amber-900 space-y-0.5 font-sans">
                 <span className="font-bold text-[10px] uppercase tracking-wider text-amber-800 flex items-center gap-1">
                   <AlertTriangle size={12} className="shrink-0" aria-hidden="true" />
-                  Correction Requested Note:
+                  Payment Required Note:
                 </span>
                 <p className="break-words font-medium text-amber-900">{r.correctionNote}</p>
               </div>
@@ -338,27 +327,7 @@ export function QueueRow({
           </div>
         </div>
 
-        {r.paymentScreenshot ? (
-          <button
-            type="button"
-            onClick={() => onZoom(r.paymentScreenshot)}
-            aria-label={`Inspect payment screenshot for ${r.studentName}`}
-            className="group relative h-20 w-20 shrink-0 cursor-pointer overflow-hidden rounded-lg border border-zinc-200 shadow-subtle transition hover:border-zinc-400 focus:outline-none focus:ring-2 focus:ring-brand-500/30"
-          >
-            <Image
-              src={r.paymentScreenshot}
-              alt="UPI screenshot"
-              width={80}
-              height={80}
-              loading="lazy"
-              className="h-full w-full object-cover group-hover:scale-105 transition duration-200"
-            />
-            <div className="absolute inset-0 bg-zinc-950/50 opacity-0 group-hover:opacity-100 transition flex items-center justify-center text-white text-[10px] font-medium gap-1">
-              <ZoomIn size={14} aria-hidden="true" />
-              <span>Inspect</span>
-            </div>
-          </button>
-        ) : currentStatus === "waitlisted" ? (
+        {currentStatus === "waitlisted" ? (
           <div className="flex h-20 w-20 shrink-0 flex-col items-center justify-center rounded-lg border border-dashed border-purple-200 bg-purple-50/70 p-2 text-center text-[10px] font-mono text-purple-700">
             <Clock size={14} className="mb-1 text-purple-500" aria-hidden="true" />
             <span>Waitlist</span>
@@ -402,7 +371,7 @@ export function QueueRow({
       </div>
 
       {/* Review Action Buttons */}
-      <div className="mt-3.5 grid grid-cols-1 gap-2 border-t border-zinc-100 pt-3 min-[420px]:grid-cols-3">
+      <div className="mt-3.5 grid grid-cols-1 gap-2 border-t border-zinc-100 pt-3 min-[420px]:grid-cols-2">
         {/* Approve / Promote — disabled and titled when event is full */}
         {currentStatus === "waitlisted" && onPromote ? (
           <button
@@ -472,15 +441,6 @@ export function QueueRow({
             )}
           </button>
         )}
-
-        <button
-          disabled={isActionDisabled}
-          onClick={() => onOpenCorrectionModal(r._id)}
-          className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-center text-xs font-semibold text-amber-800 shadow-subtle transition hover:bg-amber-100 focus:outline-none focus:ring-2 focus:ring-amber-500/30 disabled:opacity-50"
-        >
-          <RefreshCw size={14} className="shrink-0" aria-hidden="true" />
-          <span>Request Correction</span>
-        </button>
 
         <button
           disabled={isActionDisabled}

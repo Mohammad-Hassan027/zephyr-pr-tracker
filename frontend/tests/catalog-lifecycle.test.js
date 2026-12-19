@@ -437,7 +437,6 @@ async function runTests() {
       id: "reg-101",
       status: "pending",
       amount: 250,
-      utr: "UTR123456",
       createdAt: "2026-10-01T10:00:00.000Z",
       studentName: "Ada Lovelace",
       studentEmail: "ada@example.com",
@@ -464,12 +463,11 @@ async function runTests() {
       id: "reg-102",
       status: "waitlisted",
       amount: 250,
-      paymentScreenshot: "",
     },
     { accessToken: "tok_wait_456" },
   );
   assertCondition(
-    waitlistVm.paymentStatus.label === "Waitlisted (Payment Deferred)" &&
+    waitlistVm.paymentStatus.label === "Waitlisted" &&
       waitlistVm.qrPassState === "locked_waitlist" &&
       waitlistVm.steps[1].label === "Awaiting Seat" &&
       waitlistVm.whatHappensNext.some((s) => s.includes("FIFO")),
@@ -492,6 +490,34 @@ async function runTests() {
     "Approved free registration view-model unlocks QR pass and marks all progress steps done",
   );
 
+  const paidApprovedVm = getConfirmationFlowViewModel({
+    id: "reg-paid-approved",
+    status: "approved",
+    amount: 300,
+    paymentState: "paid",
+    paymentId: "payment-1",
+    regNo: "ATC-043",
+  });
+  assertCondition(
+    paidApprovedVm.paymentStatus.label === "Payment Verified" &&
+      paidApprovedVm.qrPassState === "ready" &&
+      paidApprovedVm.steps.every((step) => step.state === "done"),
+    "Captured Razorpay payment immediately unlocks the approved registration pass",
+  );
+
+  const suspiciousVm = getConfirmationFlowViewModel({
+    id: "reg-suspicious",
+    status: "pending",
+    amount: 0,
+    isSuspicious: true,
+  });
+  assertCondition(
+    suspiciousVm.paymentStatus.label === "Under Review" &&
+      suspiciousVm.steps[1].label === "Under Review" &&
+      suspiciousVm.qrPassState === "locked_pending",
+    "Suspicious registrations remain clearly under review with the pass locked",
+  );
+
   const needsCorrectionVm = getConfirmationFlowViewModel({
     id: "reg-104",
     status: "needs_correction",
@@ -499,15 +525,15 @@ async function runTests() {
     promotedAt: "2026-10-02T10:00:00.000Z",
   });
   assertCondition(
-    needsCorrectionVm.paymentStatus.label === "Payment Proof Needed" &&
+    needsCorrectionVm.paymentStatus.label === "Payment Required" &&
       needsCorrectionVm.steps[1].state === "warning",
-    "Promoted needs_correction registration prompts for payment proof with warning state",
+    "Promoted needs_correction registration prompts for Razorpay Checkout with warning state",
   );
 
   const rejectedVm = getConfirmationFlowViewModel({
     id: "reg-105",
     status: "rejected",
-    rejectionReason: "Invalid UTR",
+    rejectionReason: "Payment could not be verified",
   });
   const cancelledVm = getConfirmationFlowViewModel({
     id: "reg-106",
@@ -527,7 +553,6 @@ async function runTests() {
       id: "reg-xss-1",
       status: "approved",
       amount: 500,
-      utr: "UTR<script>999</script>",
       regNo: "ATC-099",
       studentName: 'Grace <script>alert("xss")</script>',
       studentEmail: "grace@example.com",
