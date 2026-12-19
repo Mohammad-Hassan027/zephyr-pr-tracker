@@ -31,6 +31,14 @@ export function EventCard({
       : "Date TBA";
 
   const feeText = event.isFree ? "Free entry" : `${event.feeLabel} entry`;
+  const displayName = event.name || (previewMode ? "Untitled event" : "");
+  const showDateRow = !previewMode || Boolean(previewFields?.date);
+  const showFeeRow = !previewMode || Boolean(previewFields?.fee);
+  const showDetailsStrip =
+    showDateRow ||
+    Boolean(event.venue) ||
+    showFeeRow ||
+    Boolean(event.prizeLabel);
 
   return (
     <article className="surface-card flex min-w-0 flex-col justify-between gap-4 p-5 transition hover:border-zinc-300 hover:shadow-elevated sm:p-6">
@@ -40,13 +48,13 @@ export function EventCard({
           <div className="min-w-0 space-y-1">
             <h3 className="break-words font-sans text-lg font-bold tracking-tight text-zinc-900">
               {previewMode ? (
-                <span>{event.name}</span>
+                <span>{displayName}</span>
               ) : (
                 <Link
                   href={event.detailHref}
                   className="rounded transition hover:text-brand-700 focus:outline-none focus:ring-2 focus:ring-brand-500/20"
                 >
-                  {event.name}
+                  {displayName}
                 </Link>
               )}
             </h3>
@@ -98,56 +106,58 @@ export function EventCard({
         )}
 
         {/* Schedule, Location, Pricing & Reward */}
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-zinc-200/70 bg-zinc-50/70 px-3.5 py-2.5 text-xs text-zinc-700">
-          {(!previewMode || previewFields?.date) && (
-            <span className="inline-flex items-center gap-1.5 font-mono">
-              <Calendar
-                size={13}
-                className="shrink-0 text-zinc-400"
-                aria-hidden="true"
-              />
-              <time
-                dateTime={event.isoDate || undefined}
-                suppressHydrationWarning
-              >
-                {dateDisplay}
-              </time>
-            </span>
-          )}
+        {showDetailsStrip && (
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-zinc-200/70 bg-zinc-50/70 px-3.5 py-2.5 text-xs text-zinc-700">
+            {showDateRow && (
+              <span className="inline-flex items-center gap-1.5 font-mono">
+                <Calendar
+                  size={13}
+                  className="shrink-0 text-zinc-400"
+                  aria-hidden="true"
+                />
+                <time
+                  dateTime={event.isoDate || undefined}
+                  suppressHydrationWarning
+                >
+                  {dateDisplay}
+                </time>
+              </span>
+            )}
 
-          {event.venue && (
-            <span className="inline-flex min-w-0 items-center gap-1.5">
-              <MapPin
-                size={13}
-                className="shrink-0 text-zinc-400"
-                aria-hidden="true"
-              />
-              <span className="min-w-0 break-words">{event.venue}</span>
-            </span>
-          )}
+            {event.venue && (
+              <span className="inline-flex min-w-0 items-center gap-1.5">
+                <MapPin
+                  size={13}
+                  className="shrink-0 text-zinc-400"
+                  aria-hidden="true"
+                />
+                <span className="min-w-0 break-words">{event.venue}</span>
+              </span>
+            )}
 
-          {(!previewMode || previewFields?.fee) && (
-            <span className="inline-flex items-center gap-1.5 font-mono font-semibold text-zinc-900">
-              <Banknote
-                size={13}
-                className="shrink-0 text-zinc-400"
-                aria-hidden="true"
-              />
-              <span>{feeText}</span>
-            </span>
-          )}
+            {showFeeRow && (
+              <span className="inline-flex items-center gap-1.5 font-mono font-semibold text-zinc-900">
+                <Banknote
+                  size={13}
+                  className="shrink-0 text-zinc-400"
+                  aria-hidden="true"
+                />
+                <span>{feeText}</span>
+              </span>
+            )}
 
-          {event.prizeLabel && (
-            <span className="inline-flex items-center gap-1.5 font-mono font-semibold text-brand-700">
-              <Award
-                size={13}
-                className="shrink-0 text-brand-600"
-                aria-hidden="true"
-              />
-              <span>Prize: {event.prizeLabel}</span>
-            </span>
-          )}
-        </div>
+            {event.prizeLabel && (
+              <span className="inline-flex items-center gap-1.5 font-mono font-semibold text-brand-700">
+                <Award
+                  size={13}
+                  className="shrink-0 text-brand-600"
+                  aria-hidden="true"
+                />
+                <span>Prize: {event.prizeLabel}</span>
+              </span>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Footer Actions */}

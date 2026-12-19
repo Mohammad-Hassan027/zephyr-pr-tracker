@@ -20,6 +20,11 @@ export function EventMeta({
   isFree = false,
   showFreeBadge = false,
 }: EventMetaProps) {
+  const showFree = Boolean(showFreeBadge && isFree);
+  if (!eventType && !category && !format && !showFree) {
+    return null;
+  }
+
   return (
     <div className="flex flex-wrap items-center gap-1.5">
       {eventType && (

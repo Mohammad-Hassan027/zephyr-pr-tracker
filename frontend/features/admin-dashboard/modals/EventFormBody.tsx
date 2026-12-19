@@ -86,7 +86,7 @@ export function EventFormBody({
       : undefined;
   const sectionErrorCount = (section: EventFormSection) =>
     SECTIONS.find((item) => item.id === section)?.fields.filter((field) =>
-      Boolean(validation.fieldErrors[field]),
+      Boolean(fieldError(field)),
     ).length ?? 0;
 
   function handleTabKeyDown(
@@ -173,6 +173,7 @@ export function EventFormBody({
   const previewEvent = {
     _id: eventId || "event-preview",
     ...payload,
+    status: mode === "create" ? "open" : form.status,
     fee: Number.isFinite(parsedFee) && parsedFee >= 0 ? parsedFee : 0,
     club: { name: club?.name ?? "", slug: club?.slug ?? "" },
     approvedCount: 0,
@@ -226,6 +227,16 @@ export function EventFormBody({
           );
         })}
       </div>
+
+      {showValidationErrors && !validation.valid && (
+        <div
+          role="alert"
+          className="rounded border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700"
+        >
+          {Object.values(validation.fieldErrors)[0] ||
+            "Please fix the highlighted fields before continuing."}
+        </div>
+      )}
 
       {validation.warnings.map((warning) => (
         <p key={warning} role="status" className="text-[11px] text-amber-700">
