@@ -1,17 +1,23 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { SlidersHorizontal, X } from "@/lib/icons";
 import type { EventItem } from "@/lib/api/types";
+import { mergePublicEventsCatalog } from "@/lib/site-content";
 import {
+  EVENT_CHAPTERS,
   countActiveFilters,
   createDefaultFilters,
   filterAndSortEvents,
   hasRegistrationPopularityData,
   toDiscoveryEvent,
   type DateFilterOption,
+  type EventCategoryOption,
   type EventDirectoryFilters,
+  type EventFormatOption,
+  type EventStatusFilterOption,
+  type EventTypeOption,
   type FeeFilterOption,
   type SortOption,
 } from "@/lib/events-directory";
@@ -27,6 +33,8 @@ import { MobileFilterSheet } from "./MobileFilterSheet";
 interface EventsDirectoryProps {
   initialEvents: EventItem[];
   initialError?: boolean;
+  initialQuery?: Record<string, string | undefined>;
+  editionYear?: number;
 }
 
 const FEE_QUICK_OPTIONS: Array<{ value: FeeFilterOption; label: string }> = [
@@ -41,15 +49,74 @@ const DATE_QUICK_OPTIONS: Array<{ value: DateFilterOption; label: string }> = [
   { value: "this_month", label: "This month" },
 ];
 
+function parseInitialFilters(
+  initialQuery?: Record<string, string | undefined>,
+): EventDirectoryFilters {
+  const defaults = createDefaultFilters();
+  if (!initialQuery) return defaults;
+
+  const splitParam = (val?: string) =>
+    val
+      ? val
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean)
+      : [];
+
+  return {
+    query: initialQuery.q || "",
+    eventTypes: splitParam(initialQuery.type) as EventTypeOption[],
+    categories: splitParam(initialQuery.category) as EventCategoryOption[],
+    formats: splitParam(initialQuery.format) as EventFormatOption[],
+    chapters: splitParam(initialQuery.chapter),
+    statuses: splitParam(initialQuery.status) as EventStatusFilterOption[],
+    fee:
+      initialQuery.fee === "free" || initialQuery.fee === "paid"
+        ? initialQuery.fee
+        : "all",
+    dateRange:
+      initialQuery.date === "this_week" || initialQuery.date === "this_month"
+        ? initialQuery.date
+        : "upcoming",
+  };
+}
+
 export function EventsDirectory({
   initialEvents,
   initialError = false,
+  initialQuery,
+  editionYear = 2027,
 }: EventsDirectoryProps) {
-  const [filters, setFilters] = useState<EventDirectoryFilters>(
-    createDefaultFilters,
+  const [filters, setFilters] = useState<EventDirectoryFilters>(() =>
+    parseInitialFilters(initialQuery),
   );
-  const [sortBy, setSortBy] = useState<SortOption>("recommended");
+  const [sortBy, setSortBy] = useState<SortOption>(
+    (initialQuery?.sort as SortOption) || "recommended",
+  );
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+
+  // Sync URL query params for shareable filtered views without causing full page reloads
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams();
+    if (filters.query.trim()) params.set("q", filters.query.trim());
+    if (filters.eventTypes.length > 0) params.set("type", filters.eventTypes.join(","));
+    if (filters.categories.length > 0) params.set("category", filters.categories.join(","));
+    if (filters.formats.length > 0) params.set("format", filters.formats.join(","));
+    if ((filters.chapters || []).length > 0) {
+      params.set("chapter", filters.chapters.join(","));
+    }
+    if ((filters.statuses || []).length > 0) {
+      params.set("status", filters.statuses.join(","));
+    }
+    if (filters.fee !== "all") params.set("fee", filters.fee);
+    if (filters.dateRange !== "upcoming") params.set("date", filters.dateRange);
+    if (sortBy !== "recommended") params.set("sort", sortBy);
+
+    const qs = params.toString();
+    const nextUrl = qs ? `${window.location.pathname}?${qs}` : window.location.pathname;
+    window.history.replaceState(null, "", nextUrl);
+  }, [filters, sortBy]);
 
   const {
     data: rawEvents = initialEvents,
@@ -69,13 +136,7 @@ export function EventsDirectory({
       if (!Array.isArray(data)) {
         throw new Error("Invalid events payload");
       }
-      return data.filter((ev) => {
-        const clubSlug =
-          typeof ev?.club === "object" && ev.club?.slug
-            ? String(ev.club.slug).trim().toLowerCase()
-            : "";
-        return clubSlug !== "t";
-      });
+      return mergePublicEventsCatalog(data);
     },
     initialData: initialError ? undefined : initialEvents,
     initialDataUpdatedAt: initialError ? undefined : 0,
@@ -123,7 +184,35 @@ export function EventsDirectory({
     setSortBy("recommended");
   }
 
+  function toggleChapterChip(chapter: string) {
+    setFilters((prev) => {
+      const existing = prev.chapters || [];
+      const next = existing.includes(chapter)
+        ? existing.filter((c) => c !== chapter)
+        : [...existing, chapter];
+      return { ...prev, chapters: next };
+    });
+  }
+
   const activeChips: Array<{ key: string; label: string; onRemove: () => void }> = [];
+  for (const ch of filters.chapters || []) {
+    activeChips.push({
+      key: `chap-${ch}`,
+      label: `Chapter: ${ch}`,
+      onRemove: () => toggleChapterChip(ch),
+    });
+  }
+  for (const st of filters.statuses || []) {
+    activeChips.push({
+      key: `stat-${st}`,
+      label: `Status: ${st.replace("_", " ")}`,
+      onRemove: () =>
+        setFilters((prev) => ({
+          ...prev,
+          statuses: prev.statuses.filter((s) => s !== st),
+        })),
+    });
+  }
   for (const type of filters.eventTypes) {
     activeChips.push({
       key: `type-${type}`,
@@ -179,27 +268,67 @@ export function EventsDirectory({
 
   return (
     <div className="space-y-6">
-      {/* Compact Page Intro */}
-      <section className="surface-card p-5 sm:p-6">
+      {/* Editorial Directory Intro */}
+      <section className="brutal-card bg-card p-5 sm:p-7">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div className="min-w-0">
-            <h1 className="page-title">Events Directory</h1>
+            <span className="pill-accent">Zephyr {editionYear} · 16 Chapters</span>
+            <h1 className="page-title mt-2">Events Directory</h1>
             <p className="page-subtitle">
-              Discover competitions, workshops, fests, and campus experiences.
+              Discover competitions, hackathons, robotics arenas, esports, workshops, and campus showcases across all Zephyr chapters.
             </p>
           </div>
           <p
             aria-live="polite"
-            className="shrink-0 font-mono text-xs font-medium text-zinc-600"
+            className="shrink-0 rounded-lg border border-ink/20 bg-sand px-3 py-1.5 font-mono text-xs font-bold text-ink"
           >
             {isLoading && !discoveryEvents.length
               ? "Loading events…"
-              : `${totalCount} ${totalCount === 1 ? "event" : "events"} available`}
+              : `${totalCount} ${totalCount === 1 ? "event" : "events"} indexed`}
           </p>
         </div>
 
+        {/* Chapter Quick-Filter Chips */}
+        <div className="mt-5 border-t border-ink/10 pt-4">
+          <p className="mb-2 font-mono text-[10px] font-bold uppercase tracking-widest text-zinc-500">
+            Browse by Chapter &amp; Committee
+          </p>
+          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Chapter quick filters">
+            <button
+              type="button"
+              onClick={() => setFilters((prev) => ({ ...prev, chapters: [] }))}
+              aria-pressed={(filters.chapters || []).length === 0}
+              className={`rounded-md border px-2.5 py-1 font-mono text-[11px] font-semibold transition ${
+                (filters.chapters || []).length === 0
+                  ? "border-ink bg-ink text-white"
+                  : "border-ink/20 bg-canvas text-ink hover:border-ink"
+              }`}
+            >
+              All Chapters
+            </button>
+            {EVENT_CHAPTERS.map((chapter) => {
+              const active = (filters.chapters || []).includes(chapter);
+              return (
+                <button
+                  key={chapter}
+                  type="button"
+                  onClick={() => toggleChapterChip(chapter)}
+                  aria-pressed={active}
+                  className={`rounded-md border px-2.5 py-1 font-mono text-[11px] font-semibold transition ${
+                    active
+                      ? "border-ink bg-accent text-white"
+                      : "border-ink/20 bg-canvas text-ink hover:border-ink hover:bg-sand"
+                  }`}
+                >
+                  {chapter}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
         {/* Search + Sort + Mobile/Tablet Filter Trigger */}
-        <div className="mt-5 flex flex-col gap-3 border-t border-zinc-100 pt-4 sm:flex-row sm:items-center">
+        <div className="mt-4 flex flex-col gap-3 border-t border-ink/10 pt-4 sm:flex-row sm:items-center">
           <div className="min-w-0 flex-1">
             <EventSearch
               value={filters.query}
@@ -217,7 +346,7 @@ export function EventsDirectory({
               <SlidersHorizontal size={14} aria-hidden="true" />
               <span>Filters</span>
               {activeFilterCount > 0 && (
-                <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-zinc-900 px-1.5 font-mono text-[10px] font-semibold text-white">
+                <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-ink px-1.5 font-mono text-[10px] font-semibold text-white">
                   {activeFilterCount}
                 </span>
               )}
@@ -232,7 +361,7 @@ export function EventsDirectory({
         </div>
 
         {/* Tablet Horizontal Quick-Filter Toolbar */}
-        <div className="mt-3 hidden flex-wrap items-center gap-2 border-t border-zinc-100 pt-3 md:flex lg:hidden">
+        <div className="mt-3 hidden flex-wrap items-center gap-2 border-t border-ink/10 pt-3 md:flex lg:hidden">
           <div className="flex items-center gap-1" role="group" aria-label="Filter by fee">
             {FEE_QUICK_OPTIONS.map((opt) => {
               const active = filters.fee === opt.value;
@@ -242,10 +371,10 @@ export function EventsDirectory({
                   type="button"
                   aria-pressed={active}
                   onClick={() => setFilters((prev) => ({ ...prev, fee: opt.value }))}
-                  className={`rounded-md border px-2.5 py-1 text-xs font-medium transition focus:outline-none focus:ring-2 focus:ring-brand-500/20 ${
+                  className={`rounded-md border px-2.5 py-1 text-xs font-semibold transition focus:outline-none focus:ring-2 focus:ring-accent/30 ${
                     active
-                      ? "border-zinc-900 bg-zinc-900 text-white"
-                      : "border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50"
+                      ? "border-ink bg-ink text-white"
+                      : "border-ink/20 bg-white text-zinc-700 hover:bg-sand/60"
                   }`}
                 >
                   {opt.label}
@@ -254,7 +383,7 @@ export function EventsDirectory({
             })}
           </div>
 
-          <span className="h-4 w-px bg-zinc-200" aria-hidden="true" />
+          <span className="h-4 w-px bg-ink/15" aria-hidden="true" />
 
           <div className="flex items-center gap-1" role="group" aria-label="Filter by date">
             {DATE_QUICK_OPTIONS.map((opt) => {
@@ -267,10 +396,10 @@ export function EventsDirectory({
                   onClick={() =>
                     setFilters((prev) => ({ ...prev, dateRange: opt.value }))
                   }
-                  className={`rounded-md border px-2.5 py-1 text-xs font-medium transition focus:outline-none focus:ring-2 focus:ring-brand-500/20 ${
+                  className={`rounded-md border px-2.5 py-1 text-xs font-semibold transition focus:outline-none focus:ring-2 focus:ring-accent/30 ${
                     active
-                      ? "border-zinc-900 bg-zinc-900 text-white"
-                      : "border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50"
+                      ? "border-ink bg-ink text-white"
+                      : "border-ink/20 bg-white text-zinc-700 hover:bg-sand/60"
                   }`}
                 >
                   {opt.label}
@@ -282,11 +411,11 @@ export function EventsDirectory({
 
         {/* Result Count & Active Filter Chips */}
         {hasActiveSearchOrFilters && (
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-zinc-100 pt-3">
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-ink/10 pt-3">
             <div className="flex flex-wrap items-center gap-1.5">
               <span
                 aria-live="polite"
-                className="font-mono text-xs font-medium text-zinc-600 mr-1"
+                className="mr-1 font-mono text-xs font-bold text-ink"
               >
                 Showing {visibleCount} of {totalCount}{" "}
                 {totalCount === 1 ? "event" : "events"}
@@ -298,7 +427,7 @@ export function EventsDirectory({
                   type="button"
                   onClick={chip.onRemove}
                   aria-label={`Remove filter ${chip.label}`}
-                  className="inline-flex items-center gap-1 rounded-md border border-zinc-200 bg-zinc-100/80 px-2 py-0.5 font-mono text-[11px] font-medium text-zinc-700 transition hover:border-zinc-300 hover:bg-zinc-200/70 focus:outline-none focus:ring-2 focus:ring-brand-500/20"
+                  className="inline-flex items-center gap-1 rounded-md border border-ink/25 bg-sand px-2 py-0.5 font-mono text-[11px] font-semibold text-ink transition hover:border-ink hover:bg-sand/80 focus:outline-none focus:ring-2 focus:ring-accent/30"
                 >
                   <span>{chip.label}</span>
                   <X size={11} aria-hidden="true" />
@@ -309,7 +438,7 @@ export function EventsDirectory({
             <button
               type="button"
               onClick={handleClearAll}
-              className="text-xs font-medium text-brand-600 transition hover:text-brand-700 hover:underline focus:outline-none focus:ring-2 focus:ring-brand-500/20"
+              className="text-xs font-bold text-accent transition hover:underline focus:outline-none focus:ring-2 focus:ring-accent/30"
             >
               Clear filters
             </button>
@@ -321,7 +450,7 @@ export function EventsDirectory({
       <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
         <aside
           aria-label="Event filters"
-          className="surface-card hidden w-64 shrink-0 p-5 lg:sticky lg:top-20 lg:block"
+          className="brutal-card hidden w-64 shrink-0 bg-card p-5 lg:sticky lg:top-20 lg:block"
         >
           <EventFilters
             filters={filters}
@@ -332,10 +461,7 @@ export function EventsDirectory({
           />
         </aside>
 
-        <section
-          aria-label="Events list"
-          className="min-w-0 flex-1"
-        >
+        <section aria-label="Events list" className="min-w-0 flex-1">
           {isLoading && discoveryEvents.length === 0 ? (
             <LoadingEventsState />
           ) : isError && discoveryEvents.length === 0 ? (

@@ -16,14 +16,16 @@ export type EventCategoryOption =
   | "Creative"
   | "Other";
 
-export type EventFormatOption = "Online" | "Offline";
+export type EventFormatOption = "Online" | "Offline" | "Hybrid";
+export type EventStatusFilterOption = "open" | "opening_soon" | "full" | "closed";
 export type FeeFilterOption = "all" | "free" | "paid";
 export type DateFilterOption = "upcoming" | "this_week" | "this_month";
 export type SortOption =
   | "recommended"
   | "soonest"
   | "price_asc"
-  | "most_popular";
+  | "most_popular"
+  | "newest";
 
 export type AvailabilityBadgeState = {
   kind:
@@ -44,10 +46,12 @@ export type AvailabilityBadgeState = {
 export type DiscoveryEvent = {
   id: string;
   name: string;
+  shortTitle?: string;
   slug: string;
   clubName: string;
   clubSlug: string;
   clubHref: string | null;
+  chapters: string[];
   eventType: EventTypeOption;
   category: EventCategoryOption;
   format: EventFormatOption | null;
@@ -59,16 +63,26 @@ export type DiscoveryEvent = {
   formattedTime: string | null;
   venue: string | null;
   venueLabel: string;
+  mapLink?: string | null;
   feeAmount: number;
   isFree: boolean;
   feeLabel: string;
   prizeLabel: string | null;
   teamSizeLabel: string | null;
+  eligibilityText?: string | null;
+  requiredMaterialsText?: string | null;
+  rulesUrl?: string | null;
+  bannerUrl?: string | null;
+  bannerAlt?: string | null;
   registrationDeadlineIso: string | null;
   expectationsText: string | null;
   rulesText: string | null;
   perksText: string | null;
   contactInfoText: string | null;
+  featured?: boolean;
+  sortPriority?: number;
+  editionYear?: number;
+  confirmationStatus?: "confirmed_2027" | "pending_2027" | "historical_2026";
   hasCapacityLimit: boolean;
   capacity: number | null;
   approvedCount: number;
@@ -92,6 +106,8 @@ export type EventDirectoryFilters = {
   eventTypes: EventTypeOption[];
   categories: EventCategoryOption[];
   formats: EventFormatOption[];
+  chapters: string[];
+  statuses: EventStatusFilterOption[];
   fee: FeeFilterOption;
   dateRange: DateFilterOption;
 };
@@ -99,6 +115,8 @@ export type EventDirectoryFilters = {
 export const EVENT_TYPES: EventTypeOption[];
 export const EVENT_CATEGORIES: EventCategoryOption[];
 export const EVENT_FORMATS: EventFormatOption[];
+export const EVENT_CHAPTERS: string[];
+export const STATUS_FILTERS: EventStatusFilterOption[];
 export const FEE_FILTERS: FeeFilterOption[];
 export const DATE_FILTERS: DateFilterOption[];
 export const SORT_OPTIONS: SortOption[];

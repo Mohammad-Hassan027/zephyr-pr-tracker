@@ -15,10 +15,35 @@ const EVENT_CATEGORIES = [
   "Creative",
   "Other",
 ];
-const EVENT_FORMATS = ["Online", "Offline"];
+const EVENT_FORMATS = ["Online", "Offline", "Hybrid"];
+const EVENT_CHAPTERS = [
+  "CSI",
+  "ASCE",
+  "OWASP",
+  "The Robotics Society",
+  "ACM",
+  "S4DS",
+  "IEEE",
+  "IETE",
+  "SIGAI",
+  "IEI",
+  "ASME",
+  "AAAI",
+  "BBA",
+  "RC",
+  "Maverics",
+  "Eclipse Racing Club",
+];
+const STATUS_FILTERS = ["open", "opening_soon", "full", "closed"];
 const FEE_FILTERS = ["all", "free", "paid"];
 const DATE_FILTERS = ["upcoming", "this_week", "this_month"];
-const SORT_OPTIONS = ["recommended", "soonest", "price_asc", "most_popular"];
+const SORT_OPTIONS = [
+  "recommended",
+  "soonest",
+  "price_asc",
+  "most_popular",
+  "newest",
+];
 
 const CLOSING_SOON_WINDOW_MS = 72 * 60 * 60 * 1000;
 const CLOSING_SOON_SEATS_THRESHOLD = 5;
@@ -131,10 +156,15 @@ function resolveEventFormat(event) {
   if (explicit) {
     if (explicit.toLowerCase() === "online") return "Online";
     if (explicit.toLowerCase() === "offline") return "Offline";
+    if (explicit.toLowerCase() === "hybrid") return "Hybrid";
   }
 
   const venue = cleanOptionalText(event?.venue);
   if (!venue) return null;
+
+  if (/\bhybrid\b/i.test(venue)) {
+    return "Hybrid";
+  }
 
   if (
     /\b(online|virtual|remote|zoom|google meet|meet\.google|teams|discord|webinar|livestream)\b/i.test(
@@ -343,13 +373,21 @@ function toDiscoveryEvent(event, now = new Date()) {
 
   const rawDescription = cleanOptionalText(event?.description);
 
+  const chapters = Array.isArray(event?.chapters) && event.chapters.length > 0
+    ? event.chapters.map((c) => String(c).trim()).filter(Boolean)
+    : detail.clubName
+      ? [detail.clubName]
+      : [];
+
   return {
     id: event?._id || detail.slug,
     name: detail.name,
+    shortTitle: cleanOptionalText(event?.shortTitle) || detail.name,
     slug: detail.slug,
     clubName: detail.clubName,
     clubSlug: detail.clubSlug,
-    clubHref,
+    clubHref: detail.clubSlug ? `/clubs/${encodeURIComponent(detail.clubSlug)}` : clubHref,
+    chapters,
     eventType,
     category,
     format,
@@ -361,16 +399,28 @@ function toDiscoveryEvent(event, now = new Date()) {
     formattedTime,
     venue: venueText,
     venueLabel: detail.venueLabel,
+    mapLink: cleanOptionalText(event?.mapLink),
     feeAmount: detail.feeAmount,
     isFree: detail.isFree,
     feeLabel: detail.feeLabel,
     prizeLabel,
     teamSizeLabel,
+    eligibilityText: cleanOptionalText(event?.eligibility),
+    requiredMaterialsText: cleanOptionalText(event?.requiredMaterials),
+    rulesUrl: cleanOptionalText(event?.rulesUrl),
+    bannerUrl: cleanOptionalText(event?.bannerUrl),
+    bannerAlt: cleanOptionalText(event?.bannerAlt),
     registrationDeadlineIso,
     expectationsText,
     rulesText,
     perksText,
     contactInfoText,
+    featured: Boolean(event?.featured),
+    sortPriority:
+      typeof event?.sortPriority === "number" ? event.sortPriority : 100,
+    editionYear:
+      typeof event?.editionYear === "number" ? event.editionYear : 2027,
+    confirmationStatus: event?.confirmationStatus || "confirmed_2027",
     hasCapacityLimit: detail.hasCapacityLimit,
     capacity: detail.capacity,
     approvedCount: detail.approvedCount,
@@ -396,6 +446,8 @@ function createDefaultFilters() {
     eventTypes: [],
     categories: [],
     formats: [],
+    chapters: [],
+    statuses: [],
     fee: "all",
     dateRange: "upcoming",
   };
@@ -407,6 +459,8 @@ function countActiveFilters(filters) {
   count += Array.isArray(filters.eventTypes) ? filters.eventTypes.length : 0;
   count += Array.isArray(filters.categories) ? filters.categories.length : 0;
   count += Array.isArray(filters.formats) ? filters.formats.length : 0;
+  count += Array.isArray(filters.chapters) ? filters.chapters.length : 0;
+  count += Array.isArray(filters.statuses) ? filters.statuses.length : 0;
   if (filters.fee && filters.fee !== "all") count += 1;
   if (filters.dateRange && filters.dateRange !== "upcoming") count += 1;
   return count;
@@ -456,14 +510,20 @@ function filterAndSortEvents(
     ? filters.categories
     : [];
   const formats = Array.isArray(filters.formats) ? filters.formats : [];
+  const chapters = Array.isArray(filters.chapters) ? filters.chapters : [];
+  const statuses = Array.isArray(filters.statuses) ? filters.statuses : [];
   const fee = filters.fee || "all";
   const dateRange = filters.dateRange || "upcoming";
 
   const filtered = list.filter((item) => {
     if (q) {
+      const chapterText = Array.isArray(item.chapters)
+        ? item.chapters.join(" ").toLowerCase()
+        : "";
       const matchesQuery =
         item.name.toLowerCase().includes(q) ||
         item.clubName.toLowerCase().includes(q) ||
+        chapterText.includes(q) ||
         item.category.toLowerCase().includes(q) ||
         item.eventType.toLowerCase().includes(q) ||
         (item.description && item.description.toLowerCase().includes(q)) ||
@@ -484,6 +544,31 @@ function filterAndSortEvents(
       (!item.format || !formats.includes(item.format))
     ) {
       return false;
+    }
+
+    if (chapters.length > 0) {
+      const itemChapters = Array.isArray(item.chapters) ? item.chapters : [];
+      const matchesChapter = chapters.some((ch) =>
+        itemChapters.some(
+          (ic) =>
+            ic.toLowerCase() === ch.toLowerCase() ||
+            ic.toLowerCase().includes(ch.toLowerCase()),
+        ) || item.clubName.toLowerCase().includes(ch.toLowerCase()),
+      );
+      if (!matchesChapter) return false;
+    }
+
+    if (statuses.length > 0) {
+      const kind = item.availability?.kind;
+      const mappedStatus =
+        kind === "draft"
+          ? "opening_soon"
+          : kind === "sold_out" || kind === "waitlist"
+            ? "full"
+            : kind === "closed"
+              ? "closed"
+              : "open";
+      if (!statuses.includes(mappedStatus)) return false;
     }
 
     if (fee === "free" && !item.isFree) {
@@ -525,14 +610,32 @@ function filterAndSortEvents(
       return getDateScore(a) - getDateScore(b);
     }
 
-    // "recommended": registerable open events first, then waitlist, then closed;
-    // within same tier, closing soon / popular / soonest.
-    const tier = (ev) => (ev.canRegister ? 0 : ev.canJoinWaitlist ? 1 : 2);
+    if (sortBy === "newest") {
+      return (b.sortPriority ?? 100) - (a.sortPriority ?? 100);
+    }
+
+    // "recommended": registerable open events first, then waitlist, then draft/opening soon, then closed;
+    // within same tier, featured/priority, then date/popularity.
+    const tier = (ev) =>
+      ev.canRegister
+        ? 0
+        : ev.canJoinWaitlist
+          ? 1
+          : ev.availability?.kind === "draft"
+            ? 2
+            : 3;
     const tierDiff = tier(a) - tier(b);
     if (tierDiff !== 0) return tierDiff;
 
+    if (Boolean(a.featured) !== Boolean(b.featured)) {
+      return a.featured ? -1 : 1;
+    }
+
     const dateDiff = getDateScore(a) - getDateScore(b);
     if (dateDiff !== 0) return dateDiff;
+
+    const prioDiff = (a.sortPriority ?? 100) - (b.sortPriority ?? 100);
+    if (prioDiff !== 0) return prioDiff;
 
     return b.popularityScore - a.popularityScore;
   });
@@ -555,6 +658,8 @@ module.exports = {
   EVENT_TYPES,
   EVENT_CATEGORIES,
   EVENT_FORMATS,
+  EVENT_CHAPTERS,
+  STATUS_FILTERS,
   FEE_FILTERS,
   DATE_FILTERS,
   SORT_OPTIONS,

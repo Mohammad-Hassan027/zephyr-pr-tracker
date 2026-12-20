@@ -53,10 +53,12 @@ export default function EventDetailView({
   initialEvent,
   clubSlugQuery = "",
   referralCode = "",
+  relatedEvents = [],
 }: {
   initialEvent: EventItem;
   clubSlugQuery?: string;
   referralCode?: string;
+  relatedEvents?: EventItem[];
 }) {
   const [copied, setCopied] = useState(false);
 
@@ -99,8 +101,11 @@ export default function EventDetailView({
   const formattedTime = discovery.formattedTime;
   const deadlineLabel = formatDeadlineDate(detail.registrationDeadlineIso);
   const clubProfileHref = detail.clubSlug
-    ? `/register/${encodeURIComponent(detail.clubSlug)}`
+    ? `/clubs/${encodeURIComponent(detail.clubSlug)}`
     : "/clubs";
+  const clubRegisterHref = detail.clubSlug
+    ? `/register/${encodeURIComponent(detail.clubSlug)}`
+    : "/register";
 
   function handleCopyLink() {
     if (typeof window === "undefined") return;
@@ -118,27 +123,57 @@ export default function EventDetailView({
 
   return (
     <>
-      <main className="page-shell space-y-6 pb-28 md:pb-10">
+      <main id="main-content" className="page-shell space-y-6 pb-28 md:pb-10">
         {/* Top Breadcrumb Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <Link
-            href="/events"
-            className="inline-flex min-h-9 items-center gap-1 text-xs font-medium text-zinc-600 transition hover:text-zinc-900 focus:outline-none focus:ring-2 focus:ring-brand-500/20 rounded"
-          >
-            <ChevronLeft size={14} aria-hidden="true" />
-            <span>Back to Events</span>
-          </Link>
+        <nav aria-label="Breadcrumb" className="flex flex-wrap items-center justify-between gap-2">
+          <ol className="flex flex-wrap items-center gap-1.5 text-xs font-medium text-zinc-600">
+            <li>
+              <Link href="/" className="hover:text-ink hover:underline">
+                Home
+              </Link>
+            </li>
+            <li aria-hidden="true">/</li>
+            <li>
+              <Link href="/events" className="hover:text-ink hover:underline">
+                Events
+              </Link>
+            </li>
+            <li aria-hidden="true">/</li>
+            <li aria-current="page" className="font-semibold text-ink truncate max-w-[16rem] sm:max-w-sm">
+              {detail.name}
+            </li>
+          </ol>
 
           {detail.clubSlug && (
-            <Link
-              href={clubProfileHref}
-              className="inline-flex min-h-9 items-center gap-1.5 font-mono text-xs text-zinc-500 transition hover:text-zinc-900 rounded focus:outline-none focus:ring-2 focus:ring-brand-500/20"
-            >
-              <span>All {detail.clubName || detail.clubSlug} events</span>
-              <ArrowRight size={12} aria-hidden="true" />
-            </Link>
+            <div className="flex items-center gap-3">
+              <Link
+                href="/events"
+                className="inline-flex min-h-9 items-center gap-1 text-xs font-medium text-zinc-600 transition hover:text-ink"
+              >
+                <ChevronLeft size={14} aria-hidden="true" />
+                <span>Back to Events</span>
+              </Link>
+              <Link
+                href={clubProfileHref}
+                className="inline-flex min-h-9 items-center gap-1.5 font-mono text-xs text-zinc-600 transition hover:text-ink rounded focus:outline-none focus:ring-2 focus:ring-accent/30"
+              >
+                <span>All {detail.clubName || detail.clubSlug} events</span>
+                <ArrowRight size={12} aria-hidden="true" />
+              </Link>
+            </div>
           )}
-        </div>
+        </nav>
+
+        {/* Optional Hero Banner */}
+        {discovery.bannerUrl && (
+          <div className="brutal-card overflow-hidden bg-card">
+            <img
+              src={discovery.bannerUrl}
+              alt={discovery.bannerAlt || `${detail.name} banner`}
+              className="max-h-72 w-full object-cover"
+            />
+          </div>
+        )}
 
         {/* Top Event Overview Card (All key decision info + primary CTA above the fold) */}
         <section className="surface-card p-5 sm:p-8 space-y-5">
@@ -334,21 +369,58 @@ export default function EventDetailView({
             )}
 
             {/* Rules and eligibility */}
-            {detail.rulesText && (
-              <section className="surface-card space-y-3 p-5 sm:p-6">
+            {(detail.rulesText ||
+              discovery.eligibilityText ||
+              discovery.requiredMaterialsText ||
+              discovery.rulesUrl) && (
+              <section className="surface-card space-y-4 p-5 sm:p-6">
                 <div className="flex items-center gap-2">
                   <ShieldCheck
                     size={14}
-                    className="text-zinc-400"
+                    className="text-zinc-500"
                     aria-hidden="true"
                   />
                   <h2 className="text-sm font-semibold text-zinc-900">
-                    Rules and eligibility
+                    Rules, Eligibility &amp; Materials
                   </h2>
                 </div>
-                <p className="whitespace-pre-line text-sm leading-relaxed text-zinc-700">
-                  {detail.rulesText}
-                </p>
+                {detail.rulesText && (
+                  <p className="whitespace-pre-line text-sm leading-relaxed text-zinc-700">
+                    {detail.rulesText}
+                  </p>
+                )}
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  {discovery.eligibilityText && (
+                    <div className="rounded-lg border border-zinc-200/80 bg-zinc-50/70 p-3 text-xs">
+                      <span className="block font-mono text-[10px] font-bold uppercase text-zinc-500">
+                        Eligibility
+                      </span>
+                      <span className="mt-1 block text-zinc-800">
+                        {discovery.eligibilityText}
+                      </span>
+                    </div>
+                  )}
+                  {discovery.requiredMaterialsText && (
+                    <div className="rounded-lg border border-zinc-200/80 bg-zinc-50/70 p-3 text-xs">
+                      <span className="block font-mono text-[10px] font-bold uppercase text-zinc-500">
+                        Required Materials
+                      </span>
+                      <span className="mt-1 block text-zinc-800">
+                        {discovery.requiredMaterialsText}
+                      </span>
+                    </div>
+                  )}
+                </div>
+                {discovery.rulesUrl && (
+                  <a
+                    href={discovery.rulesUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn-secondary inline-flex px-3.5 py-2 text-xs"
+                  >
+                    Open Official Rulebook PDF →
+                  </a>
+                )}
               </section>
             )}
 
@@ -444,15 +516,54 @@ export default function EventDetailView({
                     href={clubProfileHref}
                     className="btn-secondary px-3.5 py-2 text-xs"
                   >
-                    View club events
+                    Club profile
                     <ArrowRight size={13} aria-hidden="true" />
                   </Link>
                   <Link
-                    href="/clubs"
-                    className="btn-secondary px-3.5 py-2 text-xs"
+                    href={clubRegisterHref}
+                    className="btn-primary px-3.5 py-2 text-xs"
                   >
-                    All clubs
+                    Register form
                   </Link>
+                </div>
+              </section>
+            )}
+
+            {/* Related Events */}
+            {relatedEvents.length > 0 && (
+              <section className="surface-card space-y-4 p-5 sm:p-6">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="text-sm font-semibold text-zinc-900">
+                    Related Chapter &amp; Category Events
+                  </h2>
+                  <Link
+                    href="/events"
+                    className="font-mono text-xs font-semibold text-brand-700 hover:underline"
+                  >
+                    All events →
+                  </Link>
+                </div>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  {relatedEvents.map((rel) => {
+                    const relDisc = toDiscoveryEvent(rel);
+                    return (
+                      <Link
+                        key={rel.slug}
+                        href={relDisc.detailHref}
+                        className="rounded-lg border border-zinc-200 bg-zinc-50/70 p-3.5 text-xs transition hover:border-zinc-400 hover:bg-white"
+                      >
+                        <p className="font-mono text-[10px] uppercase text-zinc-500">
+                          {relDisc.clubName || relDisc.category}
+                        </p>
+                        <p className="mt-1 font-semibold text-zinc-900 line-clamp-2">
+                          {relDisc.name}
+                        </p>
+                        <p className="mt-2 font-mono text-[11px] font-semibold text-brand-700">
+                          {relDisc.feeLabel} · {relDisc.availability.label}
+                        </p>
+                      </Link>
+                    );
+                  })}
                 </div>
               </section>
             )}
@@ -551,7 +662,7 @@ export default function EventDetailView({
               <div className="border-t border-zinc-100 pt-3 text-center text-xs text-zinc-500">
                 Already registered?{" "}
                 <Link
-                  href="/my-status"
+                  href="/my-registrations"
                   className="font-medium text-brand-600 hover:underline"
                 >
                   Check your ticket status →

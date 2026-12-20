@@ -35,6 +35,7 @@ export function EventSort({
         <option value="recommended">Recommended</option>
         <option value="soonest">Soonest</option>
         <option value="price_asc">Price: low to high</option>
+        <option value="newest">Newest / Priority</option>
         {showPopularitySort && (
           <option value="most_popular">Most popular</option>
         )}

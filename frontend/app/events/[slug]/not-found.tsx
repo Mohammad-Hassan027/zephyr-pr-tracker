@@ -20,8 +20,8 @@ export default function EventNotFound() {
             <Link href="/events" className="btn-primary">
               Browse Open Events
             </Link>
-            <Link href="/my-status" className="btn-secondary">
-              Check Status
+            <Link href="/my-registrations" className="btn-secondary">
+              My Registrations
             </Link>
           </div>
         </div>

@@ -46,7 +46,7 @@ export function EmptyEventsState({
             <Link href="/clubs" className="btn-primary px-4 py-2 text-xs">
               Browse Clubs Directory
             </Link>
-            <Link href="/my-status" className="btn-secondary px-4 py-2 text-xs">
+            <Link href="/my-registrations" className="btn-secondary px-4 py-2 text-xs">
               Check My Registrations
             </Link>
           </>
