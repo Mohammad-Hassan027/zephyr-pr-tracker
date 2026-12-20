@@ -57,16 +57,22 @@ async function runTests() {
     );
   }
 
-  // 2. 60+ Event catalog & 16 chapters taxonomy
-  console.log("\n[Test 2] 60+ Event catalog & 16-chapter taxonomy");
-  const catalogSrc = fs.readFileSync(
-    path.join(rootDir, "lib/site-content/zephyr-2027-catalog.ts"),
+  // 2. No frontend static fallback catalog & 16 chapters taxonomy
+  console.log("\n[Test 2] No static event fallback catalog & 16-chapter taxonomy");
+  const catalogFilePath = path.join(rootDir, "lib/site-content/zephyr-2027-catalog.ts");
+  check(
+    !fs.existsSync(catalogFilePath),
+    "Frontend static fallback catalog (zephyr-2027-catalog.ts) is removed",
+  );
+  const siteContentIndexSrc = fs.readFileSync(
+    path.join(rootDir, "lib/site-content/index.ts"),
     "utf8",
   );
-  const slugMatches = catalogSrc.match(/^\s+slug:\s+"/gm) || [];
   check(
-    slugMatches.length >= 60,
-    `Migration catalog defines >= 60 events (found ${slugMatches.length})`,
+    !siteContentIndexSrc.includes("ZEPHYR_2027_MIGRATION_EVENTS") &&
+      !siteContentIndexSrc.includes("mergePublicEventsCatalog") &&
+      siteContentIndexSrc.includes("filterPublicEvents"),
+    "site-content/index.ts exposes filterPublicEvents without static catalog fallback",
   );
   check(
     EVENT_CHAPTERS.length === 16,
@@ -224,8 +230,8 @@ async function runTests() {
     `Backend seed JSON includes all 16 chapters (found ${seedJson?.siteConfig?.chapters?.length})`,
   );
   check(
-    Array.isArray(seedJson?.events) && seedJson.events.length === slugMatches.length,
-    `Backend seed JSON matches frontend event catalog count (${seedJson?.events?.length} === ${slugMatches.length})`,
+    Array.isArray(seedJson?.events) && seedJson.events.length >= 60,
+    `Backend seed JSON defines >= 60 events (found ${seedJson?.events?.length})`,
   );
 
   console.log(`\n${"=".repeat(56)}`);
