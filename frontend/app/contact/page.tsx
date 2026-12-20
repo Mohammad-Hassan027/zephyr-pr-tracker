@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
+import { formatFestivalCount } from "@/lib/site-content";
 import { getPublishedSiteConfig } from "@/lib/site-content/server";
 import { absoluteSiteUrl } from "@/lib/site-url";
 import { ContactDirectoryClient } from "./ContactDirectoryClient";
@@ -8,16 +9,16 @@ import { ContactDirectoryClient } from "./ContactDirectoryClient";
 export const revalidate = 60;
 
 export async function generateMetadata(): Promise<Metadata> {
-  const { config } = await getPublishedSiteConfig();
+  const { config, festivalTotals } = await getPublishedSiteConfig();
   return {
     title: `Contacts & Helplines — ${config.edition.brandName} ${config.edition.year}`,
-    description: `Reach Zephyr ${config.edition.year} technical, registration, outreach, venue, and 16 student chapter coordinators at ${config.institution.shortName}.`,
+    description: `Reach Zephyr ${config.edition.year} technical, registration, outreach, venue, and chapter coordinators at ${config.institution.shortName}. ${formatFestivalCount(festivalTotals.publishedChapterCount, "participating chapter", "Chapter count unavailable")}.`,
     alternates: { canonical: absoluteSiteUrl("/contact") },
   };
 }
 
 export default async function ContactPage() {
-  const { config } = await getPublishedSiteConfig();
+  const { config, festivalTotals } = await getPublishedSiteConfig();
 
   return (
     <>
@@ -25,6 +26,7 @@ export default async function ContactPage() {
         editionYear={config.edition.year}
         logoAssetUrl={config.hero.logoAssetUrl}
         logoAlt={config.hero.logoAlt}
+        festivalTotals={festivalTotals}
       />
 
       <main id="main-content" className="page-shell space-y-8">
@@ -34,7 +36,7 @@ export default async function ContactPage() {
             Zephyr {config.edition.year} Contact Directory
           </h1>
           <p className="page-subtitle">
-            Direct tap-to-call and email desks for technical support, registration verification, outreach delegations, venue help, and all 16 participating chapters. Super admins can update coordinator numbers live from the Platform Console.
+            Direct tap-to-call and email desks for technical support, registration verification, outreach delegations, venue help, and participating chapters. Super admins can update coordinator numbers live from the Platform Console.
           </p>
         </section>
 
@@ -44,7 +46,7 @@ export default async function ContactPage() {
         />
       </main>
 
-      <Footer config={config} />
+      <Footer config={config} festivalTotals={festivalTotals} />
     </>
   );
 }

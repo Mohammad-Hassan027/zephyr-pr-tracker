@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Menu, Search, X } from "@/lib/icons";
+import { formatFestivalCount, type FestivalTotals } from "@/lib/site-content";
 import { BrandMark } from "./BrandMark";
 
 interface HeaderProps {
@@ -11,6 +12,7 @@ interface HeaderProps {
   editionYear?: number;
   logoAssetUrl?: string;
   logoAlt?: string;
+  festivalTotals?: FestivalTotals;
 }
 
 export default function Header({
@@ -18,6 +20,7 @@ export default function Header({
   editionYear = 2027,
   logoAssetUrl = "",
   logoAlt = "Zephyr Logo",
+  festivalTotals,
 }: HeaderProps) {
   const router = useRouter();
   const pathname = usePathname();
@@ -86,8 +89,28 @@ export default function Header({
   const quickNav = [
     { title: `Zephyr ${editionYear} Home`, href: "/", category: "Public" },
     { title: "About Zephyr & TSDW Council", href: "/about", category: "Public" },
-    { title: "Explore Events Directory (61+)", href: "/events", category: "Public" },
-    { title: "Chapters, Clubs & Committees", href: "/clubs", category: "Public" },
+    {
+      title: festivalTotals
+        ? `Explore Events Directory · ${formatFestivalCount(
+            festivalTotals.publishedEventCount,
+            "event",
+            "Event count unavailable",
+          )}`
+        : "Explore Events Directory",
+      href: "/events",
+      category: "Public",
+    },
+    {
+      title: festivalTotals
+        ? `Chapters, Clubs & Committees · ${formatFestivalCount(
+            festivalTotals.publishedChapterCount,
+            "chapter",
+            "Chapter count unavailable",
+          )}`
+        : "Chapters, Clubs & Committees",
+      href: "/clubs",
+      category: "Public",
+    },
     { title: "Helplines & Coordinator Contacts", href: "/contact", category: "Public" },
     { title: "Sponsors & Partners", href: "/sponsors", category: "Public" },
     { title: "Event Registration Selector", href: "/register", category: "Student" },

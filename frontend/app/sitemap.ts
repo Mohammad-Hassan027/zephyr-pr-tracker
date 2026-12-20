@@ -2,7 +2,6 @@ import type { MetadataRoute } from "next";
 import { backendUrl } from "@/lib/server-auth";
 import { absoluteSiteUrl } from "@/lib/site-url";
 import { PUBLIC_CATALOG_TAG } from "@/lib/cache-revalidation";
-import { DEFAULT_ZEPHYR_2027_CONFIG } from "@/lib/site-content";
 
 export const revalidate = 60;
 
@@ -20,6 +19,8 @@ const STATIC_PUBLIC_ROUTES = [
 
 type ClubSummary = {
   slug?: unknown;
+  published?: unknown;
+  archived?: unknown;
 };
 
 type PublicEventSummary = {
@@ -27,7 +28,11 @@ type PublicEventSummary = {
 };
 
 function validClubSlug(club: ClubSummary) {
-  if (typeof club.slug !== "string") {
+  if (
+    typeof club.slug !== "string" ||
+    club.published === false ||
+    club.archived === true
+  ) {
     return null;
   }
 
@@ -40,9 +45,7 @@ function validClubSlug(club: ClubSummary) {
 }
 
 async function getPublicClubSlugs() {
-  const unique = new Set<string>(
-    DEFAULT_ZEPHYR_2027_CONFIG.chapters.map((c) => c.slug),
-  );
+  const unique = new Set<string>();
   try {
     const res = await fetch(backendUrl("/clubs"), {
       next: { revalidate: 60, tags: [PUBLIC_CATALOG_TAG] },
@@ -57,8 +60,8 @@ async function getPublicClubSlugs() {
           .forEach((slug) => unique.add(slug));
       }
     }
-  } catch {
-    // Fallback to default chapters
+  } catch (error) {
+    console.error("Failed to load public club slugs for sitemap:", error);
   }
   return Array.from(unique);
 }

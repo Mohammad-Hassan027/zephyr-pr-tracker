@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { Search, X, Calendar, MapPin, ArrowRight } from "@/lib/icons";
 import type { ChapterProfile } from "@/lib/site-content";
+import { formatFestivalCount } from "@/lib/site-content";
 
 export type MergedClubEntry = ChapterProfile & {
   hasLiveClubAccount?: boolean;
@@ -36,10 +37,12 @@ function formatEventDate(date: string | null) {
 export default function ClubsSearch({
   initialClubs,
   totalEvents,
+  totalChapters,
   editionYear = 2027,
 }: {
   initialClubs: MergedClubEntry[];
-  totalEvents: number;
+  totalEvents: number | null;
+  totalChapters: number | null;
   editionYear?: number;
 }) {
   const [search, setSearch] = useState("");
@@ -82,9 +85,12 @@ export default function ClubsSearch({
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <span className="pill-accent">Zephyr {editionYear} Chapters</span>
-              <span className="font-mono text-xs text-zinc-600">
-                {initialClubs.length} {initialClubs.length === 1 ? "chapter" : "chapters"} ·{" "}
-                {totalEvents} events
+              <span
+                className="font-mono text-xs text-zinc-600"
+                aria-label={`${formatFestivalCount(totalChapters, "chapter", "Chapter count unavailable")} · ${formatFestivalCount(totalEvents, "event", "Event count unavailable")}`}
+              >
+                {formatFestivalCount(totalChapters, "chapter", "Chapter count unavailable")} ·{" "}
+                {formatFestivalCount(totalEvents, "event", "Event count unavailable")}
               </span>
               <Link
                 href="/events"

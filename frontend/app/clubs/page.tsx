@@ -8,6 +8,7 @@ import type { EventItem, PublicClub } from "@/lib/api/types";
 import {
   filterPublicEvents,
   mergeChapterProfiles,
+  formatFestivalCount,
 } from "@/lib/site-content";
 import { getPublishedSiteConfig } from "@/lib/site-content/server";
 import { absoluteSiteUrl } from "@/lib/site-url";
@@ -16,11 +17,10 @@ import ClubsSearch, { type MergedClubEntry } from "./ClubsSearch";
 export const revalidate = 60;
 
 export async function generateMetadata(): Promise<Metadata> {
-  const { config } = await getPublishedSiteConfig();
+  const { config, festivalTotals } = await getPublishedSiteConfig();
   return {
     title: `Chapters & Clubs — ${config.edition.brandName} ${config.edition.year}`,
-    description:
-      "Explore all 16 student chapters, professional bodies, and committees participating in Zephyr 2027 at TCET Mumbai.",
+    description: `Explore student chapters, professional bodies, and committees participating in Zephyr ${config.edition.year} at TCET Mumbai. ${formatFestivalCount(festivalTotals.publishedChapterCount, "chapter", "Chapter count unavailable")} and ${formatFestivalCount(festivalTotals.publishedEventCount, "published event", "Event count unavailable")}.`,
     alternates: { canonical: absoluteSiteUrl("/clubs") },
   };
 }
@@ -36,29 +36,35 @@ async function getClubsAndEvents() {
       }),
     ]);
 
-    const liveClubs = clubsRes.ok ? ((await clubsRes.json()) as PublicClub[]) : [];
-    const liveEvents = eventsRes.ok ? ((await eventsRes.json()) as EventItem[]) : [];
+    const clubsPayload = clubsRes.ok ? await clubsRes.json() : [];
+    const eventsPayload = eventsRes.ok ? await eventsRes.json() : [];
+    const liveClubs = Array.isArray(clubsPayload) ? (clubsPayload as PublicClub[]) : [];
+    const liveEvents = Array.isArray(eventsPayload) ? (eventsPayload as EventItem[]) : [];
 
     return {
-      liveClubs: Array.isArray(liveClubs) ? liveClubs : [],
+      liveClubs,
       liveEvents: (Array.isArray(liveEvents) ? liveEvents : []).filter((ev) =>
         isEventPubliclyVisible(ev),
       ),
     };
-  } catch {
+  } catch (error) {
+    console.error("Failed to load public clubs directory:", error);
     return { liveClubs: [], liveEvents: [] };
   }
 }
 
 export default async function ClubsPage() {
-  const [{ config }, { liveClubs, liveEvents }] = await Promise.all([
+  const [{ config, festivalTotals }, { liveClubs, liveEvents }] = await Promise.all([
     getPublishedSiteConfig(),
     getClubsAndEvents(),
   ]);
 
-  const chapters = mergeChapterProfiles(liveClubs, config.chapters);
+  const liveClubSlugs = new Set(liveClubs.map((club) => club.slug.toLowerCase()));
+  const publishedCmsProfiles = config.chapters.filter((chapter) =>
+    liveClubSlugs.has(chapter.slug.toLowerCase()),
+  );
+  const chapters = mergeChapterProfiles(liveClubs, publishedCmsProfiles);
   const allEvents = filterPublicEvents(liveEvents);
-  const liveClubSlugs = new Set(liveClubs.map((c) => c.slug.toLowerCase()));
 
   const mergedDirectory: MergedClubEntry[] = chapters.map((chapter) => {
     const slugLower = chapter.slug.toLowerCase();
@@ -97,23 +103,23 @@ export default async function ClubsPage() {
     };
   });
 
-  const totalEvents = allEvents.length;
-
   return (
     <>
       <Header
         editionYear={config.edition.year}
         logoAssetUrl={config.hero.logoAssetUrl}
         logoAlt={config.hero.logoAlt}
+        festivalTotals={festivalTotals}
       />
       <main id="main-content" className="page-shell space-y-6">
         <ClubsSearch
           initialClubs={mergedDirectory}
-          totalEvents={totalEvents}
+          totalEvents={festivalTotals.publishedEventCount}
+          totalChapters={festivalTotals.publishedChapterCount}
           editionYear={config.edition.year}
         />
       </main>
-      <Footer config={config} />
+      <Footer config={config} festivalTotals={festivalTotals} />
     </>
   );
 }

@@ -1,12 +1,19 @@
 import Link from "next/link";
 import { MapPin, Mail, Globe, ArrowUpRight } from "@/lib/icons";
-import { DEFAULT_ZEPHYR_2027_CONFIG, type SiteConfig } from "@/lib/site-content";
+import {
+  DEFAULT_ZEPHYR_2027_CONFIG,
+  formatFestivalCount,
+  type FestivalTotals,
+  type SiteConfig,
+} from "@/lib/site-content";
 import { BrandMark } from "./BrandMark";
 
 export default function Footer({
   config = DEFAULT_ZEPHYR_2027_CONFIG,
+  festivalTotals,
 }: {
   config?: SiteConfig;
+  festivalTotals?: FestivalTotals;
 }) {
   const { edition, venue, socialLinks, institution } = config;
   const visibleSocials = socialLinks.filter((s) => s.visible && s.href);
@@ -51,11 +58,17 @@ export default function Footer({
               <li>
                 <Link href="/events" className="hover:text-accent hover:underline">
                   Events Directory
+                  {festivalTotals && (
+                    <> ({formatFestivalCount(festivalTotals.publishedEventCount, "event", "Event count unavailable")})</>
+                  )}
                 </Link>
               </li>
               <li>
                 <Link href="/clubs" className="hover:text-accent hover:underline">
                   Chapters &amp; Clubs
+                  {festivalTotals && (
+                    <> ({formatFestivalCount(festivalTotals.publishedChapterCount, "chapter", "Chapter count unavailable")})</>
+                  )}
                 </Link>
               </li>
               <li>

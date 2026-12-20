@@ -115,7 +115,6 @@ export type EventDirectoryFilters = {
 export const EVENT_TYPES: EventTypeOption[];
 export const EVENT_CATEGORIES: EventCategoryOption[];
 export const EVENT_FORMATS: EventFormatOption[];
-export const EVENT_CHAPTERS: string[];
 export const STATUS_FILTERS: EventStatusFilterOption[];
 export const FEE_FILTERS: FeeFilterOption[];
 export const DATE_FILTERS: DateFilterOption[];
@@ -134,6 +133,7 @@ export function toDiscoveryEvent(
   event: EventItem,
   now?: Date | string | number,
 ): DiscoveryEvent;
+export function getEventChapterOptions(events: DiscoveryEvent[]): string[];
 export function createDefaultFilters(): EventDirectoryFilters;
 export function countActiveFilters(filters: EventDirectoryFilters): number;
 export function matchesDateFilter(

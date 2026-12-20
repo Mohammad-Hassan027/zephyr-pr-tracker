@@ -19,9 +19,15 @@ export type EditionConfig = {
   datesSummary: string; // e.g., "2027 Dates TBA (Official Confirmation Pending)"
   registrationWindowSummary: string;
   prizePoolHeadline: string;
-  eventCountHeadline: string;
-  chapterCountHeadline: string;
+  eventCountLabel: string;
+  chapterCountLabel: string;
   confirmationStatus: ConfirmationStatus;
+};
+
+export type FestivalTotals = {
+  year: number;
+  publishedEventCount: number | null;
+  publishedChapterCount: number | null;
 };
 
 export type HeroConfig = {
@@ -246,7 +252,7 @@ export const CONFIRMATION_FIELDS_CHECKLIST: Array<{
   },
   {
     area: "Contacts",
-    field: "2027 Technical, Registration, Outreach, and 16 chapter lead phone numbers",
+    field: "2027 Technical, Registration, Outreach, and chapter lead phone numbers",
     status: "Editable placeholders; verify student coordinator numbers before launch",
   },
   {

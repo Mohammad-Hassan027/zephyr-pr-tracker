@@ -1,6 +1,12 @@
 import type { EventItem, PublicClub } from "@/lib/api/types";
-import type { SiteConfig, ChapterProfile } from "./schema";
+import type { FestivalTotals, SiteConfig, ChapterProfile } from "./schema";
 import { DEFAULT_ZEPHYR_2027_CONFIG } from "./zephyr-2027";
+import {
+  preparePublicSiteConfig,
+  replaceFestivalCountCopy,
+} from "./festival-totals";
+
+export { formatFestivalCount } from "./festival-totals";
 
 export * from "./schema";
 export { DEFAULT_ZEPHYR_2027_CONFIG } from "./zephyr-2027";
@@ -10,10 +16,16 @@ export function mergeSiteConfig(partial?: Partial<SiteConfig> | null): SiteConfi
     return DEFAULT_ZEPHYR_2027_CONFIG;
   }
 
+  const edition = Object.fromEntries(
+    Object.entries(partial.edition || {}).filter(
+      ([key]) => key !== "eventCountHeadline" && key !== "chapterCountHeadline",
+    ),
+  ) as Partial<SiteConfig["edition"]>;
+
   return {
     edition: {
       ...DEFAULT_ZEPHYR_2027_CONFIG.edition,
-      ...(partial.edition || {}),
+      ...edition,
     },
     hero: {
       ...DEFAULT_ZEPHYR_2027_CONFIG.hero,
@@ -51,10 +63,19 @@ export function mergeSiteConfig(partial?: Partial<SiteConfig> | null): SiteConfi
           ? partial.aboutStory.paragraphs
           : DEFAULT_ZEPHYR_2027_CONFIG.aboutStory.paragraphs,
     },
-    stats:
+    stats: (
       Array.isArray(partial.stats) && partial.stats.length > 0
         ? partial.stats
-        : DEFAULT_ZEPHYR_2027_CONFIG.stats,
+        : DEFAULT_ZEPHYR_2027_CONFIG.stats
+    ).map((stat) => {
+      if (stat.id === "events-count") {
+        return { ...stat, value: "", helper: "Live published events" };
+      }
+      if (stat.id === "chapters-count") {
+        return { ...stat, value: "", helper: "Live approved chapters" };
+      }
+      return stat;
+    }),
     institution: {
       ...DEFAULT_ZEPHYR_2027_CONFIG.institution,
       ...(partial.institution || {}),
@@ -90,6 +111,15 @@ export function mergeSiteConfig(partial?: Partial<SiteConfig> | null): SiteConfi
   };
 }
 
+export function withFestivalTotals(
+  config: SiteConfig,
+  totals: FestivalTotals,
+): SiteConfig {
+  return preparePublicSiteConfig(config, totals) as SiteConfig;
+}
+
+export { replaceFestivalCountCopy };
+
 /**
  * Filters live backend events to exclude dev/demo/smoke-test artifacts
  * from public views. No static fallback catalog is merged.
@@ -107,7 +137,8 @@ export function filterPublicEvents(liveEvents: EventItem[]): EventItem[] {
     if (
       slugLower.startsWith("browser-verification") ||
       nameLower.includes("browser verification") ||
-      slugLower.startsWith("presentation-")
+      slugLower.startsWith("presentation-") ||
+      clubSlug.startsWith("presentation-")
     ) {
       return false;
     }

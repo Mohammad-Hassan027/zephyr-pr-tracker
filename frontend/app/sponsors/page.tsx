@@ -4,15 +4,15 @@ import Footer from "@/components/Footer";
 import { getPublishedSiteConfig } from "@/lib/site-content/server";
 import { absoluteSiteUrl } from "@/lib/site-url";
 import { ArrowUpRight, Award, Mail } from "@/lib/icons";
-import type { SponsorRecord } from "@/lib/site-content";
+import { formatFestivalCount, type SponsorRecord } from "@/lib/site-content";
 
 export const revalidate = 60;
 
 export async function generateMetadata(): Promise<Metadata> {
-  const { config } = await getPublishedSiteConfig();
+  const { config, festivalTotals } = await getPublishedSiteConfig();
   return {
     title: `Sponsors & Partners — ${config.edition.brandName} ${config.edition.year}`,
-    description: `Explore Zephyr ${config.edition.year} partner tiers, sponsorship opportunities, and past festival sponsors at TCET Mumbai.`,
+    description: `Explore Zephyr ${config.edition.year} partner tiers, sponsorship opportunities, and past festival sponsors at TCET Mumbai. ${formatFestivalCount(festivalTotals.publishedEventCount, "published event", "Event count unavailable")} across ${formatFestivalCount(festivalTotals.publishedChapterCount, "chapter", "Chapter count unavailable")}.`,
     alternates: { canonical: absoluteSiteUrl("/sponsors") },
   };
 }
@@ -77,7 +77,7 @@ function SponsorLogoTile({ sponsor }: { sponsor: SponsorRecord }) {
 }
 
 export default async function SponsorsPage() {
-  const { config } = await getPublishedSiteConfig();
+  const { config, festivalTotals } = await getPublishedSiteConfig();
   const visibleSponsors = config.sponsors.filter((s) => s.visible);
 
   const confirmedSponsors = visibleSponsors.filter(
@@ -108,6 +108,7 @@ export default async function SponsorsPage() {
         editionYear={config.edition.year}
         logoAssetUrl={config.hero.logoAssetUrl}
         logoAlt={config.hero.logoAlt}
+        festivalTotals={festivalTotals}
       />
 
       <main id="main-content" className="page-shell space-y-10">
@@ -222,7 +223,7 @@ export default async function SponsorsPage() {
         )}
       </main>
 
-      <Footer config={config} />
+      <Footer config={config} festivalTotals={festivalTotals} />
     </>
   );
 }

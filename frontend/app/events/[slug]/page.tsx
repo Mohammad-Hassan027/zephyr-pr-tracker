@@ -7,7 +7,7 @@ import { backendUrl } from "@/lib/server-auth";
 import type { EventItem } from "@/lib/api/types";
 import { clubCatalogTag, PUBLIC_CATALOG_TAG } from "@/lib/cache-revalidation";
 import { getEventDetailState } from "@/lib/event-detail-state";
-import { filterPublicEvents } from "@/lib/site-content";
+import { filterPublicEvents, formatFestivalCount } from "@/lib/site-content";
 import { getPublishedSiteConfig } from "@/lib/site-content/server";
 import { absoluteSiteUrl } from "@/lib/site-url";
 import EventDetailView from "./EventDetailView";
@@ -83,7 +83,7 @@ export async function generateMetadata({
   params: Promise<{ slug: string }>;
   searchParams: Promise<{ club?: string }>;
 }): Promise<Metadata> {
-  const [{ slug }, query, { config }] = await Promise.all([
+  const [{ slug }, query, { config, festivalTotals }] = await Promise.all([
     params,
     searchParams,
     getPublishedSiteConfig(),
@@ -111,16 +111,17 @@ export async function generateMetadata({
     detail.descriptionText.length > 160
       ? `${detail.descriptionText.slice(0, 157)}...`
       : detail.descriptionText;
+  const festivalDescription = `${description} Zephyr ${config.edition.year} includes ${formatFestivalCount(festivalTotals.publishedEventCount, "published event", "Event count unavailable")} across ${formatFestivalCount(festivalTotals.publishedChapterCount, "chapter", "Chapter count unavailable")}.`;
 
   const canonical = absoluteSiteUrl(`/events/${encodeURIComponent(slug)}`);
 
   return {
     title,
-    description,
+    description: festivalDescription,
     alternates: { canonical },
     openGraph: {
       title: `${title} | ${config.edition.brandName} ${config.edition.year}`,
-      description,
+      description: festivalDescription,
       url: canonical,
     },
   };
@@ -133,7 +134,7 @@ export default async function EventDetailPage({
   params: Promise<{ slug: string }>;
   searchParams: Promise<{ club?: string; ref?: string }>;
 }) {
-  const [{ slug }, query, { config }] = await Promise.all([
+  const [{ slug }, query, { config, festivalTotals }] = await Promise.all([
     params,
     searchParams,
     getPublishedSiteConfig(),
@@ -158,6 +159,7 @@ export default async function EventDetailPage({
           editionYear={config.edition.year}
           logoAssetUrl={config.hero.logoAssetUrl}
           logoAlt={config.hero.logoAlt}
+          festivalTotals={festivalTotals}
         />
         <main id="main-content" className="mx-auto flex min-h-[70vh] max-w-md items-center justify-center p-4 sm:p-6">
           <div className="brutal-card w-full p-8 text-center space-y-3">
@@ -182,7 +184,7 @@ export default async function EventDetailPage({
             </div>
           </div>
         </main>
-        <Footer config={config} />
+        <Footer config={config} festivalTotals={festivalTotals} />
       </>
     );
   }
@@ -248,6 +250,7 @@ export default async function EventDetailPage({
         editionYear={config.edition.year}
         logoAssetUrl={config.hero.logoAssetUrl}
         logoAlt={config.hero.logoAlt}
+        festivalTotals={festivalTotals}
       />
       <EventDetailView
         initialEvent={result.event}
@@ -255,7 +258,7 @@ export default async function EventDetailPage({
         referralCode={query.ref || ""}
         relatedEvents={relatedEvents}
       />
-      <Footer config={config} />
+      <Footer config={config} festivalTotals={festivalTotals} />
     </>
   );
 }

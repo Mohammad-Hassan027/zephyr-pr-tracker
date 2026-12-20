@@ -4,12 +4,13 @@ import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { SlidersHorizontal, X } from "@/lib/icons";
 import type { EventItem } from "@/lib/api/types";
+import { formatFestivalCount, type FestivalTotals } from "@/lib/site-content";
 import { filterPublicEvents } from "@/lib/site-content";
 import {
-  EVENT_CHAPTERS,
   countActiveFilters,
   createDefaultFilters,
   filterAndSortEvents,
+  getEventChapterOptions,
   hasRegistrationPopularityData,
   toDiscoveryEvent,
   type DateFilterOption,
@@ -35,6 +36,7 @@ interface EventsDirectoryProps {
   initialError?: boolean;
   initialQuery?: Record<string, string | undefined>;
   editionYear?: number;
+  festivalTotals: FestivalTotals;
 }
 
 const FEE_QUICK_OPTIONS: Array<{ value: FeeFilterOption; label: string }> = [
@@ -86,6 +88,7 @@ export function EventsDirectory({
   initialError = false,
   initialQuery,
   editionYear = 2027,
+  festivalTotals,
 }: EventsDirectoryProps) {
   const [filters, setFilters] = useState<EventDirectoryFilters>(() =>
     parseInitialFilters(initialQuery),
@@ -149,6 +152,10 @@ export function EventsDirectory({
     () => rawEvents.map((ev) => toDiscoveryEvent(ev)),
     [rawEvents],
   );
+  const chapterOptions = useMemo(
+    () => getEventChapterOptions(discoveryEvents),
+    [discoveryEvents],
+  );
 
   const showPopularitySort = useMemo(
     () => hasRegistrationPopularityData(rawEvents),
@@ -169,7 +176,7 @@ export function EventsDirectory({
     [discoveryEvents, filters, sortBy],
   );
 
-  const totalCount = discoveryEvents.length;
+  const totalCount = festivalTotals.publishedEventCount;
   const visibleCount = filteredEvents.length;
 
   function handleClearFiltersOnly() {
@@ -272,7 +279,14 @@ export function EventsDirectory({
       <section className="brutal-card bg-card p-5 sm:p-7">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div className="min-w-0">
-            <span className="pill-accent">Zephyr {editionYear} · 16 Chapters</span>
+            <span className="pill-accent">
+              Zephyr {editionYear} ·{" "}
+              {formatFestivalCount(
+                festivalTotals.publishedChapterCount,
+                "chapter",
+                "Chapter count unavailable",
+              )}
+            </span>
             <h1 className="page-title mt-2">Events Directory</h1>
             <p className="page-subtitle">
               Discover competitions, hackathons, robotics arenas, esports, workshops, and campus showcases across all Zephyr chapters.
@@ -280,11 +294,18 @@ export function EventsDirectory({
           </div>
           <p
             aria-live="polite"
+            aria-label={formatFestivalCount(
+              totalCount,
+              "event",
+              "Event count unavailable",
+            )}
             className="shrink-0 rounded-lg border border-ink/20 bg-sand px-3 py-1.5 font-mono text-xs font-bold text-ink"
           >
             {isLoading && !discoveryEvents.length
               ? "Loading events…"
-              : `${totalCount} ${totalCount === 1 ? "event" : "events"} indexed`}
+              : totalCount === null
+                ? "Event count unavailable"
+                : `${totalCount} ${totalCount === 1 ? "event" : "events"} indexed`}
           </p>
         </div>
 
@@ -306,7 +327,7 @@ export function EventsDirectory({
             >
               All Chapters
             </button>
-            {EVENT_CHAPTERS.map((chapter) => {
+            {chapterOptions.map((chapter) => {
               const active = (filters.chapters || []).includes(chapter);
               return (
                 <button
@@ -417,8 +438,10 @@ export function EventsDirectory({
                 aria-live="polite"
                 className="mr-1 font-mono text-xs font-bold text-ink"
               >
-                Showing {visibleCount} of {totalCount}{" "}
-                {totalCount === 1 ? "event" : "events"}
+                Showing {visibleCount} of{" "}
+                {totalCount === null
+                  ? "Event count unavailable"
+                  : `${totalCount} ${totalCount === 1 ? "event" : "events"}`}
               </span>
 
               {activeChips.map((chip) => (
@@ -458,6 +481,7 @@ export function EventsDirectory({
             onChange={setFilters}
             onClear={handleClearFiltersOnly}
             idPrefix="desktop"
+            chapterOptions={chapterOptions}
           />
         </aside>
 
@@ -489,6 +513,7 @@ export function EventsDirectory({
         resultCount={visibleCount}
         onChange={setFilters}
         onClear={handleClearFiltersOnly}
+        chapterOptions={chapterOptions}
       />
     </div>
   );

@@ -8,8 +8,13 @@ import { backendUrl } from "@/lib/server-auth";
 import { PUBLIC_CATALOG_TAG } from "@/lib/cache-revalidation";
 import { isEventPubliclyVisible } from "@/lib/event-lifecycle";
 import type { EventItem } from "@/lib/api/types";
+import type { PublicClub } from "@/lib/api/types";
+import { formatFestivalCount } from "@/lib/site-content";
+import {
+  filterPublicEvents,
+  mergeChapterProfiles,
+} from "@/lib/site-content";
 import { getPublishedSiteConfig } from "@/lib/site-content/server";
-import { filterPublicEvents } from "@/lib/site-content";
 import { toDiscoveryEvent } from "@/lib/events-directory";
 import { absoluteSiteUrl } from "@/lib/site-url";
 import {
@@ -25,16 +30,28 @@ import {
 export const revalidate = 60;
 
 export async function generateMetadata(): Promise<Metadata> {
-  const { config } = await getPublishedSiteConfig();
+  const { config, festivalTotals } = await getPublishedSiteConfig();
+  const totalsDescription = [
+    formatFestivalCount(
+      festivalTotals.publishedEventCount,
+      "published event",
+      "Event count unavailable",
+    ),
+    formatFestivalCount(
+      festivalTotals.publishedChapterCount,
+      "chapter",
+      "Chapter count unavailable",
+    ),
+  ].join(" and ");
   return {
     title: `${config.edition.brandName} ${config.edition.year} | Official Techfest & Event Registration — ${config.institution.shortName}`,
-    description: `${config.edition.tagline} ${config.edition.datesSummary}.`,
+    description: `${config.edition.tagline} ${config.edition.datesSummary}. ${totalsDescription}.`,
     alternates: {
       canonical: absoluteSiteUrl("/"),
     },
     openGraph: {
       title: `${config.edition.brandName} ${config.edition.year} — ${config.theme.name}`,
-      description: config.theme.shortDescription,
+      description: `${config.theme.shortDescription} ${totalsDescription}.`,
       url: absoluteSiteUrl("/"),
     },
   };
@@ -54,10 +71,25 @@ async function fetchLiveEvents(): Promise<EventItem[]> {
   }
 }
 
+async function fetchLiveClubs(): Promise<PublicClub[]> {
+  try {
+    const res = await fetch(backendUrl("/clubs"), {
+      next: { revalidate: 60, tags: [PUBLIC_CATALOG_TAG] },
+    });
+    if (!res.ok) return [];
+    const clubs = (await res.json()) as PublicClub[];
+    return Array.isArray(clubs) ? clubs : [];
+  } catch (error) {
+    console.error("Failed to load public clubs for homepage:", error);
+    return [];
+  }
+}
+
 export default async function HomePage() {
-  const [{ config }, liveEvents] = await Promise.all([
+  const [{ config, festivalTotals }, liveEvents, liveClubs] = await Promise.all([
     getPublishedSiteConfig(),
     fetchLiveEvents(),
+    fetchLiveClubs(),
   ]);
 
   const catalogEvents = filterPublicEvents(liveEvents);
@@ -76,8 +108,14 @@ export default async function HomePage() {
       ? featuredBySlug.slice(0, 4)
       : discoveryEvents.slice(0, 4);
 
-  const liveOpenCount = liveEvents.length;
-  const visibleChapters = config.chapters.filter((ch) => ch.published);
+  const liveOpenCount = festivalTotals.publishedEventCount;
+  const liveClubSlugs = new Set(liveClubs.map((club) => club.slug.toLowerCase()));
+  const visibleChapters = mergeChapterProfiles(
+    liveClubs,
+    config.chapters.filter((chapter) =>
+      liveClubSlugs.has(chapter.slug.toLowerCase()),
+    ),
+  );
   const confirmed2027Sponsors = config.sponsors.filter(
     (s) => s.visible && s.confirmationStatus === "confirmed_2027",
   );
@@ -89,7 +127,16 @@ export default async function HomePage() {
     "@context": "https://schema.org",
     "@type": "Festival",
     name: `${config.edition.brandName} ${config.edition.year}`,
-    description: config.edition.tagline,
+    description: `${config.edition.tagline} ${formatFestivalCount(
+      festivalTotals.publishedEventCount,
+      "published event",
+      "Event count unavailable",
+    )}; ${formatFestivalCount(
+      festivalTotals.publishedChapterCount,
+      "chapter",
+      "Chapter count unavailable",
+    )}.`,
+    numberOfEvents: festivalTotals.publishedEventCount ?? undefined,
     url: absoluteSiteUrl("/"),
     organizer: {
       "@type": "Organization",
@@ -123,6 +170,7 @@ export default async function HomePage() {
         editionYear={config.edition.year}
         logoAssetUrl={config.hero.logoAssetUrl}
         logoAlt={config.hero.logoAlt}
+        festivalTotals={festivalTotals}
       />
 
       <main id="main-content" className="editorial-shell space-y-12 py-6 sm:space-y-16 sm:py-10">
@@ -212,10 +260,14 @@ export default async function HomePage() {
                     <span>Est. 2004</span>
                   </div>
                   <div className="mt-4 font-display text-3xl font-extrabold uppercase leading-none tracking-tight sm:text-4xl">
-                    {config.edition.eventCountHeadline}
+                    {festivalTotals.publishedEventCount === null
+                      ? "Event count unavailable"
+                      : `${festivalTotals.publishedEventCount} ${config.edition.eventCountLabel}`}
                   </div>
                   <p className="mt-2 font-mono text-xs text-zinc-300">
-                    {config.edition.chapterCountHeadline}
+                    {festivalTotals.publishedChapterCount === null
+                      ? "Chapter count unavailable"
+                      : `${festivalTotals.publishedChapterCount} ${config.edition.chapterCountLabel}`}
                   </p>
                   <div className="mt-5 grid grid-cols-2 gap-2 border-t border-zinc-800 pt-4 text-xs">
                     <div>
@@ -223,7 +275,9 @@ export default async function HomePage() {
                         Live Open Now
                       </span>
                       <span className="font-mono text-base font-bold text-white">
-                        {liveOpenCount} {liveOpenCount === 1 ? "event" : "events"}
+                        {liveOpenCount === null
+                          ? "Event count unavailable"
+                          : `${liveOpenCount} ${liveOpenCount === 1 ? "event" : "events"}`}
                       </span>
                     </div>
                     <div>
@@ -398,7 +452,10 @@ export default async function HomePage() {
                 href="/events"
                 className="btn-secondary px-4 py-2 text-xs font-bold"
               >
-                View All {catalogEvents.length} Events →
+                {festivalTotals.publishedEventCount === null
+                  ? "View Published Events"
+                  : `View All ${festivalTotals.publishedEventCount} Events`}{" "}
+                →
               </Link>
             </div>
 
@@ -482,7 +539,11 @@ export default async function HomePage() {
           <section aria-labelledby="chapters-strip-heading" className="brutal-card bg-card p-6 sm:p-8">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
               <div>
-                <span className="pill-chip">16 Student Bodies</span>
+                <span className="pill-chip">
+                  {festivalTotals.publishedChapterCount === null
+                    ? "Chapter count unavailable"
+                    : `${festivalTotals.publishedChapterCount} Student Chapters & Committees`}
+                </span>
                 <h2
                   id="chapters-strip-heading"
                   className="mt-2 font-display text-2xl font-extrabold uppercase tracking-tight text-ink"
@@ -494,7 +555,10 @@ export default async function HomePage() {
                 href="/clubs"
                 className="font-mono text-xs font-bold text-accent hover:underline"
               >
-                Explore All Chapters →
+                {festivalTotals.publishedChapterCount === null
+                  ? "Explore Chapters"
+                  : `Explore All ${festivalTotals.publishedChapterCount} Chapters`}{" "}
+                →
               </Link>
             </div>
 
@@ -616,7 +680,7 @@ export default async function HomePage() {
         </section>
       </main>
 
-      <Footer config={config} />
+      <Footer config={config} festivalTotals={festivalTotals} />
     </>
   );
 }

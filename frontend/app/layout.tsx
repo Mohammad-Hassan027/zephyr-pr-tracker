@@ -38,7 +38,7 @@ export const metadata: Metadata = {
     siteName: "ZEPHYR 2027 — TCET",
     title: "ZEPHYR 2027 | Official Techfest & Registration Platform",
     description:
-      "Explore 61+ technical competitions, hackathons, robotics arenas, esports, and workshops across 16 student chapters at TCET Mumbai.",
+      "Explore technical competitions, hackathons, robotics arenas, esports, and workshops at TCET Mumbai.",
   },
   twitter: {
     card: "summary_large_image",

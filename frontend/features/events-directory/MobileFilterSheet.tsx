@@ -13,6 +13,7 @@ interface MobileFilterSheetProps {
   resultCount: number;
   onChange: (nextFilters: EventDirectoryFilters) => void;
   onClear: () => void;
+  chapterOptions: string[];
 }
 
 export function MobileFilterSheet({
@@ -23,6 +24,7 @@ export function MobileFilterSheet({
   resultCount,
   onChange,
   onClear,
+  chapterOptions,
 }: MobileFilterSheetProps) {
   useEffect(() => {
     if (!isOpen) return;
@@ -75,6 +77,7 @@ export function MobileFilterSheet({
             onChange={onChange}
             onClear={onClear}
             idPrefix="mobile"
+            chapterOptions={chapterOptions}
           />
         </div>
 

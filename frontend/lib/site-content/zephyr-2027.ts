@@ -13,15 +13,15 @@ export const DEFAULT_ZEPHYR_2027_CONFIG: SiteConfig = {
     registrationWindowSummary:
       "Chapter-wise registrations open progressively as 2027 schedules are published.",
     prizePoolHeadline: "₹5L+ (2026 Reference Baseline · 2027 TBA)",
-    eventCountHeadline: "61+ Chapter Events",
-    chapterCountHeadline: "16 Student Chapters & Committees",
+    eventCountLabel: "Published Events",
+    chapterCountLabel: "Student Chapters & Committees",
     confirmationStatus: "pending_2027",
   },
   hero: {
     eyebrow: "TCET · TSDW Presents · Edition 22",
     title: "ZEPHYR 2027",
     subtitle:
-      "The annual national-level technical symposium uniting student engineers, builders, researchers, gamers, and creators across 16 specialized chapters at Thakur College of Engineering & Technology, Mumbai.",
+      "The annual national-level technical symposium uniting student engineers, builders, researchers, gamers, and creators across specialized chapters at Thakur College of Engineering & Technology, Mumbai.",
     logoText: "ZEPHYR '27",
     logoAssetUrl: "",
     logoAlt: "Official Zephyr 2027 Festival Emblem Placeholder",
@@ -59,7 +59,7 @@ export const DEFAULT_ZEPHYR_2027_CONFIG: SiteConfig = {
     label: "Zephyr 2027 Launch & Registration Window",
     targetIso: "", // Left empty until organizers confirm exact 2027 opening date
     fallbackMessage:
-      "2027 official dates are awaiting organizer confirmation. Browse the 16-chapter event catalogue or register for live open events now.",
+      "2027 official dates are awaiting organizer confirmation. Browse the published event catalogue or register for live open events now.",
     ctaLabel: "Browse Catalogue",
     ctaHref: "/events",
   },
@@ -69,9 +69,9 @@ export const DEFAULT_ZEPHYR_2027_CONFIG: SiteConfig = {
       indexLabel: "01",
       title: "Events Directory",
       description:
-        "Esports, hackathons, robotics arenas, CAD modeling, data science sprints, and creative challenges across all 16 chapters.",
+        "Esports, hackathons, robotics arenas, CAD modeling, data science sprints, and creative challenges across all {chapterCount}.",
       href: "/events",
-      ctaLabel: "Explore 61+ events",
+      ctaLabel: "Explore {eventCount} events",
       tag: "Catalogue",
     },
     {
@@ -128,16 +128,16 @@ export const DEFAULT_ZEPHYR_2027_CONFIG: SiteConfig = {
     {
       id: "events-count",
       label: "Curated Events",
-      value: "61+",
-      helper: "2026 baseline · editable for 2027",
+      value: "",
+      helper: "Live published events",
       confirmationStatus: "pending_2027",
       visible: true,
     },
     {
       id: "chapters-count",
       label: "Active Chapters & Bodies",
-      value: "16",
-      helper: "Professional & student committees",
+      value: "",
+      helper: "Live approved chapters",
       confirmationStatus: "confirmed_2027",
       visible: true,
     },
@@ -519,7 +519,7 @@ export const DEFAULT_ZEPHYR_2027_CONFIG: SiteConfig = {
       visible: true,
       confirmationStatus: "pending_2027",
     },
-    // 6. Professional Bodies & 7. Committees (all 16 preserved in taxonomy)
+    // Professional bodies and committees are maintained in the chapter profiles.
     ...[
       { id: "body-acm", group: "professional_body" as const, team: "ACM – TCET", email: "acm@zephyr-tech.in" },
       { id: "body-csi", group: "professional_body" as const, team: "CSI – TCET", email: "csi@zephyr-tech.in" },

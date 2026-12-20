@@ -9,6 +9,7 @@ import { isEventPubliclyVisible } from "@/lib/event-lifecycle";
 import type { EventItem, PublicClub } from "@/lib/api/types";
 import {
   filterPublicEvents,
+  formatFestivalCount,
   mergeChapterProfiles,
 } from "@/lib/site-content";
 import { getPublishedSiteConfig } from "@/lib/site-content/server";
@@ -49,14 +50,19 @@ export async function generateMetadata({
   params: Promise<{ clubSlug: string }>;
 }): Promise<Metadata> {
   const { clubSlug } = await params;
-  const [{ config }, { liveClub }] = await Promise.all([
+  const [{ config, festivalTotals }, { liveClub }] = await Promise.all([
     getPublishedSiteConfig(),
     fetchClubAndEvents(clubSlug),
   ]);
 
   const chapters = mergeChapterProfiles(
     liveClub ? [liveClub] : [],
-    config.chapters,
+    liveClub
+      ? config.chapters.filter(
+          (chapter) =>
+            chapter.slug.toLowerCase() === liveClub.slug.toLowerCase(),
+        )
+      : [],
   );
   const profile = chapters.find(
     (c) => c.slug.toLowerCase() === clubSlug.trim().toLowerCase(),
@@ -70,7 +76,7 @@ export async function generateMetadata({
 
   return {
     title: `${profile.name} — Chapters`,
-    description: profile.description,
+    description: `${profile.description} ${formatFestivalCount(festivalTotals.publishedChapterCount, "chapter", "Chapter count unavailable")} participate in ${formatFestivalCount(festivalTotals.publishedEventCount, "published event", "Event count unavailable")}.`,
     alternates: {
       canonical: absoluteSiteUrl(`/clubs/${encodeURIComponent(profile.slug)}`),
     },
@@ -83,14 +89,19 @@ export default async function ClubProfilePage({
   params: Promise<{ clubSlug: string }>;
 }) {
   const { clubSlug } = await params;
-  const [{ config }, { liveClub, liveEvents }] = await Promise.all([
+  const [{ config, festivalTotals }, { liveClub, liveEvents }] = await Promise.all([
     getPublishedSiteConfig(),
     fetchClubAndEvents(clubSlug),
   ]);
 
   const chapters = mergeChapterProfiles(
     liveClub ? [liveClub] : [],
-    config.chapters,
+    liveClub
+      ? config.chapters.filter(
+          (chapter) =>
+            chapter.slug.toLowerCase() === liveClub.slug.toLowerCase(),
+        )
+      : [],
   );
   const normalized = clubSlug.trim().toLowerCase();
   const profile = chapters.find((c) => c.slug.toLowerCase() === normalized);
@@ -125,6 +136,7 @@ export default async function ClubProfilePage({
         editionYear={config.edition.year}
         logoAssetUrl={config.hero.logoAssetUrl}
         logoAlt={config.hero.logoAlt}
+        festivalTotals={festivalTotals}
       />
 
       <main id="main-content" className="page-shell space-y-8">
@@ -314,7 +326,7 @@ export default async function ClubProfilePage({
         </section>
       </main>
 
-      <Footer config={config} />
+      <Footer config={config} festivalTotals={festivalTotals} />
     </>
   );
 }

@@ -2,7 +2,6 @@
 
 import {
   EVENT_CATEGORIES,
-  EVENT_CHAPTERS,
   EVENT_FORMATS,
   EVENT_TYPES,
   type DateFilterOption,
@@ -20,6 +19,7 @@ interface EventFiltersProps {
   onChange: (nextFilters: EventDirectoryFilters) => void;
   onClear: () => void;
   idPrefix?: string;
+  chapterOptions: string[];
 }
 
 const FEE_OPTIONS: Array<{ value: FeeFilterOption; label: string }> = [
@@ -53,6 +53,7 @@ export function EventFilters({
   onChange,
   onClear,
   idPrefix = "sidebar",
+  chapterOptions,
 }: EventFiltersProps) {
   function handleTypeToggle(type: EventTypeOption) {
     onChange({
@@ -148,7 +149,7 @@ export function EventFilters({
           Chapter / Committee
         </legend>
         <div className="max-h-48 space-y-1 overflow-y-auto pr-1 pt-1">
-          {EVENT_CHAPTERS.map((chapter) => {
+          {chapterOptions.map((chapter) => {
             const checked = (filters.chapters || []).includes(chapter);
             const inputId = `${idPrefix}-chapter-${chapter.toLowerCase().replace(/\s+/g, "-")}`;
             return (

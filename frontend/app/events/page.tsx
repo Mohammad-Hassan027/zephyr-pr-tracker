@@ -8,16 +8,16 @@ import { PUBLIC_CATALOG_TAG } from "@/lib/cache-revalidation";
 import { EventsDirectory } from "@/features/events-directory/EventsDirectory";
 import { filterPublicEvents } from "@/lib/site-content";
 import { getPublishedSiteConfig } from "@/lib/site-content/server";
+import { formatFestivalCount } from "@/lib/site-content";
 import { absoluteSiteUrl } from "@/lib/site-url";
 
 export const revalidate = 60;
 
 export async function generateMetadata(): Promise<Metadata> {
-  const { config } = await getPublishedSiteConfig();
+  const { config, festivalTotals } = await getPublishedSiteConfig();
   return {
     title: `Events Directory — ${config.edition.brandName} ${config.edition.year}`,
-    description:
-      "Discover 61+ competitions, hackathons, robotics battles, esports, workshops, and creative challenges across 16 Zephyr chapters.",
+    description: `Discover competitions, hackathons, robotics battles, esports, workshops, and creative challenges across ${formatFestivalCount(festivalTotals.publishedChapterCount, "chapter", "Chapter count unavailable")}. ${formatFestivalCount(festivalTotals.publishedEventCount, "published event", "Event count unavailable")} are currently listed.`,
     alternates: { canonical: absoluteSiteUrl("/events") },
   };
 }
@@ -51,7 +51,7 @@ export default async function EventsPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const [{ events, error }, { config }, resolvedSearchParams] = await Promise.all([
+  const [{ events, error }, { config, festivalTotals }, resolvedSearchParams] = await Promise.all([
     fetchPublicEvents(),
     getPublishedSiteConfig(),
     searchParams,
@@ -68,6 +68,7 @@ export default async function EventsPage({
         editionYear={config.edition.year}
         logoAssetUrl={config.hero.logoAssetUrl}
         logoAlt={config.hero.logoAlt}
+        festivalTotals={festivalTotals}
       />
       <main id="main-content" className="page-shell">
         <EventsDirectory
@@ -75,9 +76,10 @@ export default async function EventsPage({
           initialError={error}
           initialQuery={flatQuery}
           editionYear={config.edition.year}
+          festivalTotals={festivalTotals}
         />
       </main>
-      <Footer config={config} />
+      <Footer config={config} festivalTotals={festivalTotals} />
     </>
   );
 }

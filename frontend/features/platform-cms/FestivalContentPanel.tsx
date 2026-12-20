@@ -12,6 +12,7 @@ import {
 import {
   CONFIRMATION_FIELDS_CHECKLIST,
   DEFAULT_ZEPHYR_2027_CONFIG,
+  mergeSiteConfig,
   type ConfirmationStatus,
   type ContactGroupKey,
   type ContactRecord,
@@ -60,7 +61,7 @@ export function FestivalContentPanel() {
         throw new Error(data?.error || "Failed to load site configuration");
       }
       if (data?.draft) {
-        setDraft(data.draft);
+        setDraft(mergeSiteConfig(data.draft));
       }
       setPublishedAt(data?.publishedAt || null);
       setPublishedBy(data?.publishedBy || null);
@@ -92,7 +93,7 @@ export function FestivalContentPanel() {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          config: draft,
+          config: mergeSiteConfig(draft),
           publish: publishNow,
           summary:
             changeSummary.trim() ||
@@ -105,7 +106,7 @@ export function FestivalContentPanel() {
       if (!res.ok) {
         throw new Error(data?.error || "Failed to save configuration");
       }
-      if (data?.draft) setDraft(data.draft);
+      if (data?.draft) setDraft(mergeSiteConfig(data.draft));
       setPublishedAt(data?.publishedAt || publishedAt);
       setPublishedBy(data?.publishedBy || publishedBy);
       if (Array.isArray(data?.auditLog)) setAuditLog(data.auditLog);
@@ -420,6 +421,38 @@ export function FestivalContentPanel() {
           </div>
           <div>
             <label className="mb-1 block font-mono text-[10px] uppercase text-zinc-500">
+              Published Event Count Label
+            </label>
+            <input
+              type="text"
+              value={draft.edition.eventCountLabel}
+              onChange={(e) =>
+                setDraft((prev) => ({
+                  ...prev,
+                  edition: { ...prev.edition, eventCountLabel: e.target.value },
+                }))
+              }
+              className="field-input text-xs"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block font-mono text-[10px] uppercase text-zinc-500">
+              Published Chapter Count Label
+            </label>
+            <input
+              type="text"
+              value={draft.edition.chapterCountLabel}
+              onChange={(e) =>
+                setDraft((prev) => ({
+                  ...prev,
+                  edition: { ...prev.edition, chapterCountLabel: e.target.value },
+                }))
+              }
+              className="field-input text-xs"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block font-mono text-[10px] uppercase text-zinc-500">
               Copyright Range (e.g. 2004–2027)
             </label>
             <input
@@ -585,13 +618,26 @@ export function FestivalContentPanel() {
                     />
                     <input
                       type="text"
-                      value={stat.value}
+                      value={
+                        stat.id === "events-count" || stat.id === "chapters-count"
+                          ? "Live"
+                          : stat.value
+                      }
+                      readOnly={
+                        stat.id === "events-count" || stat.id === "chapters-count"
+                      }
                       onChange={(e) => {
+                        if (
+                          stat.id === "events-count" ||
+                          stat.id === "chapters-count"
+                        ) {
+                          return;
+                        }
                         const next = [...draft.stats];
                         next[idx] = { ...next[idx], value: e.target.value };
                         setDraft((p) => ({ ...p, stats: next }));
                       }}
-                      placeholder="Value (e.g. 61+)"
+                      placeholder="Value"
                       className="field-input font-mono text-xs"
                     />
                   </div>
@@ -609,6 +655,9 @@ export function FestivalContentPanel() {
                 </div>
               ))}
             </div>
+            <p className="text-[11px] text-zinc-500">
+              Published event and chapter values are calculated from the live public directory and cannot be manually overridden.
+            </p>
           </div>
 
           <div className="space-y-3 border-t border-zinc-200 pt-4">

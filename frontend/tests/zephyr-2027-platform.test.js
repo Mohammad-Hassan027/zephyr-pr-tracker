@@ -5,10 +5,10 @@ import { fileURLToPath } from "node:url";
 import directoryHelper from "../lib/events-directory.js";
 
 const {
-  EVENT_CHAPTERS,
   EVENT_FORMATS,
   createDefaultFilters,
   filterAndSortEvents,
+  getEventChapterOptions,
   toDiscoveryEvent,
 } = directoryHelper;
 
@@ -57,8 +57,8 @@ async function runTests() {
     );
   }
 
-  // 2. No frontend static fallback catalog & 16 chapters taxonomy
-  console.log("\n[Test 2] No static event fallback catalog & 16-chapter taxonomy");
+  // 2. No frontend static fallback catalog & live chapter filters
+  console.log("\n[Test 2] No static event fallback catalog & dynamic chapter filters");
   const catalogFilePath = path.join(rootDir, "lib/site-content/zephyr-2027-catalog.ts");
   check(
     !fs.existsSync(catalogFilePath),
@@ -74,9 +74,13 @@ async function runTests() {
       siteContentIndexSrc.includes("filterPublicEvents"),
     "site-content/index.ts exposes filterPublicEvents without static catalog fallback",
   );
+  const dynamicChapterOptions = getEventChapterOptions([
+    { chapters: ["CSI", "ACM"] },
+    { chapters: ["CSI", "OWASP"] },
+  ]);
   check(
-    EVENT_CHAPTERS.length === 16,
-    `Events directory exposes all 16 chapter filters (found ${EVENT_CHAPTERS.length})`,
+    dynamicChapterOptions.join(",") === "ACM,CSI,OWASP",
+    "Event chapter filters are derived, unique, and alphabetized from live events",
   );
   check(
     EVENT_FORMATS.includes("Hybrid"),

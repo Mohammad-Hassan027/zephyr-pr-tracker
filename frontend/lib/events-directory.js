@@ -16,24 +16,6 @@ const EVENT_CATEGORIES = [
   "Other",
 ];
 const EVENT_FORMATS = ["Online", "Offline", "Hybrid"];
-const EVENT_CHAPTERS = [
-  "CSI",
-  "ASCE",
-  "OWASP",
-  "The Robotics Society",
-  "ACM",
-  "S4DS",
-  "IEEE",
-  "IETE",
-  "SIGAI",
-  "IEI",
-  "ASME",
-  "AAAI",
-  "BBA",
-  "RC",
-  "Maverics",
-  "Eclipse Racing Club",
-];
 const STATUS_FILTERS = ["open", "opening_soon", "full", "closed"];
 const FEE_FILTERS = ["all", "free", "paid"];
 const DATE_FILTERS = ["upcoming", "this_week", "this_month"];
@@ -440,6 +422,17 @@ function toDiscoveryEvent(event, now = new Date()) {
   };
 }
 
+function getEventChapterOptions(events) {
+  const chapters = new Set();
+  for (const event of Array.isArray(events) ? events : []) {
+    for (const chapter of Array.isArray(event?.chapters) ? event.chapters : []) {
+      const label = String(chapter || "").trim();
+      if (label) chapters.add(label);
+    }
+  }
+  return Array.from(chapters).sort((a, b) => a.localeCompare(b));
+}
+
 function createDefaultFilters() {
   return {
     query: "",
@@ -658,7 +651,6 @@ module.exports = {
   EVENT_TYPES,
   EVENT_CATEGORIES,
   EVENT_FORMATS,
-  EVENT_CHAPTERS,
   STATUS_FILTERS,
   FEE_FILTERS,
   DATE_FILTERS,
@@ -670,6 +662,7 @@ module.exports = {
   formatShortDate,
   resolveAvailabilityState,
   toDiscoveryEvent,
+  getEventChapterOptions,
   createDefaultFilters,
   countActiveFilters,
   matchesDateFilter,

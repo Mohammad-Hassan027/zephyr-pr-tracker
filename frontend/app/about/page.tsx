@@ -3,22 +3,23 @@ import Link from "next/link";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 import { getPublishedSiteConfig } from "@/lib/site-content/server";
+import { formatFestivalCount } from "@/lib/site-content";
 import { absoluteSiteUrl } from "@/lib/site-url";
 import { ArrowRight, ArrowUpRight, Building2, MapPin, ShieldCheck, Sparkles } from "@/lib/icons";
 
 export const revalidate = 60;
 
 export async function generateMetadata(): Promise<Metadata> {
-  const { config } = await getPublishedSiteConfig();
+  const { config, festivalTotals } = await getPublishedSiteConfig();
   return {
     title: `About ${config.edition.brandName} ${config.edition.year}`,
-    description: `Story, ${config.edition.year} theme, TSDW Council, and Thakur College of Engineering & Technology heritage since ${config.aboutStory.foundedYear}.`,
+    description: `Story, ${config.edition.year} theme, TSDW Council, and Thakur College of Engineering & Technology heritage since ${config.aboutStory.foundedYear}. ${formatFestivalCount(festivalTotals.publishedEventCount, "published event", "Event count unavailable")} and ${formatFestivalCount(festivalTotals.publishedChapterCount, "chapter", "Chapter count unavailable")}.`,
     alternates: { canonical: absoluteSiteUrl("/about") },
   };
 }
 
 export default async function AboutPage() {
-  const { config } = await getPublishedSiteConfig();
+  const { config, festivalTotals } = await getPublishedSiteConfig();
   const { edition, aboutStory, theme, stats, institution } = config;
 
   return (
@@ -27,6 +28,7 @@ export default async function AboutPage() {
         editionYear={edition.year}
         logoAssetUrl={config.hero.logoAssetUrl}
         logoAlt={config.hero.logoAlt}
+        festivalTotals={festivalTotals}
       />
 
       <main id="main-content" className="page-shell space-y-10">
@@ -192,7 +194,10 @@ export default async function AboutPage() {
             </p>
             <div className="pt-2">
               <Link href="/clubs" className="btn-secondary px-4 py-2 text-xs">
-                Meet All {config.chapters.filter((c) => c.published).length} Chapters →
+                {festivalTotals.publishedChapterCount === null
+                  ? "Chapter count unavailable"
+                  : `Meet All ${festivalTotals.publishedChapterCount} Chapters`}{" "}
+                →
               </Link>
             </div>
           </div>
@@ -244,7 +249,7 @@ export default async function AboutPage() {
         </section>
       </main>
 
-      <Footer config={config} />
+      <Footer config={config} festivalTotals={festivalTotals} />
     </>
   );
 }
