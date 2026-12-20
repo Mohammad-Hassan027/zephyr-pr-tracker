@@ -141,16 +141,16 @@ Operational details:
 - [Security audit policy](docs/SECURITY_AUDIT.md)
 - [Architecture](ARCHITECTURE.md)
 
-## Presentation data
+## Zephyr 2027 seed data
 
-The presentation seeder creates or updates only records tagged for demonstration use:
+The idempotent 2027 seeder creates the 16 official chapters, 72 draft 2027 events, and initial `SiteConfig` without overwriting organizer edits:
 
 ```bash
 cd backend
-npm run seed
+npm run seed:2027
 ```
 
-Configure the optional presentation values through `.presentation-credentials` or environment variables. Do not run the seeder against a production database without a deliberate review.
+Do not run the seeder against a production database without a deliberate review.
 
 ## Contributing
 
