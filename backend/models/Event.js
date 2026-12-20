@@ -63,6 +63,8 @@ const eventSchema = new mongoose.Schema(
       enum: ["draft", "open", "closed", "completed"],
       default: "open",
     },
+    published: { type: Boolean, default: true },
+    archived: { type: Boolean, default: false },
   },
   { timestamps: true },
 );

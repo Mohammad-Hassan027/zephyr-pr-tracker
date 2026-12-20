@@ -68,7 +68,7 @@ export async function seedZephyr2027({
     siteConfig: { created: 0, preserved: 0 },
   };
 
-  // 1. Seed / Backfill 16 Chapters into Club collection
+  // 1. Seed / Backfill configured chapters into Club collection
   const clubMap = new Map();
   for (const chapter of chapters) {
     const slug = String(chapter.slug || "").trim().toLowerCase();

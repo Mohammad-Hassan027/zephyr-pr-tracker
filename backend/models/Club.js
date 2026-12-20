@@ -12,6 +12,7 @@ const clubSchema = new mongoose.Schema(
       default: "pending",
     },
     shortName: { type: String, default: "", trim: true },
+    archived: { type: Boolean, default: false },
     logoUrl: { type: String, default: "", trim: true },
     description: { type: String, default: "", trim: true },
     category: { type: String, default: "", trim: true },

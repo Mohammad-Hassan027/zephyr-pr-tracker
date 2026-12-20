@@ -10,14 +10,14 @@
       "datesSummary": "2027 Schedule TBA (Dates Pending Official Confirmation)",
       "registrationWindowSummary": "Chapter-wise registrations open progressively as 2027 schedules are published.",
       "prizePoolHeadline": "₹5L+ (2026 Reference Baseline · 2027 TBA)",
-      "eventCountHeadline": "61+ Chapter Events",
-      "chapterCountHeadline": "16 Student Chapters & Committees",
+      "eventCountLabel": "Published Events",
+      "chapterCountLabel": "Student Chapters & Committees",
       "confirmationStatus": "pending_2027"
     },
     "hero": {
       "eyebrow": "TCET · TSDW Presents · Edition 22",
       "title": "ZEPHYR 2027",
-      "subtitle": "The annual national-level technical symposium uniting student engineers, builders, researchers, gamers, and creators across 16 specialized chapters at Thakur College of Engineering & Technology, Mumbai.",
+      "subtitle": "The annual national-level technical symposium uniting student engineers, builders, researchers, gamers, and creators across specialized chapters at Thakur College of Engineering & Technology, Mumbai.",
       "logoText": "ZEPHYR '27",
       "logoAssetUrl": "",
       "logoAlt": "Official Zephyr 2027 Festival Emblem Placeholder",
@@ -51,7 +51,7 @@
       "enabled": true,
       "label": "Zephyr 2027 Launch & Registration Window",
       "targetIso": "",
-      "fallbackMessage": "2027 official dates are awaiting organizer confirmation. Browse the 16-chapter event catalogue or register for live open events now.",
+      "fallbackMessage": "2027 official dates are awaiting organizer confirmation. Browse the published event catalogue or register for live open events now.",
       "ctaLabel": "Browse Catalogue",
       "ctaHref": "/events"
     },
@@ -60,9 +60,9 @@
         "id": "events-directory",
         "indexLabel": "01",
         "title": "Events Directory",
-        "description": "Esports, hackathons, robotics arenas, CAD modeling, data science sprints, and creative challenges across all 16 chapters.",
+        "description": "Esports, hackathons, robotics arenas, CAD modeling, data science sprints, and creative challenges across all {chapterCount}.",
         "href": "/events",
-        "ctaLabel": "Explore 61+ events",
+        "ctaLabel": "Explore {eventCount} events",
         "tag": "Catalogue"
       },
       {
@@ -115,16 +115,16 @@
       {
         "id": "events-count",
         "label": "Curated Events",
-        "value": "61+",
-        "helper": "2026 baseline · editable for 2027",
+        "value": "",
+        "helper": "Live published events",
         "confirmationStatus": "pending_2027",
         "visible": true
       },
       {
         "id": "chapters-count",
         "label": "Active Chapters & Bodies",
-        "value": "16",
-        "helper": "Professional & student committees",
+        "value": "",
+        "helper": "Live approved chapters",
         "confirmationStatus": "confirmed_2027",
         "visible": true
       },

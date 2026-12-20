@@ -1,6 +1,7 @@
 import { Router } from "express";
 import Event from "../models/Event.js";
 import Club from "../models/Club.js";
+import SiteConfig from "../models/SiteConfig.js";
 import { requireClub } from "../utils/auth.js";
 import { optionalAuthenticate } from "../middleware/authenticate.js";
 import { withTransaction } from "../utils/transaction.js";
@@ -132,6 +133,8 @@ router.get("/", optionalAuthenticate, async (req, res, next) => {
       const clubFilter = { slug: clubSlug };
       if (!isAuthenticated) {
         clubFilter.status = "approved";
+        clubFilter.published = { $ne: false };
+        clubFilter.archived = { $ne: true };
       }
       const club = await Club.findOne(clubFilter);
       if (!club) return res.json([]);
@@ -143,7 +146,13 @@ router.get("/", optionalAuthenticate, async (req, res, next) => {
     if (!isAuthenticated) {
       // Public view enforcement:
       // 1. Exclude draft, closed, completed
+      const siteConfig = await SiteConfig.findOne({ key: "zephyr-active" })
+        .select("published.edition.year")
+        .lean();
       filter.status = "open";
+      filter.published = { $ne: false };
+      filter.archived = { $ne: true };
+      filter.editionYear = Number(siteConfig?.published?.edition?.year) || 2027;
       // 2. Exclude missing or past dates
       filter.date = { $exists: true, $ne: null, $gt: now };
     } else {
@@ -160,12 +169,22 @@ router.get("/", optionalAuthenticate, async (req, res, next) => {
     }
 
     const events = await Event.find(filter)
-      .populate("club", "name slug status")
+      .populate("club", "name slug status published archived")
       .sort({ date: 1 });
 
     const visibleEvents = !isAuthenticated
       ? events.filter(
-          (ev) => ev.club && ev.club.status === "approved" && isEventPubliclyVisible(ev, now),
+          (ev) =>
+            ev.club &&
+            ev.club.status === "approved" &&
+            ev.club.published !== false &&
+            ev.club.archived !== true &&
+            ev.club.slug !== "t" &&
+            !String(ev.club.slug || "").toLowerCase().startsWith("presentation-") &&
+            !String(ev.slug || "").toLowerCase().startsWith("browser-verification") &&
+            !String(ev.slug || "").toLowerCase().startsWith("presentation-") &&
+            !String(ev.name || "").toLowerCase().includes("browser verification") &&
+            isEventPubliclyVisible(ev, now),
         )
       : events;
 
@@ -190,6 +209,8 @@ router.get("/:slug", optionalAuthenticate, async (req, res, next) => {
       const clubFilter = { slug: clubSlug };
       if (!isAuthenticated) {
         clubFilter.status = "approved";
+        clubFilter.published = { $ne: false };
+        clubFilter.archived = { $ne: true };
       }
       const club = await Club.findOne(clubFilter);
       if (!club) throw new NotFoundError("Event not found");
@@ -199,14 +220,23 @@ router.get("/:slug", optionalAuthenticate, async (req, res, next) => {
     }
 
     const candidates = await Event.find(filter)
-      .populate("club", "name slug status")
+      .populate("club", "name slug status published archived")
       .sort({ date: 1 });
 
     const now = new Date();
     const event = isAuthenticated
       ? candidates[0]
       : candidates.find(
-          (ev) => ev.club && ev.club.status === "approved" && isEventPubliclyVisible(ev, now),
+          (ev) =>
+            ev.club &&
+            ev.club.status === "approved" &&
+            ev.club.published !== false &&
+            ev.club.archived !== true &&
+            ev.published !== false &&
+            ev.archived !== true &&
+            ev.club.slug !== "t" &&
+            !String(ev.club.slug || "").toLowerCase().startsWith("presentation-") &&
+            isEventPubliclyVisible(ev, now),
         );
 
     if (!event) throw new NotFoundError("Event not found");

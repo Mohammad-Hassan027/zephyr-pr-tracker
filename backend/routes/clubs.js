@@ -283,7 +283,12 @@ const PUBLIC_CLUB_PROJECTION =
 // GET /api/clubs
 router.get("/", async (_req, res, next) => {
   try {
-    const clubs = await Club.find({ status: "approved", published: { $ne: false } })
+    const clubs = await Club.find({
+      status: "approved",
+      published: { $ne: false },
+      archived: { $ne: true },
+      slug: { $ne: "t", $not: /^presentation-/i },
+    })
       .select(PUBLIC_CLUB_PROJECTION)
       .sort({ name: 1 });
     res.json(clubs);
@@ -296,9 +301,13 @@ router.get("/", async (_req, res, next) => {
 router.get("/public/:slug", async (req, res, next) => {
   try {
     const slug = String(req.params.slug).trim().toLowerCase();
-    const club = await Club.findOne({ slug, status: "approved" }).select(
-      PUBLIC_CLUB_PROJECTION,
-    );
+    const club = await Club.findOne({
+      slug,
+      status: "approved",
+      published: { $ne: false },
+      archived: { $ne: true },
+      slug: { $ne: "t", $not: /^presentation-/i },
+    }).select(PUBLIC_CLUB_PROJECTION);
     if (!club) throw new NotFoundError("Club not found");
     res.json(club);
   } catch (err) {

@@ -1,7 +1,13 @@
 import { Router } from "express";
 import SiteConfig from "../models/SiteConfig.js";
+import Club from "../models/Club.js";
+import Event from "../models/Event.js";
 import { requirePlatformAdmin } from "../middleware/authorize.js";
 import { BadRequestError } from "../utils/errors.js";
+import {
+  getPublishedFestivalTotals,
+  preparePublicSiteConfig,
+} from "../utils/festival-totals.js";
 
 const router = Router();
 const ACTIVE_KEY = "zephyr-active";
@@ -23,18 +29,26 @@ router.get("/", async (_req, res, next) => {
     const doc = await SiteConfig.findOne({ key: ACTIVE_KEY })
       .select("published publishedAt publishedBy updatedAt")
       .lean();
+    const year = Number(doc?.published?.edition?.year) || 2027;
+    const festivalTotals = await getPublishedFestivalTotals({
+      Club,
+      Event,
+      year,
+    });
     if (!doc || !doc.published) {
       return res.json({
         ok: true,
         source: "default",
         config: null,
+        festivalTotals,
         publishedAt: null,
       });
     }
     return res.json({
       ok: true,
       source: "database",
-      config: doc.published,
+      config: preparePublicSiteConfig(doc.published, festivalTotals),
+      festivalTotals,
       publishedAt: doc.publishedAt,
       publishedBy: doc.publishedBy,
     });
