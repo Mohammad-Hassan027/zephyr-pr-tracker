@@ -8,6 +8,20 @@ const registrationSchema = new mongoose.Schema(
     normalizedEmail: { type: String, trim: true, lowercase: true, index: true },
     normalizedPhone: { type: String, trim: true, default: "", index: true },
     college: { type: String, default: "" },
+    participationType: {
+      type: String,
+      enum: ["individual", "team"],
+      default: "individual",
+    },
+    teamName: { type: String, trim: true, default: "" },
+    teamMembers: [
+      {
+        name: { type: String, trim: true, default: "" },
+        email: { type: String, trim: true, lowercase: true, default: "" },
+        phone: { type: String, trim: true, default: "" },
+        college: { type: String, trim: true, default: "" },
+      },
+    ],
     amount: { type: Number, default: 0 },
     regNo: { type: String, unique: true, sparse: true }, // assigned on approval only
     event: {

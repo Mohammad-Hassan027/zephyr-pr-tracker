@@ -50,7 +50,29 @@ export const registrationService = {
       clubSlug,
       referralCode,
       paymentMethod,
+      participationType,
+      teamName,
+      teamMembers,
     } = body;
+
+    const normalizedParticipationType =
+      String(participationType || "").trim().toLowerCase() === "team"
+        ? "team"
+        : "individual";
+    const normalizedTeamName =
+      normalizedParticipationType === "team" ? toTrimmedString(teamName) : "";
+    const normalizedTeamMembers =
+      normalizedParticipationType === "team" && Array.isArray(teamMembers)
+        ? teamMembers
+            .slice(0, 10)
+            .map((m) => ({
+              name: toTrimmedString(m?.name),
+              email: toTrimmedString(m?.email).toLowerCase(),
+              phone: toTrimmedString(m?.phone),
+              college: toTrimmedString(m?.college),
+            }))
+            .filter((m) => m.name || m.email)
+        : [];
 
     if (!clubSlug) {
       throw new AppError("Club identifier is required", 400);
@@ -169,6 +191,9 @@ export const registrationService = {
           normalizedEmail: normEmail,
           normalizedPhone: normPhone,
           college,
+          participationType: normalizedParticipationType,
+          teamName: normalizedTeamName,
+          teamMembers: normalizedTeamMembers,
           amount: isFreeEvent ? 0 : Number(event.fee),
           event: event._id,
           club: event.club,

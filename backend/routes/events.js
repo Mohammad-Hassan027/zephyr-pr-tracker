@@ -30,7 +30,7 @@ const EVENT_CATEGORIES = [
   "Creative",
   "Other",
 ];
-const EVENT_FORMATS = ["Online", "Offline"];
+const EVENT_FORMATS = ["Online", "Offline", "Hybrid"];
 const EVENT_SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 function parseOptionalDate(value, fieldName) {
@@ -223,8 +223,10 @@ router.post("/", requireClub, async (req, res, next) => {
     const {
       name,
       slug,
+      shortTitle,
       description,
       venue,
+      mapLink,
       fee,
       date,
       capacity,
@@ -233,13 +235,23 @@ router.post("/", requireClub, async (req, res, next) => {
       eventType,
       category,
       format,
+      chapters,
       prize,
       teamSize,
+      eligibility,
+      requiredMaterials,
+      rulesUrl,
+      bannerUrl,
+      bannerAlt,
+      registrationOpensAt,
       registrationDeadline,
       expectations,
       rules,
       perks,
       contactInfo,
+      featured,
+      sortPriority,
+      editionYear,
     } = req.body;
     if (!String(name ?? "").trim() || !String(slug ?? "").trim()) {
       throw new BadRequestError("Name and slug are required");
@@ -268,6 +280,7 @@ router.post("/", requireClub, async (req, res, next) => {
       capacity === undefined ? null : parseCapacityInput(capacity);
     const parsedFee = parseFee(fee);
     const parsedDate = parseOptionalDate(date, "Date");
+    const parsedOpensAt = parseOptionalDate(registrationOpensAt, "Registration open date");
     const parsedDeadline = parseOptionalDate(registrationDeadline, "Registration deadline");
     const normalizedEventType = normalizeEventOption(eventType, EVENT_TYPES, "event type");
     const normalizedCategory = normalizeEventOption(category, EVENT_CATEGORIES, "category");
@@ -278,23 +291,39 @@ router.post("/", requireClub, async (req, res, next) => {
       registrationDeadline: parsedDeadline,
     });
 
+    const normalizedChapters = Array.isArray(chapters)
+      ? chapters.map((c) => String(c).trim()).filter(Boolean)
+      : [];
+
     const event = await Event.create({
       name: String(name).trim(),
       slug: normalizedSlug,
+      shortTitle: shortTitle ? String(shortTitle).trim() : "",
       description: description ? String(description).trim() : "",
       venue: venue ? String(venue).trim() : "",
+      mapLink: mapLink ? String(mapLink).trim() : "",
       fee: parsedFee,
       date: parsedDate || undefined,
       eventType: normalizedEventType,
       category: normalizedCategory,
       format: normalizedFormat,
+      chapters: normalizedChapters,
       prize: prize ? String(prize).trim() : "",
       teamSize: teamSize ? String(teamSize).trim() : "",
+      eligibility: eligibility ? String(eligibility).trim() : "",
+      requiredMaterials: requiredMaterials ? String(requiredMaterials).trim() : "",
+      rulesUrl: rulesUrl ? String(rulesUrl).trim() : "",
+      bannerUrl: bannerUrl ? String(bannerUrl).trim() : "",
+      bannerAlt: bannerAlt ? String(bannerAlt).trim() : "",
+      registrationOpensAt: parsedOpensAt,
       registrationDeadline: parsedDeadline,
       expectations: expectations ? String(expectations).trim() : "",
       rules: rules ? String(rules).trim() : "",
       perks: perks ? String(perks).trim() : "",
       contactInfo: contactInfo ? String(contactInfo).trim() : "",
+      featured: Boolean(featured),
+      sortPriority: Number.isFinite(Number(sortPriority)) ? Number(sortPriority) : 100,
+      editionYear: Number.isFinite(Number(editionYear)) ? Number(editionYear) : 2027,
       capacity: parsedCapacity,
       waitlistEnabled: waitlistEnabled === undefined ? true : Boolean(waitlistEnabled),
       capacityHistory: [
@@ -328,8 +357,10 @@ router.put("/:id", requireClub, async (req, res, next) => {
     const {
       name,
       slug,
+      shortTitle,
       description,
       venue,
+      mapLink,
       fee,
       date,
       capacity,
@@ -340,13 +371,23 @@ router.put("/:id", requireClub, async (req, res, next) => {
       eventType,
       category,
       format,
+      chapters,
       prize,
       teamSize,
+      eligibility,
+      requiredMaterials,
+      rulesUrl,
+      bannerUrl,
+      bannerAlt,
+      registrationOpensAt,
       registrationDeadline,
       expectations,
       rules,
       perks,
       contactInfo,
+      featured,
+      sortPriority,
+      editionYear,
     } = req.body;
 
     const event = await Event.findOne({ _id: id, club: req.auth.clubId });
@@ -380,16 +421,29 @@ router.put("/:id", requireClub, async (req, res, next) => {
 
     if (name) event.name = nextName;
     if (slug !== undefined) event.slug = normalizedSlug;
+    if (shortTitle !== undefined) event.shortTitle = String(shortTitle).trim();
     if (description !== undefined) event.description = String(description).trim();
     if (venue !== undefined) event.venue = String(venue).trim();
+    if (mapLink !== undefined) event.mapLink = String(mapLink).trim();
     if (fee !== undefined) event.fee = parseFee(fee);
     if (date !== undefined) event.date = nextDate || undefined;
     if (waitlistEnabled !== undefined) event.waitlistEnabled = Boolean(waitlistEnabled);
     if (eventType !== undefined) event.eventType = normalizeEventOption(eventType, EVENT_TYPES, "event type");
     if (category !== undefined) event.category = normalizeEventOption(category, EVENT_CATEGORIES, "category");
     if (format !== undefined) event.format = normalizeEventOption(format, EVENT_FORMATS, "format");
+    if (Array.isArray(chapters)) {
+      event.chapters = chapters.map((c) => String(c).trim()).filter(Boolean);
+    }
     if (prize !== undefined) event.prize = String(prize).trim();
     if (teamSize !== undefined) event.teamSize = String(teamSize).trim();
+    if (eligibility !== undefined) event.eligibility = String(eligibility).trim();
+    if (requiredMaterials !== undefined) event.requiredMaterials = String(requiredMaterials).trim();
+    if (rulesUrl !== undefined) event.rulesUrl = String(rulesUrl).trim();
+    if (bannerUrl !== undefined) event.bannerUrl = String(bannerUrl).trim();
+    if (bannerAlt !== undefined) event.bannerAlt = String(bannerAlt).trim();
+    if (registrationOpensAt !== undefined) {
+      event.registrationOpensAt = parseOptionalDate(registrationOpensAt, "Registration open date");
+    }
     if (registrationDeadline !== undefined) {
       event.registrationDeadline = nextDeadline;
     }
@@ -397,6 +451,13 @@ router.put("/:id", requireClub, async (req, res, next) => {
     if (rules !== undefined) event.rules = String(rules).trim();
     if (perks !== undefined) event.perks = String(perks).trim();
     if (contactInfo !== undefined) event.contactInfo = String(contactInfo).trim();
+    if (featured !== undefined) event.featured = Boolean(featured);
+    if (sortPriority !== undefined && Number.isFinite(Number(sortPriority))) {
+      event.sortPriority = Number(sortPriority);
+    }
+    if (editionYear !== undefined && Number.isFinite(Number(editionYear))) {
+      event.editionYear = Number(editionYear);
+    }
 
     if (capacity !== undefined) {
       const parsedCapacity = parseCapacityInput(capacity);

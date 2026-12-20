@@ -222,11 +222,48 @@ router.get("/me", requireClub, async (req, res, next) => {
 // PATCH /api/clubs/me
 router.patch("/me", requireClub, async (req, res, next) => {
   try {
-    const { name, currentPassword, newPassword } = req.body;
+    const {
+      name,
+      currentPassword,
+      newPassword,
+      shortName,
+      logoUrl,
+      description,
+      category,
+      institution,
+      socialLinks,
+      contactName,
+      contactRole,
+      contactPhone,
+      contactEmail,
+      registrationRules,
+      published,
+    } = req.body;
     const club = await Club.findById(req.auth.clubId);
     if (!club) throw new NotFoundError("Club not found");
 
     if (name) club.name = name;
+    if (shortName !== undefined) club.shortName = String(shortName).trim();
+    if (logoUrl !== undefined) club.logoUrl = String(logoUrl).trim();
+    if (description !== undefined) club.description = String(description).trim();
+    if (category !== undefined) club.category = String(category).trim();
+    if (institution !== undefined) club.institution = String(institution).trim();
+    if (socialLinks && typeof socialLinks === "object") {
+      club.socialLinks = {
+        instagram: String(socialLinks.instagram ?? club.socialLinks?.instagram ?? "").trim(),
+        linkedin: String(socialLinks.linkedin ?? club.socialLinks?.linkedin ?? "").trim(),
+        website: String(socialLinks.website ?? club.socialLinks?.website ?? "").trim(),
+      };
+    }
+    if (contactName !== undefined) club.contactName = String(contactName).trim();
+    if (contactRole !== undefined) club.contactRole = String(contactRole).trim();
+    if (contactPhone !== undefined) club.contactPhone = String(contactPhone).trim();
+    if (contactEmail !== undefined) club.contactEmail = String(contactEmail).trim();
+    if (registrationRules !== undefined) {
+      club.registrationRules = String(registrationRules).trim();
+    }
+    if (published !== undefined) club.published = Boolean(published);
+
     if (newPassword) {
       if (!currentPassword) throw new BadRequestError("Current password required");
       const isMatch = await bcrypt.compare(currentPassword, club.passwordHash);
@@ -240,11 +277,14 @@ router.patch("/me", requireClub, async (req, res, next) => {
   }
 });
 
+const PUBLIC_CLUB_PROJECTION =
+  "name slug shortName logoUrl description category institution socialLinks contactName contactRole contactPhone contactEmail registrationRules published";
+
 // GET /api/clubs
 router.get("/", async (_req, res, next) => {
   try {
-    const clubs = await Club.find({ status: "approved" })
-      .select("name slug")
+    const clubs = await Club.find({ status: "approved", published: { $ne: false } })
+      .select(PUBLIC_CLUB_PROJECTION)
       .sort({ name: 1 });
     res.json(clubs);
   } catch (err) {
@@ -256,7 +296,9 @@ router.get("/", async (_req, res, next) => {
 router.get("/public/:slug", async (req, res, next) => {
   try {
     const slug = String(req.params.slug).trim().toLowerCase();
-    const club = await Club.findOne({ slug, status: "approved" }).select("name slug");
+    const club = await Club.findOne({ slug, status: "approved" }).select(
+      PUBLIC_CLUB_PROJECTION,
+    );
     if (!club) throw new NotFoundError("Club not found");
     res.json(club);
   } catch (err) {
