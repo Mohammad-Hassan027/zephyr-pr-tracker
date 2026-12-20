@@ -254,12 +254,12 @@ export default async function HomePage() {
                   />
                 </div>
               ) : (
-                <div className="mb-6 rounded-xl border-2 border-ink bg-ink p-5 text-white">
+                <div className="mb-6 rounded-xl border-2 border-ink bg-ink p-5 text-white [container-type:inline-size]">
                   <div className="flex items-center justify-between font-mono text-[11px] uppercase tracking-widest text-brand-300">
                     <span>{config.edition.year} Edition</span>
                     <span>Est. 2004</span>
                   </div>
-                  <div className="mt-4 font-display text-3xl font-extrabold uppercase leading-none tracking-tight sm:text-4xl">
+                  <div className="mt-4 min-w-0 break-words font-display text-[clamp(1.25rem,10.4cqw,3rem)] font-extrabold uppercase leading-none tracking-tight">
                     {festivalTotals.publishedEventCount === null
                       ? "Event count unavailable"
                       : `${festivalTotals.publishedEventCount} ${config.edition.eventCountLabel}`}
