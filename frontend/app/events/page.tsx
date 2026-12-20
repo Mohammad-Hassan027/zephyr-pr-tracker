@@ -6,7 +6,7 @@ import type { EventItem } from "@/lib/api/types";
 import { isEventPubliclyVisible } from "@/lib/event-lifecycle";
 import { PUBLIC_CATALOG_TAG } from "@/lib/cache-revalidation";
 import { EventsDirectory } from "@/features/events-directory/EventsDirectory";
-import { mergePublicEventsCatalog } from "@/lib/site-content";
+import { filterPublicEvents } from "@/lib/site-content";
 import { getPublishedSiteConfig } from "@/lib/site-content/server";
 import { absoluteSiteUrl } from "@/lib/site-url";
 
@@ -31,18 +31,18 @@ async function fetchPublicEvents(): Promise<{
       next: { revalidate: 60, tags: [PUBLIC_CATALOG_TAG] },
     });
     if (!res.ok) {
-      return { events: mergePublicEventsCatalog([]), error: false };
+      return { events: [], error: true };
     }
     const raw = (await res.json()) as EventItem[];
     if (!Array.isArray(raw)) {
-      return { events: mergePublicEventsCatalog([]), error: false };
+      return { events: [], error: true };
     }
 
     const visibleLive = raw.filter((ev) => ev && ev.slug && isEventPubliclyVisible(ev));
-    return { events: mergePublicEventsCatalog(visibleLive), error: false };
+    return { events: filterPublicEvents(visibleLive), error: false };
   } catch (err) {
     console.error("Failed to load public events directory:", err);
-    return { events: mergePublicEventsCatalog([]), error: false };
+    return { events: [], error: true };
   }
 }
 

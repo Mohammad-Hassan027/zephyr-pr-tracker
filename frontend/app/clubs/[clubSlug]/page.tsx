@@ -8,8 +8,8 @@ import { PUBLIC_CATALOG_TAG, clubCatalogTag } from "@/lib/cache-revalidation";
 import { isEventPubliclyVisible } from "@/lib/event-lifecycle";
 import type { EventItem, PublicClub } from "@/lib/api/types";
 import {
+  filterPublicEvents,
   mergeChapterProfiles,
-  mergePublicEventsCatalog,
 } from "@/lib/site-content";
 import { getPublishedSiteConfig } from "@/lib/site-content/server";
 import { toDiscoveryEvent } from "@/lib/events-directory";
@@ -99,7 +99,7 @@ export default async function ClubProfilePage({
     notFound();
   }
 
-  const allEvents = mergePublicEventsCatalog(liveEvents);
+  const allEvents = filterPublicEvents(liveEvents);
   const hostedEvents = allEvents
     .filter((ev) => {
       const evClubSlug =

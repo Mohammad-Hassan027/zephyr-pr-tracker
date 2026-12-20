@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { SlidersHorizontal, X } from "@/lib/icons";
 import type { EventItem } from "@/lib/api/types";
-import { mergePublicEventsCatalog } from "@/lib/site-content";
+import { filterPublicEvents } from "@/lib/site-content";
 import {
   EVENT_CHAPTERS,
   countActiveFilters,
@@ -136,7 +136,7 @@ export function EventsDirectory({
       if (!Array.isArray(data)) {
         throw new Error("Invalid events payload");
       }
-      return mergePublicEventsCatalog(data);
+      return filterPublicEvents(data);
     },
     initialData: initialError ? undefined : initialEvents,
     initialDataUpdatedAt: initialError ? undefined : 0,

@@ -1,11 +1,9 @@
 import type { EventItem, PublicClub } from "@/lib/api/types";
 import type { SiteConfig, ChapterProfile } from "./schema";
 import { DEFAULT_ZEPHYR_2027_CONFIG } from "./zephyr-2027";
-import { ZEPHYR_2027_MIGRATION_EVENTS } from "./zephyr-2027-catalog";
 
 export * from "./schema";
 export { DEFAULT_ZEPHYR_2027_CONFIG } from "./zephyr-2027";
-export { ZEPHYR_2027_MIGRATION_EVENTS } from "./zephyr-2027-catalog";
 
 export function mergeSiteConfig(partial?: Partial<SiteConfig> | null): SiteConfig {
   if (!partial || typeof partial !== "object") {
@@ -93,15 +91,10 @@ export function mergeSiteConfig(partial?: Partial<SiteConfig> | null): SiteConfi
 }
 
 /**
- * Merges live backend events with the 2027 61-event migration catalog.
- * Live events take precedence by slug so organizers can open registrations
- * progressively without duplicating records.
- * Explicitly filters out dev/demo/smoke-test artifacts from public views.
+ * Filters live backend events to exclude dev/demo/smoke-test artifacts
+ * from public views. No static fallback catalog is merged.
  */
-export function mergePublicEventsCatalog(
-  liveEvents: EventItem[],
-  { includeMigrationCatalog = true }: { includeMigrationCatalog?: boolean } = {},
-): EventItem[] {
+export function filterPublicEvents(liveEvents: EventItem[]): EventItem[] {
   const isCleanPublicEvent = (ev: EventItem | null | undefined) => {
     if (!ev || !ev.slug) return false;
     const clubSlug =
@@ -121,19 +114,7 @@ export function mergePublicEventsCatalog(
     return true;
   };
 
-  const cleanLive = (Array.isArray(liveEvents) ? liveEvents : []).filter(
-    isCleanPublicEvent,
-  );
-  if (!includeMigrationCatalog) {
-    return cleanLive;
-  }
-
-  const seenSlugs = new Set(cleanLive.map((ev) => ev.slug.toLowerCase()));
-  const catalogAdditions = ZEPHYR_2027_MIGRATION_EVENTS.filter(
-    (ev) => !seenSlugs.has(ev.slug.toLowerCase()),
-  );
-
-  return [...cleanLive, ...catalogAdditions];
+  return (Array.isArray(liveEvents) ? liveEvents : []).filter(isCleanPublicEvent);
 }
 
 export function mergeChapterProfiles(

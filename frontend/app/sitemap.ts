@@ -2,10 +2,7 @@ import type { MetadataRoute } from "next";
 import { backendUrl } from "@/lib/server-auth";
 import { absoluteSiteUrl } from "@/lib/site-url";
 import { PUBLIC_CATALOG_TAG } from "@/lib/cache-revalidation";
-import {
-  DEFAULT_ZEPHYR_2027_CONFIG,
-  ZEPHYR_2027_MIGRATION_EVENTS,
-} from "@/lib/site-content";
+import { DEFAULT_ZEPHYR_2027_CONFIG } from "@/lib/site-content";
 
 export const revalidate = 60;
 
@@ -67,9 +64,7 @@ async function getPublicClubSlugs() {
 }
 
 async function getPublicEventSlugs() {
-  const unique = new Set<string>(
-    ZEPHYR_2027_MIGRATION_EVENTS.map((ev) => ev.slug),
-  );
+  const unique = new Set<string>();
   try {
     const res = await fetch(backendUrl("/events"), {
       next: { revalidate: 60, tags: [PUBLIC_CATALOG_TAG] },
@@ -86,7 +81,7 @@ async function getPublicEventSlugs() {
       }
     }
   } catch {
-    // Fallback to default catalog
+    // No static event fallback; omit events if backend is unreachable
   }
   return Array.from(unique);
 }

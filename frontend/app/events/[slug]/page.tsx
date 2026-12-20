@@ -7,10 +7,7 @@ import { backendUrl } from "@/lib/server-auth";
 import type { EventItem } from "@/lib/api/types";
 import { clubCatalogTag, PUBLIC_CATALOG_TAG } from "@/lib/cache-revalidation";
 import { getEventDetailState } from "@/lib/event-detail-state";
-import {
-  ZEPHYR_2027_MIGRATION_EVENTS,
-  mergePublicEventsCatalog,
-} from "@/lib/site-content";
+import { filterPublicEvents } from "@/lib/site-content";
 import { getPublishedSiteConfig } from "@/lib/site-content/server";
 import { absoluteSiteUrl } from "@/lib/site-url";
 import EventDetailView from "./EventDetailView";
@@ -48,24 +45,23 @@ async function fetchPublicEvent(
       },
     );
 
-    if (res.ok) {
-      const event = (await res.json()) as EventItem;
-      if (event && event.slug) {
-        return { kind: "ok", event, isLive: true };
-      }
+    if (res.status === 404) {
+      return { kind: "not_found" };
     }
+
+    if (!res.ok) {
+      return { kind: "unavailable" };
+    }
+
+    const event = (await res.json()) as EventItem;
+    if (event && event.slug) {
+      return { kind: "ok", event, isLive: true };
+    }
+    return { kind: "not_found" };
   } catch (err) {
-    console.error("Backend lookup skipped/failed for event detail:", err);
+    console.error("Backend lookup failed for event detail:", err);
+    return { kind: "unavailable" };
   }
-
-  const migrationMatch = ZEPHYR_2027_MIGRATION_EVENTS.find(
-    (ev) => ev.slug.toLowerCase() === normalizedSlug,
-  );
-  if (migrationMatch) {
-    return { kind: "ok", event: migrationMatch, isLive: false };
-  }
-
-  return { kind: "not_found" };
 }
 
 async function fetchAllPublicEvents(): Promise<EventItem[]> {
@@ -74,9 +70,9 @@ async function fetchAllPublicEvents(): Promise<EventItem[]> {
       next: { revalidate: 60, tags: [PUBLIC_CATALOG_TAG] },
     });
     const raw = res.ok ? ((await res.json()) as EventItem[]) : [];
-    return mergePublicEventsCatalog(Array.isArray(raw) ? raw : []);
+    return filterPublicEvents(Array.isArray(raw) ? raw : []);
   } catch {
-    return mergePublicEventsCatalog([]);
+    return [];
   }
 }
 

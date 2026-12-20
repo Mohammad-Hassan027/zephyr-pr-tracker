@@ -6,8 +6,8 @@ import { isEventPubliclyVisible } from "@/lib/event-lifecycle";
 import { PUBLIC_CATALOG_TAG } from "@/lib/cache-revalidation";
 import type { EventItem, PublicClub } from "@/lib/api/types";
 import {
+  filterPublicEvents,
   mergeChapterProfiles,
-  mergePublicEventsCatalog,
 } from "@/lib/site-content";
 import { getPublishedSiteConfig } from "@/lib/site-content/server";
 import { absoluteSiteUrl } from "@/lib/site-url";
@@ -57,7 +57,7 @@ export default async function ClubsPage() {
   ]);
 
   const chapters = mergeChapterProfiles(liveClubs, config.chapters);
-  const allEvents = mergePublicEventsCatalog(liveEvents);
+  const allEvents = filterPublicEvents(liveEvents);
   const liveClubSlugs = new Set(liveClubs.map((c) => c.slug.toLowerCase()));
 
   const mergedDirectory: MergedClubEntry[] = chapters.map((chapter) => {

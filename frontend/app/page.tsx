@@ -9,7 +9,7 @@ import { PUBLIC_CATALOG_TAG } from "@/lib/cache-revalidation";
 import { isEventPubliclyVisible } from "@/lib/event-lifecycle";
 import type { EventItem } from "@/lib/api/types";
 import { getPublishedSiteConfig } from "@/lib/site-content/server";
-import { mergePublicEventsCatalog } from "@/lib/site-content";
+import { filterPublicEvents } from "@/lib/site-content";
 import { toDiscoveryEvent } from "@/lib/events-directory";
 import { absoluteSiteUrl } from "@/lib/site-url";
 import {
@@ -60,7 +60,7 @@ export default async function HomePage() {
     fetchLiveEvents(),
   ]);
 
-  const catalogEvents = mergePublicEventsCatalog(liveEvents);
+  const catalogEvents = filterPublicEvents(liveEvents);
   const discoveryEvents = catalogEvents.map((ev) => toDiscoveryEvent(ev));
 
   const featuredBySlug = config.featuredEventSlugs
