@@ -20,6 +20,28 @@ export function getStoredRegistrationToken(registrationId: string): string | nul
   }
 }
 
+export function listStoredRegistrationEntries(): Array<{
+  registrationId: string;
+  token: string;
+}> {
+  if (typeof window === "undefined") return [];
+  try {
+    const entries: Array<{ registrationId: string; token: string }> = [];
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const key = localStorage.key(i);
+      if (!key || !key.startsWith(TOKEN_STORAGE_PREFIX)) continue;
+      const registrationId = key.slice(TOKEN_STORAGE_PREFIX.length);
+      const token = localStorage.getItem(key);
+      if (registrationId && token) {
+        entries.push({ registrationId, token });
+      }
+    }
+    return entries;
+  } catch {
+    return [];
+  }
+}
+
 export function clearRegistrationToken(registrationId: string): void {
   if (typeof window === "undefined" || !registrationId) return;
   try {

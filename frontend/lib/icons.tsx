@@ -43,6 +43,15 @@ import {
   ArrowUpDown,
   Layers,
   Award,
+  Phone,
+  Building2,
+  Menu,
+  Compass,
+  Share2,
+  Sparkles,
+  FileText,
+  UserPlus,
+  UserMinus,
 } from "lucide-react";
 
 export const STATUS_CONFIG = {
@@ -134,4 +143,13 @@ export {
   ArrowUpDown,
   Layers,
   Award,
+  Phone,
+  Building2,
+  Menu,
+  Compass,
+  Share2,
+  Sparkles,
+  FileText,
+  UserPlus,
+  UserMinus,
 };

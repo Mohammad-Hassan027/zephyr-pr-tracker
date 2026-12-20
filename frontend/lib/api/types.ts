@@ -45,22 +45,35 @@ export type CapacityHistoryEntry = {
 export type EventItem = {
   _id: string;
   name: string;
+  shortTitle?: string;
   slug: string;
   description?: string;
   venue?: string;
+  mapLink?: string;
   fee?: number;
   date?: string | null;
   time?: string | null;
   eventType?: string;
   category?: string;
   format?: string;
+  chapters?: string[];
   prize?: string;
   teamSize?: string;
+  eligibility?: string;
+  requiredMaterials?: string;
+  rulesUrl?: string;
+  bannerUrl?: string;
+  bannerAlt?: string;
+  registrationOpensAt?: string | null;
   registrationDeadline?: string | null;
   expectations?: string;
   rules?: string;
   perks?: string;
   contactInfo?: string;
+  featured?: boolean;
+  sortPriority?: number;
+  editionYear?: number;
+  confirmationStatus?: "confirmed_2027" | "pending_2027" | "historical_2026";
   capacity: number | null;
   approvedCount?: number;
   waitlistedCount?: number;
@@ -161,6 +174,13 @@ export type RegistrationStatus = {
   };
 };
 
+export type TeamMemberInput = {
+  name: string;
+  email: string;
+  phone?: string;
+  college?: string;
+};
+
 export type SubmitRegistrationForm = {
   studentName: string;
   studentEmail: string;
@@ -172,6 +192,9 @@ export type SubmitRegistrationForm = {
   referralCode: string;
   joinWaitlist?: boolean;
   paymentMethod?: "razorpay";
+  participationType?: "individual" | "team";
+  teamName?: string;
+  teamMembers?: TeamMemberInput[];
 };
 
 export type SubmitRegistrationResponse = {
@@ -387,6 +410,22 @@ export type PRMemberStats = {
 export type PublicClub = {
   name: string;
   slug: string;
+  shortName?: string;
+  logoUrl?: string;
+  description?: string;
+  category?: string;
+  institution?: string;
+  socialLinks?: {
+    instagram?: string;
+    linkedin?: string;
+    website?: string;
+  };
+  contactName?: string;
+  contactRole?: string;
+  contactPhone?: string;
+  contactEmail?: string;
+  registrationRules?: string;
+  published?: boolean;
 };
 
 /**
