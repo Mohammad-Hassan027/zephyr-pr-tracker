@@ -3,7 +3,12 @@
 import Link from "next/link";
 import { ArrowUpRight, Banknote, Calendar, Inbox, Mail, Users } from "@/lib/icons";
 
-export type AdminTabKey = "approvals" | "events" | "team" | "payments" | "notifications";
+export type AdminTabKey =
+  | "approvals"
+  | "events"
+  | "team"
+  | "payments"
+  | "notifications";
 
 interface AdminTabBarProps {
   activeTab: AdminTabKey;

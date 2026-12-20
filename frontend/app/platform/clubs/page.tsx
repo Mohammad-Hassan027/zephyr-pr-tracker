@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Header from "@/components/Header";
 import { useDebouncedValue } from "@/lib/useDebouncedValue";
+import { FestivalContentPanel } from "@/features/platform-cms/FestivalContentPanel";
 
 type PlatformClub = {
   _id: string;
@@ -39,6 +40,7 @@ export default function PlatformClubsPage() {
 
   const [busyId, setBusyId] = useState<string | null>(null);
   const [msg, setMsg] = useState("");
+  const [platformTab, setPlatformTab] = useState<"clubs" | "cms">("clubs");
 
   // Filters and pagination
   const [statusFilter, setStatusFilter] = useState<"pending" | "approved" | "rejected" | "all">("pending");
@@ -222,14 +224,62 @@ export default function PlatformClubsPage() {
       <Header />
       <main className="page-shell space-y-6">
         <section className="surface-card p-5 sm:p-7">
-          <div className="flex items-center gap-2">
-            <span className="pill-chip">Super Admin</span>
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="pill-accent">Super Admin Console</span>
+              </div>
+              <h1 className="page-title mt-2">
+                {platformTab === "clubs"
+                  ? "Club Application Governance"
+                  : "Zephyr Festival Content CMS"}
+              </h1>
+              <p className="page-subtitle">
+                {platformTab === "clubs"
+                  ? "Review incoming club onboarding applications, verify administrative credentials, and grant portal access."
+                  : "Manage site-wide Zephyr edition year, theme, homepage cards, contacts, and sponsors."}
+              </p>
+            </div>
+
+            <div
+              role="tablist"
+              aria-label="Platform governance sections"
+              className="inline-flex shrink-0 gap-1.5 rounded-xl border border-ink/20 bg-sand/70 p-1.5"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={platformTab === "clubs"}
+                onClick={() => setPlatformTab("clubs")}
+                className={`rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
+                  platformTab === "clubs"
+                    ? "bg-ink text-white shadow-subtle"
+                    : "text-zinc-700 hover:bg-white"
+                }`}
+              >
+                Club Governance
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={platformTab === "cms"}
+                onClick={() => setPlatformTab("cms")}
+                className={`rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
+                  platformTab === "cms"
+                    ? "bg-ink text-white shadow-subtle"
+                    : "text-zinc-700 hover:bg-white"
+                }`}
+              >
+                Festival CMS
+              </button>
+            </div>
           </div>
-          <h1 className="page-title mt-2">Club Application Governance</h1>
-          <p className="page-subtitle">
-            Review incoming club onboarding applications, verify administrative credentials, and grant portal access.
-          </p>
         </section>
+
+        {platformTab === "cms" ? (
+          <FestivalContentPanel />
+        ) : (
+        <>
 
         {msg && (
           <div className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-700">
@@ -409,6 +459,8 @@ export default function PlatformClubsPage() {
               </div>
             </div>
           </div>
+        )}
+        </>
         )}
       </main>
     </>
