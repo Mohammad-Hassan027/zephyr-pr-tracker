@@ -411,8 +411,11 @@ async function runTests() {
   );
 
   check(
-    rootPageSrc.includes('redirect("/events")'),
-    "Root page redirects visitors to /events",
+    rootPageSrc.includes("ZEPHYR") ||
+      rootPageSrc.includes("HomePage") ||
+      rootPageSrc.includes("Explore Events") ||
+      rootPageSrc.includes("config.hero.title"),
+    "Root page renders the official Zephyr homepage experience",
   );
   check(
     eventsPageSrc.includes("PUBLIC_CATALOG_TAG") &&
@@ -422,9 +425,12 @@ async function runTests() {
   check(
     headerSrc.includes('href: "/events"') &&
       headerSrc.includes('href: "/clubs"') &&
-      headerSrc.includes('href: "/my-status"') &&
+      headerSrc.includes('href: "/about"') &&
+      headerSrc.includes('href: "/contact"') &&
+      headerSrc.includes('href: "/sponsors"') &&
+      headerSrc.includes('href: "/my-registrations"') &&
       headerSrc.includes("Club Sign In"),
-    "Header exposes Events, Clubs, My Registrations, and Club Sign In navigation",
+    "Header exposes Home, About, Events, Clubs, Sponsors, Contact, My Registrations, and Club Sign In navigation",
   );
   check(
     directorySrc.includes("Events Directory") &&
