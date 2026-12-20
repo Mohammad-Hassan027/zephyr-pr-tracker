@@ -57,7 +57,7 @@ function StatusPageContent() {
             </h1>
             <p className="text-xs text-zinc-500">{error}</p>
             <div className="flex flex-col gap-2 pt-2 sm:flex-row sm:justify-center">
-              <Link href="/my-status" className="btn-primary text-xs">
+              <Link href="/my-registrations" className="btn-primary text-xs">
                 Look up with email &amp; token →
               </Link>
               <Link href="/clubs" className="btn-secondary text-xs">

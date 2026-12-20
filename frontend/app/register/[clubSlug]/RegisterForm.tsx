@@ -85,6 +85,13 @@ export default function RegisterForm({
     eventSlug: initialEventSlug,
     referralCode: initialReferralCode,
   });
+  const [participationType, setParticipationType] = useState<"individual" | "team">(
+    "individual",
+  );
+  const [teamName, setTeamName] = useState("");
+  const [teamMembers, setTeamMembers] = useState<
+    Array<{ name: string; email: string; phone: string }>
+  >([]);
   const isSubmittingRef = useRef<boolean>(false);
 
   const [status, setStatus] = useState<"idle" | "submitting" | "error">("idle");
@@ -342,7 +349,7 @@ export default function RegisterForm({
     if (isSubmittingRef.current) return;
 
     if (duplicateCheck.exists) {
-      router.push("/my-status");
+      router.push("/my-registrations");
       return;
     }
 
@@ -379,6 +386,10 @@ export default function RegisterForm({
             clubSlug,
             joinWaitlist: false,
             paymentMethod: "razorpay",
+            participationType,
+            teamName: participationType === "team" ? teamName : undefined,
+            teamMembers:
+              participationType === "team" ? teamMembers : undefined,
           });
           regId = res.id;
           regToken = res.accessToken;
@@ -417,6 +428,9 @@ export default function RegisterForm({
         ...form,
         clubSlug,
         joinWaitlist: isSelectedEventWaitlist,
+        participationType,
+        teamName: participationType === "team" ? teamName : undefined,
+        teamMembers: participationType === "team" ? teamMembers : undefined,
       });
 
       if (res.accessToken) {
@@ -667,13 +681,157 @@ export default function RegisterForm({
                   {duplicateCheck.regNo ? ` · Reg No: ${duplicateCheck.regNo}` : ""}
                 </p>
                 <Link
-                  href="/my-status"
+                  href="/my-registrations"
                   className="btn-primary px-3 py-2 text-xs"
                 >
                   Lookup Your Status Pass →
                 </Link>
               </div>
             )}
+
+            {/* Participation Type & Team Roster */}
+            <div className="space-y-3 rounded-lg border border-zinc-200/90 bg-zinc-50/70 p-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs font-semibold text-zinc-900">
+                    Participation Format
+                  </p>
+                  {selectedEvent?.teamSize && (
+                    <p className="font-mono text-[11px] text-zinc-500">
+                      Event rule: {selectedEvent.teamSize}
+                    </p>
+                  )}
+                </div>
+                <div className="inline-flex rounded-lg border border-zinc-200 bg-white p-0.5" role="group" aria-label="Participation format">
+                  <button
+                    type="button"
+                    aria-pressed={participationType === "individual"}
+                    onClick={() => setParticipationType("individual")}
+                    className={`rounded-md px-3 py-1 text-xs font-medium transition ${
+                      participationType === "individual"
+                        ? "bg-zinc-900 text-white"
+                        : "text-zinc-600 hover:bg-zinc-100"
+                    }`}
+                  >
+                    Individual
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={participationType === "team"}
+                    onClick={() => {
+                      setParticipationType("team");
+                      if (teamMembers.length === 0) {
+                        setTeamMembers([{ name: "", email: "", phone: "" }]);
+                      }
+                    }}
+                    className={`rounded-md px-3 py-1 text-xs font-medium transition ${
+                      participationType === "team"
+                        ? "bg-zinc-900 text-white"
+                        : "text-zinc-600 hover:bg-zinc-100"
+                    }`}
+                  >
+                    Team / Squad
+                  </button>
+                </div>
+              </div>
+
+              {participationType === "team" && (
+                <div className="space-y-3 border-t border-zinc-200/70 pt-3">
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-zinc-600">
+                      Team / Squad Name
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="e.g. ByteBuilders TCET"
+                      value={teamName}
+                      onChange={(e) => setTeamName(e.target.value)}
+                      className="field-input text-xs"
+                    />
+                  </div>
+
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+                        Additional Teammates ({teamMembers.length})
+                      </span>
+                      {teamMembers.length < 6 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setTeamMembers((prev) => [
+                              ...prev,
+                              { name: "", email: "", phone: "" },
+                            ])
+                          }
+                          className="btn-secondary px-2.5 py-1 text-[11px]"
+                        >
+                          + Add Teammate
+                        </button>
+                      )}
+                    </div>
+
+                    {teamMembers.map((member, idx) => (
+                      <div
+                        key={idx}
+                        className="grid grid-cols-1 gap-2 rounded-lg border border-zinc-200 bg-white p-2.5 sm:grid-cols-3"
+                      >
+                        <input
+                          type="text"
+                          required
+                          placeholder={`Teammate ${idx + 2} name`}
+                          value={member.name}
+                          onChange={(e) => {
+                            const next = [...teamMembers];
+                            next[idx] = { ...next[idx], name: e.target.value };
+                            setTeamMembers(next);
+                          }}
+                          className="field-input text-xs"
+                        />
+                        <input
+                          type="email"
+                          required
+                          placeholder="Email"
+                          value={member.email}
+                          onChange={(e) => {
+                            const next = [...teamMembers];
+                            next[idx] = { ...next[idx], email: e.target.value };
+                            setTeamMembers(next);
+                          }}
+                          className="field-input text-xs"
+                        />
+                        <div className="flex gap-1.5">
+                          <input
+                            type="text"
+                            placeholder="Phone (opt)"
+                            value={member.phone}
+                            onChange={(e) => {
+                              const next = [...teamMembers];
+                              next[idx] = { ...next[idx], phone: e.target.value };
+                              setTeamMembers(next);
+                            }}
+                            className="field-input text-xs"
+                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setTeamMembers((prev) =>
+                                prev.filter((_, mIdx) => mIdx !== idx),
+                              )
+                            }
+                            aria-label={`Remove teammate ${idx + 2}`}
+                            className="rounded-lg border border-zinc-200 px-2.5 text-xs font-semibold text-rose-600 hover:bg-rose-50"
+                          >
+                            ×
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
 
           {/* Section 3: Referral & Payment */}
@@ -798,6 +956,10 @@ export default function RegisterForm({
               )}
             </div>
           )}
+
+            <p className="rounded-lg border border-zinc-200/80 bg-zinc-50 px-3 py-2 text-[11px] leading-relaxed text-zinc-600">
+              Cancellation &amp; Organizer Policy: Carry your college ID and digital QR Entry Pass at check-in. Refunds or slot transfers for paid events follow the host chapter&apos;s published rules and Razorpay reconciliation timelines.
+            </p>
 
             <button
               type="submit"

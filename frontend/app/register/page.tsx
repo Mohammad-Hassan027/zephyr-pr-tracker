@@ -220,7 +220,7 @@ function RegisterSelector() {
 
           <div className="flex flex-col gap-2 border-t border-zinc-100 pt-4 text-xs text-zinc-500 min-[420px]:flex-row min-[420px]:items-center min-[420px]:justify-between">
             <span>Already submitted a registration?</span>
-            <Link href="/my-status" className="inline-flex min-h-8 items-center font-medium text-brand-600 hover:underline focus:outline-none focus:ring-2 focus:ring-brand-500/20">
+            <Link href="/my-registrations" className="inline-flex min-h-8 items-center font-medium text-brand-600 hover:underline focus:outline-none focus:ring-2 focus:ring-brand-500/20">
               Look up your live ticket status →
             </Link>
           </div>

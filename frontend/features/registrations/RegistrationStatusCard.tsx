@@ -655,7 +655,7 @@ export function RegistrationStatusCard({
             </h3>
           </div>
           <Link
-            href="/my-status"
+            href="/my-registrations"
             className="text-[11px] font-medium text-brand-600 hover:underline print:hidden"
           >
             Lookup Pass Portal →
