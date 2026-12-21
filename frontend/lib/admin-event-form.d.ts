@@ -13,6 +13,8 @@ export type EventFormState = {
   fee: string;
   date: string;
   time: string;
+  registrationOpensAt: string;
+  registrationOpensAtTime: string;
   registrationDeadline: string;
   registrationDeadlineTime: string;
   capacity: string;
@@ -31,27 +33,30 @@ export type EventFormState = {
 
 export type EventFormInput = Partial<EventFormState> & {
   date?: string | Date | null;
+  registrationOpensAt?: string | Date | null;
   registrationDeadline?: string | Date | null;
 };
 
 export type EventFormPayload = Omit<
   EventFormState,
-  "time" | "registrationDeadlineTime" | "fee" | "capacity"
+  "time" | "registrationOpensAtTime" | "registrationDeadlineTime" | "fee" | "capacity"
 > & {
   fee: number;
   capacity: number | null;
   date: string | null;
+  registrationOpensAt: string | null;
   registrationDeadline: string | null;
 };
 
 export type EventFormEvent = Omit<
   Partial<EventFormState>,
-  "fee" | "capacity" | "date" | "registrationDeadline"
+  "fee" | "capacity" | "date" | "registrationOpensAt" | "registrationDeadline"
 > & {
   _id?: string;
   fee?: number | null;
   capacity?: number | null;
   date?: string | Date | null;
+  registrationOpensAt?: string | Date | null;
   registrationDeadline?: string | Date | null;
 };
 

@@ -517,4 +517,86 @@ describe("Capacity & Waitlist Management Suite", () => {
     assert.equal(historyBody.capacityHistory[0].reason, "Safety cap adjustment");
     assert.equal(historyBody.capacityHistory[0].isOverride, true);
   });
+
+  it("4. PUT capacity increase and reopen promote the waitlist inside the transaction", async () => {
+    const futureDate = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+
+    const submit = (slug, email) =>
+      fetch(`${baseUrl}/registrations`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          studentName: email.split("@")[0],
+          studentEmail: email,
+          studentPhone: "9876543299",
+          college: "MIT",
+          clubSlug: club.slug,
+          eventSlug: slug,
+        }),
+      }).then((res) => res.json());
+
+    // PUT capacity 1 -> 3 with two waitlisted participants
+    const putEvent = await Event.create({
+      name: "Promote On Put",
+      slug: "promote-on-put",
+      club: club._id,
+      date: futureDate,
+      fee: 0,
+      capacity: 1,
+      status: "open",
+    });
+    const first = await submit(putEvent.slug, "put-first@example.com");
+    assert.equal(first.status, "approved");
+    const waitOne = await submit(putEvent.slug, "put-wait-1@example.com");
+    const waitTwo = await submit(putEvent.slug, "put-wait-2@example.com");
+    assert.equal(waitOne.status, "waitlisted");
+    assert.equal(waitTwo.status, "waitlisted");
+
+    const putRes = await fetch(`${baseUrl}/events/${putEvent._id}`, {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({ capacity: 3 }),
+    });
+    assert.equal(putRes.status, 200);
+    const putBody = await putRes.json();
+    assert.equal(putBody.promotedCount, 2);
+    const putEventAfter = await Event.findById(putEvent._id).lean();
+    assert.equal(putEventAfter.approvedCount, 3);
+    assert.equal(putEventAfter.waitlistedCount, 0);
+
+    // Reopen also promotes when a seat is free
+    const reopenEvent = await Event.create({
+      name: "Reopen Promote",
+      slug: "reopen-promote",
+      club: club._id,
+      date: futureDate,
+      fee: 0,
+      capacity: 2,
+      approvedCount: 1,
+      waitlistedCount: 1,
+      status: "closed",
+    });
+    await Registration.create({
+      studentName: "Reopen Wait",
+      studentEmail: "reopen-wait@example.com",
+      event: reopenEvent._id,
+      club: club._id,
+      status: "waitlisted",
+      waitlistedAt: new Date(),
+      paymentState: "not_required",
+    });
+
+    const reopenRes = await fetch(`${baseUrl}/events/${reopenEvent._id}/reopen`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.equal(reopenRes.status, 200);
+    assert.equal((await reopenRes.json()).promotedCount, 1);
+    const reopenAfter = await Event.findById(reopenEvent._id).lean();
+    assert.equal(reopenAfter.approvedCount, 2);
+    assert.equal(reopenAfter.waitlistedCount, 0);
+  });
 });

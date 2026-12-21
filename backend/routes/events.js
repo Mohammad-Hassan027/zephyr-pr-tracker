@@ -454,126 +454,182 @@ router.put("/:id", requireClub, async (req, res, next) => {
       editionYear,
     } = req.body;
 
-    const event = await Event.findOne({ _id: id, club: req.auth.clubId });
-    if (!event) {
-      throw new NotFoundError("Event not found");
-    }
+    const outcome = await withTransaction(async (session) => {
+      const event = await Event.findOne({ _id: id, club: req.auth.clubId }).session(
+        session,
+      );
+      if (!event) {
+        throw new NotFoundError("Event not found");
+      }
 
-    const nextName = name ? String(name).trim() : event.name;
-    const normalizedSlug = slug === undefined
-      ? event.slug
-      : String(slug ?? "").trim().toLowerCase();
-    if (!EVENT_SLUG_PATTERN.test(normalizedSlug)) {
-      throw new BadRequestError("Slug must contain lowercase letters, numbers, and single hyphens only");
-    }
-    const nextDate = date === undefined ? event.date || null : parseOptionalDate(date, "Date");
-    const nextDeadline = registrationDeadline === undefined
-      ? event.registrationDeadline || null
-      : parseOptionalDate(registrationDeadline, "Registration deadline");
-    const nextStatus = status === undefined
-      ? event.status
-      : String(status).trim().toLowerCase();
-    if (!["draft", "open", "closed", "completed"].includes(nextStatus)) {
-      throw new BadRequestError("Invalid status. Allowed: draft, open, closed, completed");
-    }
-    validateEventSchedule({
-      status: nextStatus,
-      date: nextDate,
-      registrationDeadline: nextDeadline,
-      enforceOpenFutureDate: status !== undefined || date !== undefined,
-    });
+      const previousStatus = event.status;
+      let capacityIncreased = false;
 
-    if (name) event.name = nextName;
-    if (slug !== undefined) event.slug = normalizedSlug;
-    if (shortTitle !== undefined) event.shortTitle = String(shortTitle).trim();
-    if (description !== undefined) event.description = String(description).trim();
-    if (venue !== undefined) event.venue = String(venue).trim();
-    if (mapLink !== undefined) event.mapLink = String(mapLink).trim();
-    if (fee !== undefined) event.fee = parseFee(fee);
-    if (date !== undefined) event.date = nextDate || undefined;
-    if (waitlistEnabled !== undefined) event.waitlistEnabled = Boolean(waitlistEnabled);
-    if (eventType !== undefined) event.eventType = normalizeEventOption(eventType, EVENT_TYPES, "event type");
-    if (category !== undefined) event.category = normalizeEventOption(category, EVENT_CATEGORIES, "category");
-    if (format !== undefined) event.format = normalizeEventOption(format, EVENT_FORMATS, "format");
-    if (Array.isArray(chapters)) {
-      event.chapters = chapters.map((c) => String(c).trim()).filter(Boolean);
-    }
-    if (prize !== undefined) event.prize = String(prize).trim();
-    if (teamSize !== undefined) event.teamSize = String(teamSize).trim();
-    if (eligibility !== undefined) event.eligibility = String(eligibility).trim();
-    if (requiredMaterials !== undefined) event.requiredMaterials = String(requiredMaterials).trim();
-    if (rulesUrl !== undefined) event.rulesUrl = String(rulesUrl).trim();
-    if (bannerUrl !== undefined) event.bannerUrl = String(bannerUrl).trim();
-    if (bannerAlt !== undefined) event.bannerAlt = String(bannerAlt).trim();
-    if (registrationOpensAt !== undefined) {
-      event.registrationOpensAt = parseOptionalDate(registrationOpensAt, "Registration open date");
-    }
-    if (registrationDeadline !== undefined) {
-      event.registrationDeadline = nextDeadline;
-    }
-    if (expectations !== undefined) event.expectations = String(expectations).trim();
-    if (rules !== undefined) event.rules = String(rules).trim();
-    if (perks !== undefined) event.perks = String(perks).trim();
-    if (contactInfo !== undefined) event.contactInfo = String(contactInfo).trim();
-    if (featured !== undefined) event.featured = Boolean(featured);
-    if (sortPriority !== undefined && Number.isFinite(Number(sortPriority))) {
-      event.sortPriority = Number(sortPriority);
-    }
-    if (editionYear !== undefined && Number.isFinite(Number(editionYear))) {
-      event.editionYear = Number(editionYear);
-    }
+      const nextName = name ? String(name).trim() : event.name;
+      const normalizedSlug = slug === undefined
+        ? event.slug
+        : String(slug ?? "").trim().toLowerCase();
+      if (!EVENT_SLUG_PATTERN.test(normalizedSlug)) {
+        throw new BadRequestError("Slug must contain lowercase letters, numbers, and single hyphens only");
+      }
+      const nextDate = date === undefined ? event.date || null : parseOptionalDate(date, "Date");
+      const nextDeadline = registrationDeadline === undefined
+        ? event.registrationDeadline || null
+        : parseOptionalDate(registrationDeadline, "Registration deadline");
+      const nextStatus = status === undefined
+        ? event.status
+        : String(status).trim().toLowerCase();
+      if (!["draft", "open", "closed", "completed"].includes(nextStatus)) {
+        throw new BadRequestError("Invalid status. Allowed: draft, open, closed, completed");
+      }
+      validateEventSchedule({
+        status: nextStatus,
+        date: nextDate,
+        registrationDeadline: nextDeadline,
+        enforceOpenFutureDate: status !== undefined || date !== undefined,
+      });
 
-    if (capacity !== undefined) {
-      const parsedCapacity = parseCapacityInput(capacity);
-      const previousCapacity = event.capacity ?? null;
-      if (parsedCapacity !== previousCapacity) {
-        const isBelowApproved =
-          parsedCapacity !== null && event.approvedCount > parsedCapacity;
-        if (isBelowApproved && !capacityOverride) {
-          throw new ConflictError(
-            `Cannot reduce capacity to ${parsedCapacity} below ${event.approvedCount} approved registrations without an admin capacity override`,
-            {
-              code: "CAPACITY_BELOW_APPROVED",
-              approvedCount: event.approvedCount,
-              requestedCapacity: parsedCapacity,
-            },
-          );
-        }
-        const trimmedReason =
-          typeof capacityReason === "string" && capacityReason.trim()
-            ? capacityReason.trim()
-            : "Updated via event settings";
-        if (isBelowApproved && (!capacityReason || !String(capacityReason).trim())) {
-          throw new BadRequestError(
-            "An override reason is required when setting capacity below approved attendees",
-          );
-        }
-        event.capacity = parsedCapacity;
-        if (!Array.isArray(event.capacityHistory)) {
-          event.capacityHistory = [];
-        }
-        event.capacityHistory.push({
-          action: capacityOverride || isBelowApproved ? "capacity_override" : "capacity_updated",
-          previousCapacity,
-          newCapacity: parsedCapacity,
-          approvedCountAtChange: event.approvedCount,
-          reason: trimmedReason,
-          performedBy: req.auth.clubSlug || String(req.auth.clubId),
-          isOverride: Boolean(capacityOverride || isBelowApproved),
-          timestamp: new Date(),
-        });
-        if (capacityOverride || isBelowApproved) {
-          event.$locals = { ...(event.$locals || {}), allowCapacityOverride: true };
+      if (name) event.name = nextName;
+      if (slug !== undefined) event.slug = normalizedSlug;
+      if (shortTitle !== undefined) event.shortTitle = String(shortTitle).trim();
+      if (description !== undefined) event.description = String(description).trim();
+      if (venue !== undefined) event.venue = String(venue).trim();
+      if (mapLink !== undefined) event.mapLink = String(mapLink).trim();
+      if (fee !== undefined) event.fee = parseFee(fee);
+      if (date !== undefined) event.date = nextDate || undefined;
+      if (waitlistEnabled !== undefined) event.waitlistEnabled = Boolean(waitlistEnabled);
+      if (eventType !== undefined) event.eventType = normalizeEventOption(eventType, EVENT_TYPES, "event type");
+      if (category !== undefined) event.category = normalizeEventOption(category, EVENT_CATEGORIES, "category");
+      if (format !== undefined) event.format = normalizeEventOption(format, EVENT_FORMATS, "format");
+      if (Array.isArray(chapters)) {
+        event.chapters = chapters.map((c) => String(c).trim()).filter(Boolean);
+      }
+      if (prize !== undefined) event.prize = String(prize).trim();
+      if (teamSize !== undefined) event.teamSize = String(teamSize).trim();
+      if (eligibility !== undefined) event.eligibility = String(eligibility).trim();
+      if (requiredMaterials !== undefined) event.requiredMaterials = String(requiredMaterials).trim();
+      if (rulesUrl !== undefined) event.rulesUrl = String(rulesUrl).trim();
+      if (bannerUrl !== undefined) event.bannerUrl = String(bannerUrl).trim();
+      if (bannerAlt !== undefined) event.bannerAlt = String(bannerAlt).trim();
+      if (registrationOpensAt !== undefined) {
+        event.registrationOpensAt = parseOptionalDate(registrationOpensAt, "Registration open date");
+      }
+      if (registrationDeadline !== undefined) {
+        event.registrationDeadline = nextDeadline;
+      }
+      if (expectations !== undefined) event.expectations = String(expectations).trim();
+      if (rules !== undefined) event.rules = String(rules).trim();
+      if (perks !== undefined) event.perks = String(perks).trim();
+      if (contactInfo !== undefined) event.contactInfo = String(contactInfo).trim();
+      if (featured !== undefined) event.featured = Boolean(featured);
+      if (sortPriority !== undefined && Number.isFinite(Number(sortPriority))) {
+        event.sortPriority = Number(sortPriority);
+      }
+      if (editionYear !== undefined && Number.isFinite(Number(editionYear))) {
+        event.editionYear = Number(editionYear);
+      }
+
+      if (capacity !== undefined) {
+        const parsedCapacity = parseCapacityInput(capacity);
+        const previousCapacity = event.capacity ?? null;
+        if (parsedCapacity !== previousCapacity) {
+          const isBelowApproved =
+            parsedCapacity !== null && event.approvedCount > parsedCapacity;
+          if (isBelowApproved && !capacityOverride) {
+            throw new ConflictError(
+              `Cannot reduce capacity to ${parsedCapacity} below ${event.approvedCount} approved registrations without an admin capacity override`,
+              {
+                code: "CAPACITY_BELOW_APPROVED",
+                approvedCount: event.approvedCount,
+                requestedCapacity: parsedCapacity,
+              },
+            );
+          }
+          const trimmedReason =
+            typeof capacityReason === "string" && capacityReason.trim()
+              ? capacityReason.trim()
+              : "Updated via event settings";
+          if (isBelowApproved && (!capacityReason || !String(capacityReason).trim())) {
+            throw new BadRequestError(
+              "An override reason is required when setting capacity below approved attendees",
+            );
+          }
+          capacityIncreased =
+            previousCapacity !== null &&
+            (parsedCapacity === null || parsedCapacity > previousCapacity);
+          event.capacity = parsedCapacity;
+          if (!Array.isArray(event.capacityHistory)) {
+            event.capacityHistory = [];
+          }
+          event.capacityHistory.push({
+            action: capacityOverride || isBelowApproved ? "capacity_override" : "capacity_updated",
+            previousCapacity,
+            newCapacity: parsedCapacity,
+            approvedCountAtChange: event.approvedCount,
+            reason: trimmedReason,
+            performedBy: req.auth.clubSlug || String(req.auth.clubId),
+            isOverride: Boolean(capacityOverride || isBelowApproved),
+            timestamp: new Date(),
+          });
+          if (capacityOverride || isBelowApproved) {
+            event.$locals = { ...(event.$locals || {}), allowCapacityOverride: true };
+          }
         }
       }
+
+      if (status !== undefined) {
+        event.status = nextStatus;
+      }
+
+      await event.save({ session });
+
+      const reopened =
+        status !== undefined && nextStatus === "open" && previousStatus !== "open";
+      let promotedRegistrations = [];
+      const hasOpenSeats =
+        event.capacity === null ||
+        event.capacity === undefined ||
+        event.approvedCount < event.capacity;
+
+      if (
+        (capacityIncreased || reopened) &&
+        event.status === "open" &&
+        hasOpenSeats &&
+        (event.waitlistedCount ?? 0) > 0
+      ) {
+        const maxPromotions =
+          event.capacity === null || event.capacity === undefined
+            ? 100
+            : Math.max(0, event.capacity - event.approvedCount);
+        promotedRegistrations =
+          await registrationReviewService.promoteWaitlistSlots(event._id, {
+            maxPromotions,
+            session,
+            performedBy:
+              req.auth.clubSlug || String(req.auth.clubId) || "club_admin",
+          });
+      }
+
+      return { event, promotedRegistrations };
+    });
+
+    if (outcome.promotedRegistrations.length > 0) {
+      await registrationReviewService.notifyPromotedRegistrations(
+        outcome.promotedRegistrations,
+      );
     }
 
-    if (status !== undefined) {
-      event.status = nextStatus;
-    }
-
-    await event.save();
-    return res.json(formatEventResponse(event, { includeCapacityHistory: true }));
+    return res.json({
+      ...formatEventResponse(outcome.event, { includeCapacityHistory: true }),
+      promotedCount: outcome.promotedRegistrations.length,
+      promotedRegistrations: outcome.promotedRegistrations.map((p) => ({
+        id: p.id,
+        studentName: p.studentName,
+        studentEmail: p.studentEmail,
+        status: p.status,
+        regNo: p.regNo || null,
+      })),
+    });
   } catch (err) {
     if (err.code === 11000) {
       return next(new ConflictError("An event with this slug already exists in your club"));
@@ -793,12 +849,52 @@ router.post("/:id/complete", requireClub, async (req, res, next) => {
 router.post("/:id/reopen", requireClub, async (req, res, next) => {
   try {
     const { id } = req.params;
-    const event = await Event.findOne({ _id: id, club: req.auth.clubId });
-    if (!event) throw new NotFoundError("Event not found");
 
-    event.status = "open";
-    await event.save();
-    return res.json({ ok: true, message: "Event reopened", event });
+    const outcome = await withTransaction(async (session) => {
+      const event = await Event.findOne({ _id: id, club: req.auth.clubId }).session(
+        session,
+      );
+      if (!event) throw new NotFoundError("Event not found");
+
+      const wasOpen = event.status === "open";
+      event.status = "open";
+      await event.save({ session });
+
+      let promotedRegistrations = [];
+      const hasOpenSeats =
+        event.capacity === null ||
+        event.capacity === undefined ||
+        event.approvedCount < event.capacity;
+
+      if (!wasOpen && hasOpenSeats && (event.waitlistedCount ?? 0) > 0) {
+        const maxPromotions =
+          event.capacity === null || event.capacity === undefined
+            ? 100
+            : Math.max(0, event.capacity - event.approvedCount);
+        promotedRegistrations =
+          await registrationReviewService.promoteWaitlistSlots(event._id, {
+            maxPromotions,
+            session,
+            performedBy:
+              req.auth.clubSlug || String(req.auth.clubId) || "club_admin",
+          });
+      }
+
+      return { event, promotedRegistrations };
+    });
+
+    if (outcome.promotedRegistrations.length > 0) {
+      await registrationReviewService.notifyPromotedRegistrations(
+        outcome.promotedRegistrations,
+      );
+    }
+
+    return res.json({
+      ok: true,
+      message: "Event reopened",
+      event: outcome.event,
+      promotedCount: outcome.promotedRegistrations.length,
+    });
   } catch (err) {
     next(err);
   }

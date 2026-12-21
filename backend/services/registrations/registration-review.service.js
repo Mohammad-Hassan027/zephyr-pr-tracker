@@ -437,10 +437,14 @@ export const registrationReviewService = {
       throw new AppError("ids must be a non-empty array", 400);
     }
 
-    const results = [];
-    const errors = [];
-    await withTransaction(async (session) => {
+    // Accumulate inside the transaction callback: a transient retry re-runs
+    // the callback and must not append duplicate results or send duplicate emails.
+    const { results, errors } = await withTransaction(async (session) => {
+      const transactionResults = [];
+      const transactionErrors = [];
+
       for (const id of ids) {
+        let reservedForItem = false;
         try {
           const reg = await registrationRepository.findRegistrationById(id, {
             populate: true,
@@ -448,18 +452,18 @@ export const registrationReviewService = {
           });
 
           if (!reg) {
-            errors.push({ id, error: "Registration not found" });
+            transactionErrors.push({ id, error: "Registration not found" });
             continue;
           }
 
           if (!canReviewRegistration(auth, reg)) {
-            errors.push({ id, error: "Unauthorized to review this registration" });
+            transactionErrors.push({ id, error: "Unauthorized to review this registration" });
             continue;
           }
 
           // Idempotency: skip already-approved without double-counting
           if (reg.status === "approved") {
-            results.push({
+            transactionResults.push({
               id: reg._id,
               regNo: reg.regNo,
               status: reg.status,
@@ -473,12 +477,12 @@ export const registrationReviewService = {
           }
 
           if (!REVIEWABLE_STATUSES.includes(reg.status)) {
-            errors.push({ id, error: `Already finalized (${reg.status})` });
+            transactionErrors.push({ id, error: `Already finalized (${reg.status})` });
             continue;
           }
 
           if (["refunded", "disputed"].includes(reg.paymentState)) {
-            errors.push({
+            transactionErrors.push({
               id,
               error: `Cannot approve registration with '${reg.paymentState}' payment state`,
               code: "PAYMENT_REFUNDED_OR_DISPUTED",
@@ -487,7 +491,7 @@ export const registrationReviewService = {
           }
 
           if (Number(reg.event?.fee || reg.amount || 0) > 0 && reg.paymentState !== "paid") {
-            errors.push({
+            transactionErrors.push({
               id,
               error: "Online payment has not been captured and verified yet",
               code: "PAYMENT_NOT_CAPTURED",
@@ -502,10 +506,11 @@ export const registrationReviewService = {
             if (event) {
               if (reg.seatReservedAt) {
                 reg.seatReservedAt = null;
+                reservedForItem = true;
               } else {
                 const reserved = await registrationRepository.reserveEventCapacity(eventId, session);
                 if (!reserved) {
-                  errors.push({
+                  transactionErrors.push({
                     id,
                     error: "Event capacity reached",
                     code: "EVENT_FULL",
@@ -513,6 +518,7 @@ export const registrationReviewService = {
                   });
                   continue;
                 }
+                reservedForItem = true;
               }
             }
           }
@@ -544,7 +550,7 @@ export const registrationReviewService = {
           if (wasWaitlisted && eventId) {
             await registrationRepository.decrementEventWaitlist(eventId, session);
           }
-          results.push({
+          transactionResults.push({
             id: reg._id,
             regNo: reg.regNo,
             status: reg.status,
@@ -560,9 +566,17 @@ export const registrationReviewService = {
             history: reg.history,
           });
         } catch (itemErr) {
-          errors.push({ id, error: itemErr.message });
+          // Never swallow a failure after capacity was reserved: the
+          // transaction must abort so approvedCount and the registration
+          // status roll back together.
+          if (reservedForItem) {
+            throw itemErr;
+          }
+          transactionErrors.push({ id, error: itemErr.message });
         }
       }
+
+      return { results: transactionResults, errors: transactionErrors };
     });
 
     const capacityCheckedEvents = new Map();

@@ -499,6 +499,67 @@ async function runCapacityReservationTests() {
       );
     }
 
+    // ── Test 9b: Bulk approve write failure rolls back capacity reservation ──
+    console.log("\n[Test 9b] Bulk Approve Save Failure Rolls Back Capacity:");
+    {
+      const failureEvent = await Event.create({
+        name: `Failure Event ${fx}`,
+        slug: `failure-event-${fx}`,
+        club: club._id,
+        date: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+        status: "open",
+        fee: 100,
+        capacity: 5,
+      });
+      const f1 = await makeRegistration(failureEvent, club, prMember);
+      const f2 = await makeRegistration(failureEvent, club, prMember);
+
+      const originalSave = Registration.prototype.save;
+      Registration.prototype.save = async function (...args) {
+        if (String(this._id) === String(f1.id)) {
+          throw new Error("forced save failure");
+        }
+        return originalSave.apply(this, args);
+      };
+
+      let bulkError = null;
+      try {
+        await registrationReviewService.bulkApproveRegistrations({
+          ids: [f1.id, f2.id],
+          auth: clubAuth,
+        });
+      } catch (err) {
+        bulkError = err;
+      } finally {
+        Registration.prototype.save = originalSave;
+      }
+
+      assert.ok(bulkError, "Bulk approve must surface the write failure");
+      assert.equal(
+        (await Event.findById(failureEvent._id).lean()).approvedCount,
+        0,
+        "Reserved capacity must roll back with the failed transaction",
+      );
+
+      const retryRes = await registrationReviewService.bulkApproveRegistrations({
+        ids: [f1.id, f2.id],
+        auth: clubAuth,
+      });
+      assert.equal(retryRes.processed, 2);
+      assert.equal(
+        retryRes.results.length,
+        2,
+        "Retried transaction must not duplicate results",
+      );
+      assert.equal(
+        (await Event.findById(failureEvent._id).lean()).approvedCount,
+        2,
+      );
+      console.log(
+        "✔ Write failure rolled back capacity; retry produced exactly 2 results!",
+      );
+    }
+
     // ── Test 10: Counter-drift detection and reconciliation ───────────────────
     console.log("\n[Test 10] Counter-Drift Detection & Reconciliation:");
     {

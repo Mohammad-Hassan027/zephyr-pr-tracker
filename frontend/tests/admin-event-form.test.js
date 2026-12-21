@@ -14,6 +14,7 @@ const {
   combineDateAndTime,
   validateEventFormInput,
 } = require("../lib/admin-event-form.js");
+const { getRegistrationStatus } = require("../lib/registration-status.js");
 
 assert.equal(slugifyEventName("  Café & Code!!  "), "cafe-code");
 assert.equal(slugifyEventName("---Two---Words---"), "two-words");
@@ -170,6 +171,60 @@ const deadlineAfterEvent = validateEventFormInput({
 assert.match(
   deadlineAfterEvent.fieldErrors.registrationDeadline,
   /on or before/i,
+);
+
+// Registration opening window is part of the form state, payload, and validation.
+const openingForm = {
+  ...createEmptyEventForm("open"),
+  name: "Opening Event",
+  slug: "opening-event",
+  fee: "0",
+  capacity: "",
+  date: "2099-05-10",
+  time: "10:00",
+  registrationOpensAt: "2099-05-01",
+  registrationOpensAtTime: "09:00",
+  registrationDeadline: "2099-05-09",
+  registrationDeadlineTime: "18:00",
+};
+assert.equal(openingForm.registrationOpensAt, "2099-05-01");
+
+const openingPayload = formStateToPayload(openingForm);
+assert.equal(
+  openingPayload.registrationOpensAt,
+  combineDateAndTime("2099-05-01", "09:00"),
+);
+
+const openingRoundTrip = eventToFormState({
+  ...storedEvent,
+  registrationOpensAt: openingPayload.registrationOpensAt,
+});
+assert.equal(openingRoundTrip.registrationOpensAt, "2099-05-01");
+assert.equal(openingRoundTrip.registrationOpensAtTime, "09:00");
+
+const openingAfterDeadline = validateEventFormInput({
+  ...openingForm,
+  registrationOpensAt: "2099-05-10",
+});
+assert.match(
+  openingAfterDeadline.fieldErrors.registrationOpensAt,
+  /on or before/i,
+);
+
+// A future opening time produces the opening_soon registration state.
+assert.equal(
+  getRegistrationStatus(
+    {
+      status: "open",
+      date: openingPayload.date,
+      registrationOpensAt: openingPayload.registrationOpensAt,
+      registrationDeadline: openingPayload.registrationDeadline,
+      capacity: null,
+      approvedCount: 0,
+    },
+    new Date("2099-04-01T00:00:00.000Z"),
+  ),
+  "opening_soon",
 );
 
 const root = path.resolve(__dirname, "..");

@@ -43,7 +43,7 @@ const SECTIONS: {
   {
     id: "essentials",
     label: "Essentials & Schedule",
-    fields: ["name", "slug", "date", "registrationDeadline"],
+    fields: ["name", "slug", "date", "registrationOpensAt", "registrationDeadline"],
   },
   {
     id: "discovery",
@@ -375,6 +375,14 @@ export function EventFormBody({
             {renderField("date", "Event Date", "date")}
             {renderField("time", "Time (optional)", "time")}
           </div>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          {renderField("registrationOpensAt", "Registration Opens", "date")}
+          {renderField(
+            "registrationOpensAtTime",
+            "Opening Time (optional)",
+            "time",
+          )}
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
           {renderField("registrationDeadline", "Registration Deadline", "date")}

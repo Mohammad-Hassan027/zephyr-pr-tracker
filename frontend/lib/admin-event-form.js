@@ -117,6 +117,8 @@ function createEmptyEventForm(status = "open") {
     fee: "",
     date: "",
     time: "",
+    registrationOpensAt: "",
+    registrationOpensAtTime: "",
     registrationDeadline: "",
     registrationDeadlineTime: "",
     capacity: "",
@@ -137,6 +139,7 @@ function createEmptyEventForm(status = "open") {
 function eventToFormState(event = {}) {
   const form = createEmptyEventForm(event.status || "open");
   const eventDate = splitDateAndTime(event.date);
+  const opensAt = splitDateAndTime(event.registrationOpensAt);
   const deadline = splitDateAndTime(event.registrationDeadline);
   return {
     ...form,
@@ -148,6 +151,8 @@ function eventToFormState(event = {}) {
       event.fee === null || event.fee === undefined ? "0" : String(event.fee),
     date: eventDate.date,
     time: eventDate.time,
+    registrationOpensAt: opensAt.date,
+    registrationOpensAtTime: opensAt.time,
     registrationDeadline: deadline.date,
     registrationDeadlineTime: deadline.time,
     capacity:
@@ -175,6 +180,11 @@ function formStateToPayload(form) {
     venue: String(form.venue ?? ""),
     fee: form.fee === "" ? 0 : Number(form.fee),
     date: combineDateAndTime(form.date, form.time) || null,
+    registrationOpensAt:
+      combineDateAndTime(
+        form.registrationOpensAt,
+        form.registrationOpensAtTime,
+      ) || null,
     registrationDeadline:
       combineDateAndTime(
         form.registrationDeadline,
@@ -279,6 +289,22 @@ function validateEventFormInput(
   ) {
     fieldErrors.registrationDeadline =
       "Registration deadline must be on or before the event date and time.";
+  }
+
+  const opensAtProvided = Boolean(form?.registrationOpensAt);
+  const opensAt = dateValue(
+    form,
+    "registrationOpensAt",
+    "registrationOpensAtTime",
+  );
+  if (opensAtProvided && !opensAt) {
+    fieldErrors.registrationOpensAt = "Enter a valid registration opening time.";
+  } else if (opensAt && deadline && opensAt.getTime() > deadline.getTime()) {
+    fieldErrors.registrationOpensAt =
+      "Registration opening must be on or before the registration deadline.";
+  } else if (opensAt && eventDate && opensAt.getTime() > eventDate.getTime()) {
+    fieldErrors.registrationOpensAt =
+      "Registration opening must be on or before the event date.";
   }
 
   if (eventDate && !form?.time) {
