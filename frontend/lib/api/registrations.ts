@@ -170,7 +170,7 @@ export async function resolveDuplicate(
   params: import("./types").ResolveDuplicateParams,
 ): Promise<import("./types").ResolveDuplicateResponse> {
   return apiFetch<import("./types").ResolveDuplicateResponse>(
-    `/registrations/${id}/resolve-duplicate`,
+    `/api/registrations/${encodeURIComponent(id)}/resolve-duplicate`,
     {
       method: "PATCH",
       body: params,

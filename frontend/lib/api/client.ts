@@ -11,6 +11,41 @@ export interface RequestOptions extends Omit<RequestInit, "body"> {
   params?: Record<string, string | number | boolean | undefined | null>;
 }
 
+/**
+ * Error thrown for non-2xx backend responses. Preserves the backend error
+ * envelope so callers can branch on stable codes (e.g. EVENT_FULL) and use
+ * conflict metadata (e.g. registrationId) instead of losing it.
+ */
+export class ApiError extends Error {
+  status: number;
+  code?: string;
+  details?: unknown;
+  payload?: unknown;
+  registrationId?: string | null;
+  registrationStatus?: string | null;
+
+  constructor(
+    message: string,
+    options: {
+      status: number;
+      code?: string;
+      details?: unknown;
+      payload?: unknown;
+      registrationId?: string | null;
+      registrationStatus?: string | null;
+    },
+  ) {
+    super(message);
+    this.name = "ApiError";
+    this.status = options.status;
+    this.code = options.code;
+    this.details = options.details;
+    this.payload = options.payload;
+    this.registrationId = options.registrationId ?? null;
+    this.registrationStatus = options.registrationStatus ?? null;
+  }
+}
+
 export async function readJsonResponse<T>(res: Response): Promise<T> {
   return res.json().catch(() => ({} as T));
 }
@@ -70,14 +105,29 @@ export async function apiFetch<T>(
   const data = await readJsonResponse<T & { error?: string }>(res);
 
   if (!res.ok) {
+    const payload =
+      data && typeof data === "object"
+        ? (data as {
+            error?: unknown;
+            code?: string;
+            details?: unknown;
+            registrationId?: string | null;
+            status?: string | null;
+          })
+        : null;
     const errorMessage =
-      data &&
-      typeof data === "object" &&
-      "error" in data &&
-      typeof data.error === "string"
-        ? data.error
+      typeof payload?.error === "string"
+        ? payload.error
         : `Request failed with status ${res.status}`;
-    throw new Error(errorMessage);
+
+    throw new ApiError(errorMessage, {
+      status: res.status,
+      code: payload?.code,
+      details: payload?.details,
+      payload: data,
+      registrationId: payload?.registrationId ?? null,
+      registrationStatus: payload?.status ?? null,
+    });
   }
 
   return data as T;

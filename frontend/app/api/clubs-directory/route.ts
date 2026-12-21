@@ -6,11 +6,13 @@ import { clubCatalogTag, PUBLIC_CATALOG_TAG } from "@/lib/cache-revalidation";
 export const revalidate = 60;
 
 type ClubSummary = {
+  _id?: string;
   name: string;
   slug: string;
 };
 
 type BackendEvent = {
+  _id?: string;
   name: string;
   slug: string;
   date?: string | null;
@@ -25,9 +27,12 @@ type BackendEvent = {
 };
 
 export type ClubDirectoryEntry = {
+  id: string;
   name: string;
   slug: string;
   events: Array<{
+    id: string;
+    name: string;
     title: string;
     slug: string;
     date: string | null;
@@ -85,9 +90,12 @@ export async function GET() {
         );
 
         return {
+          id: String(club._id || club.slug),
           name: club.name,
           slug: club.slug,
           events: openEvents.map((event) => ({
+            id: String(event._id || event.slug),
+            name: event.name,
             title: event.name,
             slug: event.slug,
             date: event.date ?? null,

@@ -6,6 +6,10 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import Header from "@/components/Header";
 import RegisterLoading from "./loading";
+import {
+  getEventDisplayName,
+  matchesClubDirectorySearch,
+} from "@/lib/register-selector";
 
 type ClubDirectoryItem = {
   id: string;
@@ -81,11 +85,8 @@ function RegisterSelector() {
     );
   }
 
-  const filteredClubs = clubs.filter(
-    (c) =>
-      c.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      c.slug.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      c.events.some((ev) => ev.name.toLowerCase().includes(searchQuery.toLowerCase())),
+  const filteredClubs = clubs.filter((c) =>
+    matchesClubDirectorySearch(c, searchQuery),
   );
 
   const currentClub = clubs.find((c) => c.slug === selectedClubSlug);
@@ -185,7 +186,7 @@ function RegisterSelector() {
                     <option value="">Choose an event (or decide on next screen)</option>
                     {currentClub.events.map((ev) => (
                       <option key={ev.slug} value={ev.slug}>
-                        {ev.name || (ev as any).title} {ev.fee !== undefined ? `(₹${ev.fee})` : ""}
+                        {getEventDisplayName(ev)} {ev.fee !== undefined ? `(₹${ev.fee})` : ""}
                       </option>
                     ))}
                   </select>

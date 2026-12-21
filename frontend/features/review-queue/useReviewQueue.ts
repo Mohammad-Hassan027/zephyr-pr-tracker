@@ -149,10 +149,9 @@ export function useReviewQueue(code?: string) {
       invalidateQueue();
     } catch (err: any) {
       const msg =
-        err?.message ||
-        (err?.code === "EVENT_FULL"
+        err?.code === "EVENT_FULL"
           ? "This event has reached its maximum registration capacity."
-          : "Approval failed. Please try again.");
+          : err?.message || "Approval failed. Please try again.";
       setApproveErrors((prev) => ({ ...prev, [id]: msg }));
     } finally {
       setBusyId(null);

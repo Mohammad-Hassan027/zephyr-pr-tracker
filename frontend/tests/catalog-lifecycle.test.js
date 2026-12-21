@@ -19,10 +19,12 @@ import {
   isEventPubliclyVisible,
 } from "../../backend/utils/event-lifecycle.js";
 import registerFormStateHelper from "../lib/register-form-state.js";
+import registerSelectorHelper from "../lib/register-selector.js";
 import eventDetailStateHelper from "../lib/event-detail-state.js";
 import confirmationFlowHelper from "../lib/confirmation-flow.js";
 
 const { getRegistrationFormState } = registerFormStateHelper;
+const { matchesClubDirectorySearch, getEventDisplayName } = registerSelectorHelper;
 const { getEventDetailState } = eventDetailStateHelper;
 const {
   getConfirmationFlowViewModel,
@@ -602,6 +604,30 @@ async function runTests() {
       statusCardSrc.includes("What Happens Next") &&
       statusCardSrc.includes("Download Confirmation Receipt"),
     "RegisterForm redirect, /status/[id] Suspense page, and RegistrationStatusCard confirmation UI are wired together",
+  );
+
+  // Register selector search must tolerate events mapped as `title` by the BFF.
+  const titleMappedClub = {
+    id: "alpha",
+    name: "Alpha Club",
+    slug: "alpha",
+    events: [{ id: "e1", title: "Zephyr Hackathon", slug: "zephyr-hackathon" }],
+  };
+  assertCondition(
+    matchesClubDirectorySearch(titleMappedClub, "hackathon") === true,
+    "Register selector search matches a title-mapped event without throwing",
+  );
+  assertCondition(
+    matchesClubDirectorySearch(titleMappedClub, "no-such-term") === false,
+    "Register selector search rejects non-matching title-mapped events",
+  );
+  assertCondition(
+    matchesClubDirectorySearch(titleMappedClub, "alpha") === true,
+    "Register selector search matches the club name",
+  );
+  assertCondition(
+    getEventDisplayName({ title: "Only Title" }) === "Only Title",
+    "Event display name falls back to title",
   );
 
   console.log(`\n${"=".repeat(56)}`);

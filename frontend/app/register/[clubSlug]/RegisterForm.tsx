@@ -413,6 +413,9 @@ export default function RegisterForm({
       } catch (err: any) {
         isSubmittingRef.current = false;
         setStatus("error");
+        setConflictRegId(
+          err?.registrationId || err?.payload?.registrationId || null,
+        );
         setErrorMsg(
           sanitizeClientPaymentError(
             err,
@@ -447,6 +450,9 @@ export default function RegisterForm({
     } catch (err: any) {
       isSubmittingRef.current = false;
       setStatus("error");
+      setConflictRegId(
+        err?.registrationId || err?.payload?.registrationId || null,
+      );
       setErrorMsg(err instanceof Error ? err.message : "Submission failed. Please verify fields and try again.");
     }
   }
