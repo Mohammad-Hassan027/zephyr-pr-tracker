@@ -1968,10 +1968,11 @@ test("Razorpay Payment Gateway & Webhook Reconciliation Integration Suite", asyn
         );
         assert.equal(replayRes.status, 200);
         assert.equal((await replayRes.json()).status, "received");
-        assert.equal((await WebhookEvent.findById(deadLetter._id)).attempts, 0);
 
         await webhookWorker.drain();
-        assert.equal((await WebhookEvent.findById(deadLetter._id)).status, "ignored");
+        const replayedEvent = await WebhookEvent.findById(deadLetter._id);
+        assert.equal(replayedEvent.status, "ignored");
+        assert.equal(replayedEvent.attempts, 1);
       }
     });
   } finally {
