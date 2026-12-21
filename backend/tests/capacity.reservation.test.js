@@ -69,6 +69,7 @@ async function runCapacityReservationTests() {
       slug: `capacity-club-${fx}`,
       email: `cap-${fx}@club.com`,
       passwordHash: "hash123",
+      status: "approved",
       approvedAt: new Date(),
     });
 

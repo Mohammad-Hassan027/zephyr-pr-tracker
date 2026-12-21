@@ -356,14 +356,12 @@ function claimsMatchRegistration(claims, registration) {
  * Validates access to a registration using:
  * 1) One-time stream token (for SSE when provided)
  * 2) Short-lived signed participant session cookie/header
- * 3) Long-lived access token (header / legacy migration fallback)
- * 4) Legacy no-hash migration fallback ONLY if unrevoked and no invalid credential was supplied
+ * 3) Long-lived access token (header / body / legacy query-string migration)
+ *
+ * An explicit credential is always required: registrations without a stored
+ * accessTokenHash are rejected rather than granted access implicitly.
  */
-export function verifyRegistrationAccess(
-  registration,
-  credentialOrToken,
-  { allowLegacyNoHashFallback = true, requireExplicitCredential = false } = {},
-) {
+export function verifyRegistrationAccess(registration, credentialOrToken) {
   if (!registration) {
     return { ok: false, reason: "not_found" };
   }
@@ -404,14 +402,6 @@ export function verifyRegistrationAccess(
       return { ok: true, method: "access_token" };
     }
     return { ok: false, reason: "invalid_access_token" };
-  }
-
-  // Legacy pre-token registration (no accessTokenHash stored yet)
-  if (!requireExplicitCredential && allowLegacyNoHashFallback && !accessToken && !sessionToken && !streamToken) {
-    return { ok: true, method: "legacy_unhashed" };
-  }
-  if (!requireExplicitCredential && allowLegacyNoHashFallback && accessToken) {
-    return { ok: true, method: "legacy_unhashed" };
   }
 
   return { ok: false, reason: "missing_credentials" };

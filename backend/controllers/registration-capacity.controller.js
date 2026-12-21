@@ -34,8 +34,8 @@ export async function checkCapacityConsistency(req, res) {
 
     const eventIds = events.map((e) => e._id);
 
-    // Aggregate actual approved and waitlisted counts from Registration collection (ground truth)
-    const [actualCounts, actualWaitlistCounts] = await Promise.all([
+    // Aggregate actual approved, waitlisted, and held-seat counts from Registration collection (ground truth)
+    const [actualCounts, actualWaitlistCounts, actualHeldCounts] = await Promise.all([
       Registration.aggregate([
         { $match: { event: { $in: eventIds }, status: "approved" } },
         { $group: { _id: "$event", actualApprovedCount: { $sum: 1 } } },
@@ -43,6 +43,10 @@ export async function checkCapacityConsistency(req, res) {
       Registration.aggregate([
         { $match: { event: { $in: eventIds }, status: "waitlisted" } },
         { $group: { _id: "$event", actualWaitlistedCount: { $sum: 1 } } },
+      ]),
+      Registration.aggregate([
+        { $match: { event: { $in: eventIds }, seatReservedAt: { $ne: null } } },
+        { $group: { _id: "$event", actualHeldCount: { $sum: 1 } } },
       ]),
     ]);
 
@@ -52,15 +56,20 @@ export async function checkCapacityConsistency(req, res) {
     const actualWaitlistMap = Object.fromEntries(
       actualWaitlistCounts.map((item) => [String(item._id), item.actualWaitlistedCount])
     );
+    const actualHeldMap = Object.fromEntries(
+      actualHeldCounts.map((item) => [String(item._id), item.actualHeldCount])
+    );
 
     // Compare each event's counters against actual counts
     const driftedEvents = [];
     for (const ev of events) {
       const actual = actualCountMap[String(ev._id)] ?? 0;
+      const held = actualHeldMap[String(ev._id)] ?? 0;
+      const expected = actual + held;
       const counter = ev.approvedCount ?? 0;
       const actualWaitlist = actualWaitlistMap[String(ev._id)] ?? 0;
       const waitlistCounter = ev.waitlistedCount ?? 0;
-      if (actual !== counter || actualWaitlist !== waitlistCounter) {
+      if (expected !== counter || actualWaitlist !== waitlistCounter) {
         driftedEvents.push({
           eventId: ev._id,
           name: ev.name,
@@ -68,7 +77,8 @@ export async function checkCapacityConsistency(req, res) {
           capacity: ev.capacity,
           counterValue: counter,
           actualApprovedCount: actual,
-          drift: actual - counter,
+          heldSeatCount: held,
+          drift: expected - counter,
           waitlistCounterValue: waitlistCounter,
           actualWaitlistedCount: actualWaitlist,
           waitlistDrift: actualWaitlist - waitlistCounter,
@@ -121,7 +131,7 @@ export async function reconcileCapacityCounters(req, res) {
 
     const eventIds = events.map((e) => e._id);
 
-    const [actualCounts, actualWaitlistCounts] = await Promise.all([
+    const [actualCounts, actualWaitlistCounts, actualHeldCounts] = await Promise.all([
       Registration.aggregate([
         { $match: { event: { $in: eventIds }, status: "approved" } },
         { $group: { _id: "$event", actualApprovedCount: { $sum: 1 } } },
@@ -129,6 +139,10 @@ export async function reconcileCapacityCounters(req, res) {
       Registration.aggregate([
         { $match: { event: { $in: eventIds }, status: "waitlisted" } },
         { $group: { _id: "$event", actualWaitlistedCount: { $sum: 1 } } },
+      ]),
+      Registration.aggregate([
+        { $match: { event: { $in: eventIds }, seatReservedAt: { $ne: null } } },
+        { $group: { _id: "$event", actualHeldCount: { $sum: 1 } } },
       ]),
     ]);
 
@@ -138,24 +152,30 @@ export async function reconcileCapacityCounters(req, res) {
     const actualWaitlistMap = Object.fromEntries(
       actualWaitlistCounts.map((item) => [String(item._id), item.actualWaitlistedCount])
     );
+    const actualHeldMap = Object.fromEntries(
+      actualHeldCounts.map((item) => [String(item._id), item.actualHeldCount])
+    );
 
     const corrections = [];
     for (const ev of events) {
       const actual = actualCountMap[String(ev._id)] ?? 0;
+      const held = actualHeldMap[String(ev._id)] ?? 0;
+      const expected = actual + held;
       const counter = ev.approvedCount ?? 0;
       const actualWaitlist = actualWaitlistMap[String(ev._id)] ?? 0;
       const waitlistCounter = ev.waitlistedCount ?? 0;
-      if (actual !== counter || actualWaitlist !== waitlistCounter) {
+      if (expected !== counter || actualWaitlist !== waitlistCounter) {
         await Event.findByIdAndUpdate(ev._id, {
-          $set: { approvedCount: actual, waitlistedCount: actualWaitlist },
+          $set: { approvedCount: expected, waitlistedCount: actualWaitlist },
         });
         corrections.push({
           eventId: ev._id,
           name: ev.name,
           slug: ev.slug,
           before: counter,
-          after: actual,
-          drift: actual - counter,
+          after: expected,
+          drift: expected - counter,
+          heldSeatCount: held,
           waitlistBefore: waitlistCounter,
           waitlistAfter: actualWaitlist,
         });

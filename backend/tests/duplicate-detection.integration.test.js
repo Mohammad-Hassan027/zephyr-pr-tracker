@@ -28,6 +28,7 @@ async function runDuplicateDetectionIntegrationTests() {
       slug: `duplicate-test-${suffix}`,
       email: `duplicate-${suffix}@club.test`,
       passwordHash: "test-password-hash",
+      status: "approved",
       approvedAt: new Date(),
     });
     const paidEvent = await Event.create({

@@ -832,4 +832,121 @@ describe("Event Lifecycle & Expiration Suite", () => {
     const pendingRes = await fetch(`${baseUrl}/events/pending-club-event`);
     assert.equal(pendingRes.status, 404);
   });
+
+  it("12. Authenticated clubs cannot read another club's events via ?club= and capacity history is owner-only", async () => {
+    const futureDate = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+    await Event.create({
+      name: "Beta Private Draft",
+      slug: "beta-private-draft",
+      club: clubB._id,
+      date: futureDate,
+      status: "draft",
+      capacity: 5,
+      capacityHistory: [
+        {
+          action: "capacity_updated",
+          previousCapacity: 10,
+          newCapacity: 5,
+          reason: "internal planning note",
+          performedBy: "beta-club-admin",
+        },
+      ],
+    });
+    const clubBToken = createSessionToken({
+      role: "club",
+      clubId: clubB._id.toString(),
+      clubSlug: clubB.slug,
+    });
+
+    const crossList = await fetch(`${baseUrl}/events?club=beta-soc`, {
+      headers: { Authorization: `Bearer ${clubAToken}` },
+    });
+    assert.equal(crossList.status, 404, "Cross-club list must be denied");
+
+    const crossDetail = await fetch(
+      `${baseUrl}/events/beta-private-draft?club=beta-soc`,
+      { headers: { Authorization: `Bearer ${clubAToken}` } },
+    );
+    assert.equal(crossDetail.status, 404, "Cross-club detail must be denied");
+
+    const ownDetail = await fetch(
+      `${baseUrl}/events/alpha-hackathon?club=alpha-tech`,
+      { headers: { Authorization: `Bearer ${clubAToken}` } },
+    );
+    assert.equal(ownDetail.status, 200);
+    const ownData = await ownDetail.json();
+    assert.ok(
+      Array.isArray(ownData.capacityHistory),
+      "Owning club receives capacity history",
+    );
+
+    const betaDetail = await fetch(
+      `${baseUrl}/events/beta-private-draft?club=beta-soc`,
+      { headers: { Authorization: `Bearer ${clubBToken}` } },
+    );
+    assert.equal(betaDetail.status, 200);
+    const betaData = await betaDetail.json();
+    assert.equal(betaData.capacityHistory.length, 1);
+    assert.equal(betaData.capacityHistory[0].reason, "internal planning note");
+  });
+
+  it("13. Registration is rejected for hidden events and unapproved/archived clubs", async () => {
+    const futureDate = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+    const hiddenClub = await Club.create({
+      name: "Hidden Club",
+      slug: "hidden-club",
+      email: "hidden@example.com",
+      passwordHash: "hash123",
+      status: "pending",
+      published: false,
+      archived: true,
+    });
+    await Event.create({
+      name: "Hidden Event",
+      slug: "hidden-event",
+      club: hiddenClub._id,
+      date: futureDate,
+      status: "open",
+      fee: 0,
+      published: false,
+      archived: true,
+    });
+    await Event.create({
+      name: "Archived Event",
+      slug: "archived-event",
+      club: clubA._id,
+      date: futureDate,
+      status: "open",
+      fee: 0,
+      archived: true,
+    });
+
+    const submit = (clubSlug, eventSlug, email) =>
+      fetch(`${baseUrl}/registrations`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          studentName: "Hidden Tester",
+          studentEmail: email,
+          studentPhone: "9876543211",
+          college: "MIT",
+          clubSlug,
+          eventSlug,
+        }),
+      });
+
+    const hiddenClubRes = await submit(
+      "hidden-club",
+      "hidden-event",
+      "hidden-club@example.com",
+    );
+    assert.equal(hiddenClubRes.status, 404);
+
+    const archivedEventRes = await submit(
+      "alpha-tech",
+      "archived-event",
+      "archived-event@example.com",
+    );
+    assert.equal(archivedEventRes.status, 404);
+  });
 });

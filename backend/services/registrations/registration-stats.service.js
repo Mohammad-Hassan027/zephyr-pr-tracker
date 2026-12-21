@@ -91,7 +91,7 @@ export const registrationStatsService = {
     const clubObjId = new mongoose.Types.ObjectId(String(clubId));
 
     const events = await registrationRepository.findEventsByClub(clubId);
-    const [approvedCounts, attendanceCounts, waitlistedCounts] = await Promise.all([
+    const [approvedCounts, attendanceCounts, waitlistedCounts, heldCounts] = await Promise.all([
       registrationRepository.aggregate([
         { $match: { status: "approved", club: clubObjId } },
         { $group: { _id: "$event", count: { $sum: 1 } } },
@@ -104,6 +104,10 @@ export const registrationStatsService = {
         { $match: { status: "waitlisted", club: clubObjId } },
         { $group: { _id: "$event", waitlistedCount: { $sum: 1 } } },
       ]),
+      registrationRepository.aggregate([
+        { $match: { seatReservedAt: { $ne: null }, club: clubObjId } },
+        { $group: { _id: "$event", heldCount: { $sum: 1 } } },
+      ]),
     ]);
 
     const countsMap = Object.fromEntries(
@@ -115,14 +119,19 @@ export const registrationStatsService = {
     const waitlistMap = Object.fromEntries(
       waitlistedCounts.map((item) => [String(item._id), item.waitlistedCount])
     );
+    const heldMap = Object.fromEntries(
+      heldCounts.map((item) => [String(item._id), item.heldCount])
+    );
 
     const stats = events.map((ev) => {
       const count = countsMap[String(ev._id)] || 0;
       const checkedInCount = attendanceMap[String(ev._id)] || 0;
       const waitlistedCount = waitlistMap[String(ev._id)] ?? ev.waitlistedCount ?? 0;
+      const heldCount = heldMap[String(ev._id)] || 0;
+      const occupiedCount = count + heldCount;
       const attendanceRate = count > 0 ? Math.round((checkedInCount / count) * 100) : 0;
       const capacity = ev.capacity ?? null;
-      const remainingCapacity = capacity === null ? null : Math.max(0, capacity - count);
+      const remainingCapacity = capacity === null ? null : Math.max(0, capacity - occupiedCount);
 
       return {
         eventId: ev._id,
@@ -130,10 +139,12 @@ export const registrationStatsService = {
         slug: ev.slug,
         capacity,
         approvedCount: count,
+        heldCount,
+        occupiedCount,
         remainingCapacity,
         waitlistedCount,
         waitlistEnabled: ev.waitlistEnabled !== false,
-        isFull: capacity !== null && count >= capacity,
+        isFull: capacity !== null && occupiedCount >= capacity,
         count,
         checkedInCount,
         attendanceRate,

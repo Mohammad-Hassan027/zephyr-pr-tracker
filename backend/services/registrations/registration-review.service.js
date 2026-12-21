@@ -147,22 +147,28 @@ export const registrationReviewService = {
       if (eventId) {
         const event = await registrationRepository.findEventById(eventId, session);
         if (event) {
-          // Attempt atomic reservation — null returned only if event capacity is exceeded
-          const reserved = await registrationRepository.reserveEventCapacity(eventId, session);
-          if (!reserved) {
-            const info = await registrationRepository.getEventCapacityInfo(eventId);
-            throw new ConflictError(
-              `This event has reached its maximum registration capacity of ${event.capacity} attendees`,
-              {
-                code: "EVENT_FULL",
-                capacity: info?.capacity ?? event.capacity,
-                approvedCount: info?.approvedCount ?? event.approvedCount,
-                remaining: 0,
-              }
-            );
+          if (reg.seatReservedAt) {
+            // Consume the seat held at waitlist promotion instead of reserving twice.
+            reg.seatReservedAt = null;
+            reg._reservedEvent = event;
+          } else {
+            // Attempt atomic reservation — null returned only if event capacity is exceeded
+            const reserved = await registrationRepository.reserveEventCapacity(eventId, session);
+            if (!reserved) {
+              const info = await registrationRepository.getEventCapacityInfo(eventId);
+              throw new ConflictError(
+                `This event has reached its maximum registration capacity of ${event.capacity} attendees`,
+                {
+                  code: "EVENT_FULL",
+                  capacity: info?.capacity ?? event.capacity,
+                  approvedCount: info?.approvedCount ?? event.approvedCount,
+                  remaining: 0,
+                }
+              );
+            }
+            // reserved is the updated event — use it for the response snapshot
+            reg._reservedEvent = reserved;
           }
-          // reserved is the updated event — use it for the response snapshot
-          reg._reservedEvent = reserved;
         }
       }
 
@@ -275,6 +281,7 @@ export const registrationReviewService = {
 
       const wasApproved = reg.status === "approved";
       const wasWaitlisted = reg.status === "waitlisted";
+      const wasHeld = Boolean(reg.seatReservedAt) && !wasApproved;
 
       if (!REVIEWABLE_STATUSES.includes(reg.status) && !wasApproved) {
         throw new ConflictError(`Registration has already been finalized (${reg.status})`);
@@ -282,6 +289,7 @@ export const registrationReviewService = {
 
       const reviewerCode = getReviewerCode(auth);
 
+      if (wasHeld) reg.seatReservedAt = null;
       reg.status = "rejected";
       reg.reviewedBy = reviewerCode;
       reg.rejectionReason = reason || "Payment could not be verified";
@@ -307,8 +315,8 @@ export const registrationReviewService = {
         await registrationRepository.decrementEventWaitlist(eventId, session);
       }
 
-      // --- Capacity release & waitlist promotion: if the registration was previously approved, release the slot ---
-      if (wasApproved && eventId) {
+      // --- Capacity release & waitlist promotion: release the approved or held slot ---
+      if ((wasApproved || wasHeld) && eventId) {
         // releaseEventCapacity is idempotent: will not go below 0
         await registrationRepository.releaseEventCapacity(eventId, session);
         promotedRegistrations = await this.promoteWaitlistSlots(eventId, {
@@ -431,20 +439,24 @@ export const registrationReviewService = {
             continue;
           }
 
-          // Atomic per-item capacity reservation
+          // Atomic per-item capacity reservation (or consume a held seat)
           const eventId = reg.event?._id || reg.event;
           if (eventId) {
             const event = await registrationRepository.findEventById(eventId, session);
             if (event) {
-              const reserved = await registrationRepository.reserveEventCapacity(eventId, session);
-              if (!reserved) {
-                errors.push({
-                  id,
-                  error: "Event capacity reached",
-                  code: "EVENT_FULL",
-                  capacity: event.capacity,
-                });
-                continue;
+              if (reg.seatReservedAt) {
+                reg.seatReservedAt = null;
+              } else {
+                const reserved = await registrationRepository.reserveEventCapacity(eventId, session);
+                if (!reserved) {
+                  errors.push({
+                    id,
+                    error: "Event capacity reached",
+                    code: "EVENT_FULL",
+                    capacity: event.capacity,
+                  });
+                  continue;
+                }
               }
             }
           }
@@ -593,6 +605,7 @@ export const registrationReviewService = {
 
           const wasApproved = reg.status === "approved";
           const wasWaitlisted = reg.status === "waitlisted";
+          const wasHeld = Boolean(reg.seatReservedAt) && !wasApproved;
 
           if (!REVIEWABLE_STATUSES.includes(reg.status) && !wasApproved) {
             errors.push({ id, error: `Already finalized (${reg.status})` });
@@ -601,6 +614,7 @@ export const registrationReviewService = {
 
           const reviewerCode = getReviewerCode(auth);
 
+          if (wasHeld) reg.seatReservedAt = null;
           reg.status = "rejected";
           reg.reviewedBy = reviewerCode;
           reg.rejectionReason = rejectionReason;
@@ -624,8 +638,8 @@ export const registrationReviewService = {
             await registrationRepository.decrementEventWaitlist(eventId, session);
           }
 
-          // Release capacity if the registration was previously approved and promote next waitlisted
-          if (wasApproved && eventId) {
+          // Release capacity for an approved or held registration and promote next waitlisted
+          if ((wasApproved || wasHeld) && eventId) {
             await registrationRepository.releaseEventCapacity(eventId, session);
             const promoted = await this.promoteWaitlistSlots(eventId, {
               maxPromotions: 1,
@@ -735,15 +749,12 @@ export const registrationReviewService = {
         await candidate.save({ session });
         await registrationRepository.decrementEventWaitlist(eventId, session);
       } else {
-        const freshEvent = await registrationRepository.findEventById(eventId, session);
-        if (
-          freshEvent.capacity !== null &&
-          freshEvent.capacity !== undefined &&
-          freshEvent.approvedCount >= freshEvent.capacity
-        ) {
-          break;
-        }
+        // Hold the seat while the participant completes Razorpay Checkout so a
+        // competing registration cannot take it before payment is captured.
+        const reserved = await registrationRepository.reserveEventCapacity(eventId, session);
+        if (!reserved) break;
 
+        candidate.seatReservedAt = new Date();
         candidate.status = "needs_correction";
         candidate.promotedAt = new Date();
         candidate.correctionNote =
@@ -834,22 +845,21 @@ export const registrationReviewService = {
         await reg.save({ session });
         await registrationRepository.decrementEventWaitlist(eventId, session);
       } else {
-        if (
-          event.capacity !== null &&
-          event.capacity !== undefined &&
-          event.approvedCount >= event.capacity
-        ) {
+        const reserved = await registrationRepository.reserveEventCapacity(eventId, session);
+        if (!reserved) {
+          const info = await registrationRepository.getEventCapacityInfo(eventId, session);
           throw new ConflictError(
             `This event has reached its maximum registration capacity of ${event.capacity} attendees`,
             {
               code: "EVENT_FULL",
-              capacity: event.capacity,
-              approvedCount: event.approvedCount,
+              capacity: info?.capacity ?? event.capacity,
+              approvedCount: info?.approvedCount ?? event.approvedCount,
               remaining: 0,
             },
           );
         }
 
+        reg.seatReservedAt = new Date();
         reg.status = "needs_correction";
         reg.promotedAt = new Date();
         reg.correctionNote =
@@ -900,9 +910,7 @@ export const registrationReviewService = {
       }
 
       const isAuthorizedReviewer = auth && canReviewRegistration(auth, reg);
-      const isAuthorizedParticipant = verifyRegistrationAccess(reg, accessToken, {
-        allowLegacyNoHashFallback: Boolean(accessToken),
-      }).ok;
+      const isAuthorizedParticipant = verifyRegistrationAccess(reg, accessToken).ok;
 
       if (!isAuthorizedReviewer && !isAuthorizedParticipant) {
         if (auth) {
@@ -917,8 +925,10 @@ export const registrationReviewService = {
 
       const wasApproved = reg.status === "approved";
       const wasWaitlisted = reg.status === "waitlisted";
+      const wasHeld = Boolean(reg.seatReservedAt) && !wasApproved;
       const actor = isAuthorizedReviewer ? getReviewerCode(auth) : "contributor";
 
+      if (wasHeld) reg.seatReservedAt = null;
       reg.status = "cancelled";
       reg.cancelledAt = new Date();
       reg.cancellationReason =
@@ -946,7 +956,7 @@ export const registrationReviewService = {
         await registrationRepository.decrementEventWaitlist(eventId, session);
       }
 
-      if (wasApproved && eventId) {
+      if ((wasApproved || wasHeld) && eventId) {
         await registrationRepository.releaseEventCapacity(eventId, session);
         promotedRegistrations = await this.promoteWaitlistSlots(eventId, {
           maxPromotions: 1,

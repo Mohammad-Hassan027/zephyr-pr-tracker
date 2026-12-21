@@ -25,6 +25,7 @@ test("Email Integration & Workflow Trigger Suite", async (t) => {
       slug,
       email: `${slug}@zephyr.local`,
       passwordHash: "dummy-password-hash-1234567890",
+      status: "approved",
     });
   };
 

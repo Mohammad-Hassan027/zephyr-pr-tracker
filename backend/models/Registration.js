@@ -71,6 +71,12 @@ const registrationSchema = new mongoose.Schema(
     },
     waitlistedAt: { type: Date, default: null },
     promotedAt: { type: Date, default: null },
+    /**
+     * Set while a capacity slot is held for a promoted paid registration that is
+     * completing checkout. The hold is consumed on approval and released on
+     * rejection/cancellation. Null means no active hold.
+     */
+    seatReservedAt: { type: Date, default: null },
     cancelledAt: { type: Date, default: null },
     cancellationReason: { type: String, default: null },
     reviewedBy: { type: String, default: null }, // PRMember.code that approved/rejected

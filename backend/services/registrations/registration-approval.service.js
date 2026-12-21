@@ -9,11 +9,20 @@ export async function approveRegistrationAtomically(
   performedBy = "system",
 ) {
   const eventId = registration.event?._id || registration.event;
-  const reservedEvent = await registrationRepository.reserveEventCapacity(
-    eventId,
-    session,
-  );
-  if (!reservedEvent) return null;
+  let reservedEvent = null;
+  if (registration.seatReservedAt) {
+    // A seat was already held when this paid registration was promoted from
+    // the waitlist; consume the hold instead of reserving a second slot.
+    reservedEvent = await registrationRepository.findEventById(eventId, session);
+    if (!reservedEvent) return null;
+    registration.seatReservedAt = null;
+  } else {
+    reservedEvent = await registrationRepository.reserveEventCapacity(
+      eventId,
+      session,
+    );
+    if (!reservedEvent) return null;
+  }
   const wasWaitlisted = registration.status === "waitlisted";
   registration.regNo =
     registration.regNo ||

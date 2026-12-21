@@ -291,7 +291,7 @@ describe("Capacity & Waitlist Management Suite", () => {
     const p2 = await p2Res.json();
     assert.equal(p2.status, "waitlisted");
 
-    // Admin cancels p1 -> p2 is promoted to needs_correction, awaiting Checkout.
+    // Admin cancels p1 -> p2 is promoted to needs_correction with its seat HELD.
     const cancelRes = await fetch(`${baseUrl}/registrations/${p1.id}/cancel`, {
       method: "PATCH",
       headers: {
@@ -306,6 +306,13 @@ describe("Capacity & Waitlist Management Suite", () => {
     assert.equal(cancelBody.promotedRegistrations[0].status, "needs_correction");
     const promotedRegistration = await Registration.findById(p2.id);
     assert.match(promotedRegistration.correctionNote, /Razorpay Checkout/);
+    assert.ok(
+      promotedRegistration.seatReservedAt,
+      "Promoted paid registration must hold its seat",
+    );
+    let paidEventState = await Event.findById(paidEvent._id).lean();
+    assert.equal(paidEventState.approvedCount, 1, "Held seat counts against capacity");
+    assert.equal(paidEventState.waitlistedCount, 0);
 
     // The removed proof-resubmission endpoint cannot approve p2.
     const resubmitRes = await fetch(`${baseUrl}/registrations/${p2.id}/resubmit`, {
@@ -320,6 +327,7 @@ describe("Capacity & Waitlist Management Suite", () => {
     });
     assert.equal(resubmitRes.status, 404);
 
+    // A competing participant cannot take the held seat.
     const p3Res = await fetch(`${baseUrl}/registrations`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -333,6 +341,8 @@ describe("Capacity & Waitlist Management Suite", () => {
       }),
     });
     const p3 = await p3Res.json();
+    assert.equal(p3.status, "waitlisted");
+
     await Registration.findByIdAndUpdate(p3.id, {
       paymentState: "paid",
       paidAt: new Date(),
@@ -341,7 +351,21 @@ describe("Capacity & Waitlist Management Suite", () => {
       method: "PATCH",
       headers: { Authorization: `Bearer ${adminToken}` },
     });
-    assert.equal(p3ApproveRes.status, 200);
+    assert.equal(p3ApproveRes.status, 409, "Held seat must not be overbooked");
+
+    // p2 completes checkout: approval consumes the hold without double counting.
+    await Registration.findByIdAndUpdate(p2.id, {
+      paymentState: "paid",
+      paidAt: new Date(),
+    });
+    const p2ApproveRes = await fetch(`${baseUrl}/registrations/${p2.id}/approve`, {
+      method: "PATCH",
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.equal(p2ApproveRes.status, 200);
+    paidEventState = await Event.findById(paidEvent._id).lean();
+    assert.equal(paidEventState.approvedCount, 1, "Hold must not double-count");
+    assert.equal((await Registration.findById(p2.id).lean()).seatReservedAt, null);
 
     // Disable waitlist and verify new registration is blocked with 409 EVENT_FULL
     await Event.findByIdAndUpdate(paidEvent._id, { waitlistEnabled: false });

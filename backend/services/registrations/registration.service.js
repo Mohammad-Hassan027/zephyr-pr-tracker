@@ -31,8 +31,8 @@ import {
   getRegistrationStatus,
 } from "../../utils/event-lifecycle.js";
 
-function requireRegistrationAccess(registration, credential, options = {}) {
-  const result = verifyRegistrationAccess(registration, credential, options);
+function requireRegistrationAccess(registration, credential) {
+  const result = verifyRegistrationAccess(registration, credential);
   if (!result.ok) {
     // Do not reveal whether an ID belongs to a real registration.
     throw new NotFoundError("Registration not found");
@@ -83,6 +83,13 @@ export const registrationService = {
     if (!club) {
       throw new NotFoundError("Club not found");
     }
+    if (
+      club.status !== "approved" ||
+      club.published === false ||
+      club.archived === true
+    ) {
+      throw new NotFoundError("Club not found");
+    }
 
     const normalizedEventSlug = toTrimmedString(eventSlug);
     if (!normalizedEventSlug) {
@@ -94,6 +101,9 @@ export const registrationService = {
       club._id,
     );
     if (!event) {
+      throw new NotFoundError("Event not found for this club");
+    }
+    if (event.published === false || event.archived === true) {
       throw new NotFoundError("Event not found for this club");
     }
 
@@ -313,12 +323,22 @@ export const registrationService = {
     if (!club) {
       throw new NotFoundError("Club not found");
     }
+    if (
+      club.status !== "approved" ||
+      club.published === false ||
+      club.archived === true
+    ) {
+      throw new NotFoundError("Club not found");
+    }
 
     const event = await registrationRepository.findEventBySlugAndClub(
       eventSlug,
       club._id,
     );
     if (!event) {
+      throw new NotFoundError("Event not found");
+    }
+    if (event.published === false || event.archived === true) {
       throw new NotFoundError("Event not found");
     }
 

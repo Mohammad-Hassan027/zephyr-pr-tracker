@@ -119,6 +119,18 @@ function formatEventResponse(eventDoc, { includeCapacityHistory = false } = {}) 
   };
 }
 
+/**
+ * Returns true when the caller may see club-scoped management data
+ * (capacity history, audit detail) for the given club.
+ * Platform admins may see every club; club and PR identities only their own.
+ */
+function canAccessClubScope(auth, clubId) {
+  if (!auth) return false;
+  if (auth.role === "platform_admin") return true;
+  if (!auth.clubId || !clubId) return false;
+  return String(auth.clubId) === String(clubId);
+}
+
 // GET /api/events - list events
 // Public requests: strictly open, non-expired, dated, non-demo events.
 // Authenticated club/admin requests: full lifecycle management view.
@@ -138,6 +150,12 @@ router.get("/", optionalAuthenticate, async (req, res, next) => {
       }
       const club = await Club.findOne(clubFilter);
       if (!club) return res.json([]);
+      if (
+        isAuthenticated &&
+        !canAccessClubScope(req.auth, club._id)
+      ) {
+        throw new NotFoundError("Club not found");
+      }
       filter.club = club._id;
     } else if (req.auth?.clubId) {
       filter.club = req.auth.clubId;
@@ -190,7 +208,12 @@ router.get("/", optionalAuthenticate, async (req, res, next) => {
 
     res.json(
       visibleEvents.map((ev) =>
-        formatEventResponse(ev, { includeCapacityHistory: isAuthenticated }),
+        formatEventResponse(ev, {
+          includeCapacityHistory: canAccessClubScope(
+            req.auth,
+            ev.club?._id || ev.club,
+          ),
+        }),
       ),
     );
   } catch (err) {
@@ -214,6 +237,12 @@ router.get("/:slug", optionalAuthenticate, async (req, res, next) => {
       }
       const club = await Club.findOne(clubFilter);
       if (!club) throw new NotFoundError("Event not found");
+      if (
+        isAuthenticated &&
+        !canAccessClubScope(req.auth, club._id)
+      ) {
+        throw new NotFoundError("Event not found");
+      }
       filter.club = club._id;
     } else if (req.auth?.clubId) {
       filter.club = req.auth.clubId;
@@ -241,7 +270,12 @@ router.get("/:slug", optionalAuthenticate, async (req, res, next) => {
 
     if (!event) throw new NotFoundError("Event not found");
 
-    res.json(formatEventResponse(event, { includeCapacityHistory: isAuthenticated }));
+    res.json(formatEventResponse(event, {
+      includeCapacityHistory: canAccessClubScope(
+        req.auth,
+        event.club?._id || event.club,
+      ),
+    }));
   } catch (err) {
     next(err);
   }

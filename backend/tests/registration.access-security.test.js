@@ -487,11 +487,12 @@ test("Participant Registration Access Token & Session Security Suite", async (t)
   );
 
   await t.test(
-    "6. Legacy migration compatibility & toggle cutoff",
+    "6. Pre-token records receive no implicit access & query-token cutoff",
     async () => {
       const { club, event } = await seedClubAndEvent("legacy", 0);
 
-      // Pre-token legacy record without accessTokenHash remains readable during migration
+      // Legacy record without accessTokenHash must not be readable or
+      // actionable without an explicit credential.
       const legacyReg = await Registration.create({
         studentName: "Legacy Student",
         studentEmail: "legacy@example.com",
@@ -500,8 +501,33 @@ test("Participant Registration Access Token & Session Security Suite", async (t)
         status: "approved",
         regNo: "LEG-001",
       });
-      const legacyGet = await fetch(`${baseUrl}/registrations/${legacyReg._id}`);
-      assert.equal(legacyGet.status, 200);
+      const legacyId = String(legacyReg._id);
+
+      const legacyGet = await fetch(`${baseUrl}/registrations/${legacyId}`);
+      assert.equal(legacyGet.status, 404);
+
+      const legacyPass = await fetch(`${baseUrl}/registrations/${legacyId}/entry-pass`);
+      assert.equal(legacyPass.status, 404);
+
+      const legacyCancel = await fetch(`${baseUrl}/registrations/${legacyId}/cancel`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{}",
+      });
+      assert.equal(legacyCancel.status, 404);
+
+      const legacyRotate = await fetch(`${baseUrl}/registrations/${legacyId}/token/rotate`, {
+        method: "POST",
+      });
+      assert.equal(legacyRotate.status, 404);
+
+      const legacyRevoke = await fetch(`${baseUrl}/registrations/${legacyId}/token/revoke`, {
+        method: "POST",
+      });
+      assert.equal(legacyRevoke.status, 404);
+
+      const legacyAfter = await Registration.findById(legacyReg._id).lean();
+      assert.equal(legacyAfter.status, "approved", "Legacy row must be untouched");
 
       // Modern registration with legacy ?token= query param marks X-Deprecated-Auth when migration enabled
       const modern = await createSampleRegistration({
