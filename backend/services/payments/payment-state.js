@@ -103,6 +103,45 @@ export function isDowngradeIgnored(currentStatus, targetStatus) {
   return false;
 }
 
+/**
+ * Resolves the cumulative refunded amount for a payment, preferring the
+ * provider's authoritative cumulative value and otherwise accruing deltas.
+ *
+ * @param {Object} input
+ * @param {number} [input.currentRefundedMinor] - Already recorded cumulative refund
+ * @param {number} [input.refundDeltaMinor] - Amount of this refund event
+ * @param {number|null} [input.cumulativeRefundedMinor] - Provider cumulative amount, if known
+ * @param {number} [input.paymentAmountMinor] - Original captured amount
+ * @param {boolean} [input.applyDelta=true] - False when this refund was already recorded
+ * @returns {{ totalRefundedMinor: number, isFullRefund: boolean }}
+ */
+export function computeRefundTotals({
+  currentRefundedMinor = 0,
+  refundDeltaMinor = 0,
+  cumulativeRefundedMinor = null,
+  paymentAmountMinor = 0,
+  applyDelta = true,
+} = {}) {
+  const current = Math.max(0, Number(currentRefundedMinor) || 0);
+  const parsedCumulative = Number(cumulativeRefundedMinor);
+  const cumulative =
+    Number.isFinite(parsedCumulative) && parsedCumulative > 0
+      ? parsedCumulative
+      : null;
+  const delta = Math.max(0, Number(refundDeltaMinor) || 0);
+  const total =
+    cumulative !== null
+      ? Math.max(current, cumulative)
+      : applyDelta
+        ? current + delta
+        : current;
+  const amount = Math.max(0, Number(paymentAmountMinor) || 0);
+  return {
+    totalRefundedMinor: total,
+    isFullRefund: amount > 0 ? total >= amount : false,
+  };
+}
+
 export function deriveRegistrationPaymentState(paymentStatus) {
   switch (paymentStatus) {
     case "captured":

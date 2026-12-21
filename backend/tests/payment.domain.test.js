@@ -10,6 +10,7 @@ import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import {
   canTransitionPaymentStatus,
+  computeRefundTotals,
   deriveRegistrationPaymentState,
   isDowngradeIgnored,
   sanitizeFailureMessage,
@@ -225,8 +226,84 @@ test("Payment Domain Unit Tests", async (t) => {
     assert.equal(normalized[0].amountMinor, 15000);
   });
 
-  await t.test("enforces 100 paise minimum order amount and maps 401 auth errors", async () => {
+  await t.test("preserves cumulative refunded amounts and classifies full refunds", () => {
+    const payload = {
+      event: "refund.created",
+      created_at: 1790000000,
+      payload: {
+        payment: {
+          entity: {
+            id: "pay_refund_1",
+            order_id: "order_refund_1",
+            amount: 15000,
+            amount_refunded: 15000,
+            currency: "INR",
+            status: "captured",
+          },
+        },
+        refund: {
+          entity: {
+            id: "rfnd_2",
+            payment_id: "pay_refund_1",
+            amount: 5000,
+            currency: "INR",
+            status: "processed",
+          },
+        },
+      },
+    };
+
+    // Cumulative provider value survives redaction (needed by the webhook worker).
+    const redacted = redactWebhookPayload(payload);
+    assert.equal(redacted.payment.amount_refunded, 15000);
+
     const provider = new RazorpayProvider({
+      keyId: "rzp_test_key",
+      keySecret: "rzp_test_sec",
+      webhookSecret: "whsec_test",
+    });
+    const [refundEvent] = provider.normalizeEvent({
+      provider: "razorpay",
+      providerEventId: "evt_refund_2",
+      eventType: "refund.created",
+      payload,
+    });
+    assert.equal(refundEvent.refundCumulativeMinor, 15000);
+    assert.equal(refundEvent.refundDeltaMinor, 5000);
+
+    // Two 5000 deltas on a 15000 payment are not yet a full refund.
+    assert.deepEqual(
+      computeRefundTotals({
+        currentRefundedMinor: 5000,
+        refundDeltaMinor: 5000,
+        paymentAmountMinor: 15000,
+      }),
+      { totalRefundedMinor: 10000, isFullRefund: false },
+    );
+
+    // A known cumulative value wins over delta accrual and detects the full refund.
+    assert.deepEqual(
+      computeRefundTotals({
+        currentRefundedMinor: 5000,
+        cumulativeRefundedMinor: 15000,
+        paymentAmountMinor: 15000,
+      }),
+      { totalRefundedMinor: 15000, isFullRefund: true },
+    );
+
+    // A replayed refund must not accrue its delta twice.
+    assert.deepEqual(
+      computeRefundTotals({
+        currentRefundedMinor: 5000,
+        refundDeltaMinor: 5000,
+        paymentAmountMinor: 15000,
+        applyDelta: false,
+      }),
+      { totalRefundedMinor: 5000, isFullRefund: false },
+    );
+  });
+
+  await t.test("enforces 100 paise minimum order amount and maps 401 auth errors", async () => {    const provider = new RazorpayProvider({
       keyId: "rzp_test_key",
       keySecret: "rzp_test_sec",
       fetchImpl: async () => ({

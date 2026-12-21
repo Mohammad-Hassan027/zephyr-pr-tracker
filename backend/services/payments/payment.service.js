@@ -29,6 +29,7 @@ import { emailService } from "../email/email.service.js";
 import { razorpayProvider } from "./razorpay.provider.js";
 import {
   canTransitionPaymentStatus,
+  computeRefundTotals,
   deriveRegistrationPaymentState,
   fromMinorUnits,
   isActivePaymentAttemptStatus,
@@ -78,10 +79,7 @@ function assertParticipantOrClubAccess(reg, { accessToken = null, auth = null })
     throw new ForbiddenError("You do not have access to this club registration");
   }
 
-  const accessCheck = verifyRegistrationAccess(reg, accessToken, {
-    allowLegacyNoHashFallback: false,
-    requireExplicitCredential: true,
-  });
+  const accessCheck = verifyRegistrationAccess(reg, accessToken);
   if (!accessCheck.ok) {
     throw new NotFoundError("Registration not found");
   }
@@ -1055,6 +1053,26 @@ export const paymentService = {
     }
 
     // 6. Monotonic transition & out-of-order downgrade protection
+    let refundTotals = null;
+    if (targetStatus === "refunded" || targetStatus === "partially_refunded") {
+      const refundAlreadyRecorded = Boolean(
+        normalizedEvent.refundId &&
+          Array.isArray(payment.refundIds) &&
+          payment.refundIds.includes(normalizedEvent.refundId),
+      );
+      refundTotals = computeRefundTotals({
+        currentRefundedMinor: payment.refundAmountMinor,
+        refundDeltaMinor:
+          normalizedEvent.refundDeltaMinor ?? normalizedEvent.refundAmountMinor,
+        cumulativeRefundedMinor: normalizedEvent.refundCumulativeMinor ?? null,
+        paymentAmountMinor: payment.amountMinor,
+        applyDelta: !refundAlreadyRecorded,
+      });
+      targetStatus = refundTotals.isFullRefund
+        ? "refunded"
+        : "partially_refunded";
+    }
+
     if (isDowngradeIgnored(payment.status, targetStatus)) {
       payment.lastProviderSyncAt = new Date();
       payment.lastWebhookEventId = webhookEventId || payment.lastWebhookEventId;
@@ -1186,15 +1204,20 @@ export const paymentService = {
       ) {
         autoApprovalEvent = await approveRegistrationAtomically(reg, session);
         if (!autoApprovalEvent) {
+          // Money was captured but no seat could be reserved. Never leave this
+          // silent: surface it to the organizer for seat release or refund.
           capacityException = true;
-          const event = await registrationRepository.findEventById(reg.event, session);
-          if (reg.promotedAt && event?.waitlistEnabled !== false) {
-            reg.status = "waitlisted";
-            reg.waitlistedAt = new Date();
-            await registrationRepository.incrementEventWaitlist(reg.event, session);
-          } else {
-            reg.status = "pending";
-          }
+          reg.status = "needs_correction";
+          reg.correctionNote =
+            "Payment was captured, but the event filled up during checkout. The organizer must release a seat or issue a refund.";
+          emitPaymentAlert("CAPTURED_WITHOUT_CAPACITY", {
+            correlationId,
+            source,
+            paymentId: String(payment._id),
+            registrationId: String(reg._id),
+            clubId: String(payment.clubId),
+            eventId: String(payment.eventId),
+          });
         }
       }
 
@@ -1243,10 +1266,12 @@ export const paymentService = {
       ) {
         payment.refundIds.push(normalizedEvent.refundId);
       }
-      payment.refundAmountMinor = Math.max(
-        payment.refundAmountMinor || 0,
-        normalizedEvent.refundAmountMinor || payment.amountMinor,
-      );
+      payment.refundAmountMinor =
+        refundTotals?.totalRefundedMinor ??
+        Math.max(
+          payment.refundAmountMinor || 0,
+          normalizedEvent.refundAmountMinor || payment.amountMinor,
+        );
       payment.refundedAt = payment.refundedAt || new Date();
 
       reg.paymentId = payment._id;
@@ -1421,6 +1446,8 @@ export const paymentService = {
           targetStatus,
           amountMinor: existing.amountMinor,
           refundAmountMinor: newTotalRefunded,
+          refundDeltaMinor: providerRefund.amountMinor,
+          refundCumulativeMinor: newTotalRefunded,
           currency: existing.currency,
           note: trimmedReason,
           occurredAt: new Date(),

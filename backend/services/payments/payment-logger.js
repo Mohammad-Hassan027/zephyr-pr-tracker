@@ -89,6 +89,7 @@ export function redactWebhookPayload(payload) {
           currency: entityPayment.currency || null,
           method: entityPayment.method || null,
           captured: entityPayment.captured ?? null,
+          amount_refunded: entityPayment.amount_refunded ?? null,
           error_code: entityPayment.error_code || null,
           error_reason: entityPayment.error_reason || null,
           notes: safeNotes(entityPayment.notes),

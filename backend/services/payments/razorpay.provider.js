@@ -614,9 +614,12 @@ export class RazorpayProvider extends PaymentProvider {
         if (!refundEntity && !paymentEntity) return [];
         const refundAmountMinor = Number(refundEntity?.amount ?? 0);
         const totalPaymentAmount = Number(paymentEntity?.amount ?? 0);
-        const totalRefunded = Number(
-          paymentEntity?.amount_refunded ?? refundAmountMinor,
-        );
+        const cumulativeRefundedMinor =
+          paymentEntity?.amount_refunded !== undefined &&
+          paymentEntity?.amount_refunded !== null
+            ? Number(paymentEntity.amount_refunded)
+            : null;
+        const totalRefunded = cumulativeRefundedMinor ?? refundAmountMinor;
         const isPartial =
           totalPaymentAmount > 0 && totalRefunded > 0 && totalRefunded < totalPaymentAmount;
         return [
@@ -630,7 +633,9 @@ export class RazorpayProvider extends PaymentProvider {
             providerStatus: refundEntity?.status || "processed",
             targetStatus: isPartial ? "partially_refunded" : "refunded",
             amountMinor: totalPaymentAmount || refundAmountMinor,
-            refundAmountMinor: totalRefunded || refundAmountMinor,
+            refundAmountMinor: totalRefunded,
+            refundDeltaMinor: refundAmountMinor,
+            refundCumulativeMinor: cumulativeRefundedMinor,
             currency: String(
               refundEntity?.currency || paymentEntity?.currency || "INR",
             ).toUpperCase(),
