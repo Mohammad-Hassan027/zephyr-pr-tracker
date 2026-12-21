@@ -20,6 +20,7 @@ function getBadgeIcon(kind: AvailabilityBadgeState["kind"]) {
       return AlertTriangle;
     case "waitlist":
     case "draft":
+    case "opening_soon":
       return Clock;
     case "sold_out":
     case "closed":

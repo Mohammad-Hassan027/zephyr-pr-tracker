@@ -35,7 +35,8 @@ export type AvailabilityBadgeState = {
     | "waitlist"
     | "sold_out"
     | "closed"
-    | "draft";
+    | "draft"
+    | "opening_soon";
   tone: "emerald" | "amber" | "purple" | "rose" | "zinc";
   label: string;
   spotsLabel: string | null;

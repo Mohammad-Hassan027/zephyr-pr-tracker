@@ -3,6 +3,8 @@
  * Kept framework-agnostic so both RegisterForm.tsx and Node regression tests can execute it.
  */
 
+const { getRegistrationStatus } = require("./registration-status.js");
+
 function normalizeReferralCode(referralCode) {
   return typeof referralCode === "string" ? referralCode.trim().toUpperCase() : "";
 }
@@ -21,24 +23,46 @@ function getRegistrationFormState({
   referralCode = "",
   initialEventSlug = "",
   isEventOpen,
+  now = new Date(),
 }) {
   const list = Array.isArray(events) ? events : [];
   const checkOpen = typeof isEventOpen === "function" ? isEventOpen : () => true;
 
-  const registerableEvents = list.filter((ev) => {
-    if (!ev || !checkOpen(ev)) return false;
-    if (isEventAtCapacity(ev) && ev.waitlistEnabled === false) return false;
-    return true;
-  });
+  const evaluated = list
+    .filter(Boolean)
+    .map((ev) => ({ event: ev, status: getRegistrationStatus(ev, now) }));
+
+  const registerableEvents = evaluated
+    .filter(({ event, status }) => {
+      if (status === "open") return checkOpen(event);
+      // Full events remain selectable only when the waitlist is available.
+      if (status === "full") return event.waitlistEnabled !== false;
+      return false;
+    })
+    .map(({ event }) => event);
+
+  const openingSoonEvents = evaluated
+    .filter(({ status }) => status === "opening_soon")
+    .map(({ event }) => event);
+
   const hasOpenEvents = registerableEvents.length > 0;
   const selectedEvent =
     registerableEvents.find((ev) => ev.slug === selectedEventSlug) || null;
-  const isSelectedEventFull = Boolean(selectedEvent && isEventAtCapacity(selectedEvent));
+  const selectedEventStatus = selectedEvent
+    ? getRegistrationStatus(selectedEvent, now)
+    : null;
+  const isSelectedEventFull = selectedEventStatus === "full";
   const isSelectedEventWaitlist = Boolean(
     isSelectedEventFull && selectedEvent?.waitlistEnabled !== false,
   );
+  const requestedEvent = initialEventSlug
+    ? evaluated.find(({ event }) => event.slug === initialEventSlug)
+    : null;
+  const requestedEventStatus = requestedEvent?.status || null;
+  const requestedEventOpeningSoon = requestedEventStatus === "opening_soon";
   const requestedEventWasClosed = Boolean(
-    initialEventSlug && !registerableEvents.some((ev) => ev.slug === initialEventSlug),
+    initialEventSlug &&
+      !registerableEvents.some((ev) => ev.slug === initialEventSlug),
   );
 
   const preservedReferralCode = normalizeReferralCode(referralCode);
@@ -48,18 +72,21 @@ function getRegistrationFormState({
     : "/register";
 
   const canSubmit = Boolean(
-    hasOpenEvents &&
-      selectedEvent &&
-      checkOpen(selectedEvent) &&
-      (!isSelectedEventFull || isSelectedEventWaitlist),
+    selectedEvent &&
+      (selectedEventStatus === "open" ||
+        (selectedEventStatus === "full" && isSelectedEventWaitlist)),
   );
 
   return {
     registerableEvents,
+    openingSoonEvents,
     hasOpenEvents,
     selectedEvent,
+    selectedEventStatus,
     isSelectedEventFull,
     isSelectedEventWaitlist,
+    requestedEventStatus,
+    requestedEventOpeningSoon,
     requestedEventWasClosed,
     preservedReferralCode,
     clubDirectoryHref,

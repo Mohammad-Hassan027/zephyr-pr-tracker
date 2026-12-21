@@ -52,6 +52,13 @@ const REGISTRATION_STATE_BADGE_MAP = {
       "inline-flex items-center gap-1 rounded border border-emerald-200/80 bg-emerald-50/70 px-1.5 py-0.5 font-mono text-[10px] font-medium text-emerald-700",
     detail: "Visible in public catalog and open for signups.",
   },
+  opening_soon: {
+    label: "Opening Soon",
+    tone: "amber",
+    badgeClass:
+      "inline-flex items-center gap-1 rounded border border-amber-200 bg-amber-50/80 px-1.5 py-0.5 font-mono text-[10px] font-medium text-amber-800",
+    detail: "Visible in the public catalog; registration opens at the configured time.",
+  },
   full: {
     label: "Capacity Full",
     tone: "rose",

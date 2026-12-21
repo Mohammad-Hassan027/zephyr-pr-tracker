@@ -233,6 +233,17 @@ function resolveAvailabilityState(detail, event, now = new Date()) {
     };
   }
 
+  if (regStatus === "opening_soon") {
+    return {
+      kind: "opening_soon",
+      tone: "amber",
+      label: "Opening soon",
+      spotsLabel: null,
+      srLabel: "Registration opens soon",
+      isClosingSoon: false,
+    };
+  }
+
   if (regStatus === "full") {
     if (detail.waitlistEnabled) {
       return {
@@ -552,15 +563,15 @@ function filterAndSortEvents(
     }
 
     if (statuses.length > 0) {
-      const kind = item.availability?.kind;
       const mappedStatus =
-        kind === "draft"
+        item.registrationStatus === "opening_soon" ||
+        item.registrationStatus === "draft"
           ? "opening_soon"
-          : kind === "sold_out" || kind === "waitlist"
+          : item.registrationStatus === "full"
             ? "full"
-            : kind === "closed"
-              ? "closed"
-              : "open";
+            : item.registrationStatus === "open"
+              ? "open"
+              : "closed";
       if (!statuses.includes(mappedStatus)) return false;
     }
 

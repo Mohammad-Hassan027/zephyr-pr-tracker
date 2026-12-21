@@ -119,10 +119,13 @@ export default function RegisterForm({
 
   const {
     registerableEvents,
+    openingSoonEvents,
     hasOpenEvents,
     selectedEvent,
+    selectedEventStatus,
     isSelectedEventFull,
     isSelectedEventWaitlist,
+    requestedEventOpeningSoon,
     requestedEventWasClosed,
     preservedReferralCode,
     clubDirectoryHref,
@@ -355,9 +358,11 @@ export default function RegisterForm({
 
     if (!hasOpenEvents || !canSubmit || !selectedEvent) {
       setErrorMsg(
-        !hasOpenEvents
-          ? "No open events are accepting registrations for this club."
-          : "Registration for this event is closed.",
+        openingSoonEvents.some((ev) => ev.slug === form.eventSlug)
+          ? "Registration for this event has not opened yet."
+          : !hasOpenEvents
+            ? "No open events are accepting registrations for this club."
+            : "Registration for this event is closed.",
       );
       setStatus("error");
       return;
@@ -474,10 +479,14 @@ export default function RegisterForm({
             {requestedEventWasClosed && (
               <div className="rounded-lg border border-amber-300 bg-amber-50/90 p-4 text-xs text-amber-900 space-y-1.5">
                 <p className="font-semibold text-amber-950">
-                  Registration for this event is closed.
+                  {requestedEventOpeningSoon
+                    ? "Registration for this event has not opened yet."
+                    : "Registration for this event is closed."}
                 </p>
                 <p className="text-[11px] text-amber-800">
-                  The requested event is no longer accepting registrations or its date has passed.
+                  {requestedEventOpeningSoon
+                    ? "This event is opening soon. Please check back once the registration window starts."
+                    : "The requested event is no longer accepting registrations or its date has passed."}
                 </p>
               </div>
             )}
@@ -574,10 +583,14 @@ export default function RegisterForm({
             {requestedEventWasClosed && (
               <div className="rounded-lg border border-amber-300 bg-amber-50/90 p-4 text-xs text-amber-900 space-y-2">
                 <p className="font-semibold text-amber-950">
-                  Registration for this event is closed.
+                  {requestedEventOpeningSoon
+                    ? "Registration for this event has not opened yet."
+                    : "Registration for this event is closed."}
                 </p>
                 <p className="text-[11px] text-amber-800">
-                  The requested event is no longer accepting registrations or its date has passed. Please select an active open event below or browse other clubs.
+                  {requestedEventOpeningSoon
+                    ? "This event is opening soon. Please select another open event below or check back later."
+                    : "The requested event is no longer accepting registrations or its date has passed. Please select an active open event below or browse other clubs."}
                 </p>
                 <div className="pt-1">
                   <Link href="/clubs" className="btn-secondary text-xs px-3 py-1.5 inline-block">
@@ -605,7 +618,9 @@ export default function RegisterForm({
                       : null;
                     const full = isEventAtCapacity(ev);
                     const seatText = full
-                      ? "Full — Waitlist"
+                      ? ev.waitlistEnabled === false
+                        ? "Full"
+                        : "Full — Waitlist"
                       : hasCap
                         ? `${remaining} seats left`
                         : null;
@@ -616,6 +631,11 @@ export default function RegisterForm({
                       </option>
                     );
                   })}
+                  {openingSoonEvents.map((ev) => (
+                    <option key={ev.slug} value={ev.slug} disabled>
+                      {ev.name} · Opening soon
+                    </option>
+                  ))}
                 </select>
               </div>
 
@@ -975,11 +995,13 @@ export default function RegisterForm({
                       : duplicateCheck.exists
                         ? "View Existing Status →"
                         : !selectedEvent
-                          ? "Select an Event to Continue"
-                          : !isEventRegistrationOpen(selectedEvent)
-                            ? "Registration Closed for this Event"
-                            : isSelectedEventWaitlist
-                              ? "Join Waitlist →"
+                          ? openingSoonEvents.some((ev) => ev.slug === form.eventSlug)
+                            ? "Registration Opens Soon"
+                            : "Select an Event to Continue"
+                          : isSelectedEventWaitlist
+                            ? "Join Waitlist →"
+                            : selectedEventStatus !== "open"
+                              ? "Registration Closed for this Event"
                               : checkoutMode === "razorpay"
                                 ? `Pay ₹${selectedEvent.fee} with Razorpay →`
                                 : "Submit Registration →"}

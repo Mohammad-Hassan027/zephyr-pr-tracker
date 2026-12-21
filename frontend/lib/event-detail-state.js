@@ -4,14 +4,7 @@
  */
 
 const { normalizeReferralCode } = require("./register-form-state.js");
-
-function isEventDateExpired(date, now = new Date()) {
-  if (!date) return true;
-  const parsed = date instanceof Date ? date : new Date(date);
-  if (Number.isNaN(parsed.getTime())) return true;
-  const refTime = now instanceof Date ? now.getTime() : new Date(now).getTime();
-  return parsed.getTime() <= refTime;
-}
+const { getRegistrationStatusDetails } = require("./registration-status.js");
 
 function getEventDetailState({
   event,
@@ -45,6 +38,7 @@ function getEventDetailState({
       descriptionText: "No description provided for this event.",
       prizeLabel: null,
       teamSizeLabel: null,
+      registrationOpensAtIso: null,
       registrationDeadlineIso: null,
       expectationsText: null,
       rulesText: null,
@@ -130,6 +124,13 @@ function getEventDetailState({
   const rulesText = cleanOpt(event.rules);
   const perksText = cleanOpt(event.perks);
   const contactInfoText = cleanOpt(event.contactInfo);
+  const parsedOpensAt = event.registrationOpensAt
+    ? new Date(event.registrationOpensAt)
+    : null;
+  const registrationOpensAtIso =
+    parsedOpensAt && !Number.isNaN(parsedOpensAt.getTime())
+      ? parsedOpensAt.toISOString()
+      : null;
   const parsedDeadline = event.registrationDeadline
     ? new Date(event.registrationDeadline)
     : null;
@@ -138,21 +139,11 @@ function getEventDetailState({
       ? parsedDeadline.toISOString()
       : null;
 
-  const lifecycleStatus = event.status || "open";
-  let registrationStatus;
-  if (lifecycleStatus === "draft") {
-    registrationStatus = "draft";
-  } else if (lifecycleStatus === "closed") {
-    registrationStatus = "closed";
-  } else if (lifecycleStatus === "completed") {
-    registrationStatus = "completed";
-  } else if (isEventDateExpired(event.date, now)) {
-    registrationStatus = "expired";
-  } else if (isFull) {
-    registrationStatus = "full";
-  } else {
-    registrationStatus = "open";
-  }
+  const { status: registrationStatus, reason: registrationStatusReason } =
+    getRegistrationStatusDetails(event, now);
+
+  const formatTimestamp = (iso) =>
+    iso ? new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : null;
 
   let registrationStatusLabel = "Registration Open";
   let registrationStatusDescription =
@@ -165,10 +156,28 @@ function getEventDetailState({
       ? "All confirmed seats are currently filled. You can join the waitlist and be promoted automatically if a spot opens."
       : "All available spots for this event have been filled.";
     ctaLabel = waitlistEnabled ? "Join Waitlist" : "Registration Full";
+  } else if (registrationStatus === "opening_soon") {
+    const opensAtLabel = formatTimestamp(registrationOpensAtIso);
+    registrationStatusLabel = "Opening Soon";
+    registrationStatusDescription = opensAtLabel
+      ? `Registration for this event opens on ${opensAtLabel}.`
+      : "Registration for this event has not opened yet.";
+    ctaLabel = "Opening Soon";
   } else if (registrationStatus === "closed") {
     registrationStatusLabel = "Registration Closed";
-    registrationStatusDescription =
-      "Registration for this event has been closed by the organizing club.";
+    if (registrationStatusReason === "registration_deadline_passed") {
+      registrationStatusDescription =
+        "The registration deadline for this event has passed.";
+    } else if (registrationStatusReason === "invalid_registration_deadline") {
+      registrationStatusDescription =
+        "The registration deadline for this event is invalid. Please contact the organizer.";
+    } else if (registrationStatusReason === "invalid_registration_opens_at") {
+      registrationStatusDescription =
+        "The registration opening time for this event is invalid. Please contact the organizer.";
+    } else {
+      registrationStatusDescription =
+        "Registration for this event has been closed by the organizing club.";
+    }
     ctaLabel = "Registration Closed";
   } else if (registrationStatus === "completed") {
     registrationStatusLabel = "Event Completed";
@@ -177,7 +186,11 @@ function getEventDetailState({
   } else if (registrationStatus === "expired") {
     registrationStatusLabel = "Registration Closed";
     registrationStatusDescription =
-      "The scheduled date for this event has passed.";
+      registrationStatusReason === "missing_event_date"
+        ? "This event does not have a scheduled date yet."
+        : registrationStatusReason === "invalid_event_date"
+          ? "The scheduled date for this event is invalid."
+          : "The scheduled date for this event has passed.";
     ctaLabel = "Registration Closed";
   } else if (registrationStatus === "draft") {
     registrationStatusLabel = "Not Yet Open";
@@ -225,6 +238,7 @@ function getEventDetailState({
     descriptionText,
     prizeLabel,
     teamSizeLabel,
+    registrationOpensAtIso,
     registrationDeadlineIso,
     expectationsText,
     rulesText,

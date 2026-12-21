@@ -100,6 +100,7 @@ export default function EventDetailView({
   const formattedDate = formatDisplayDate(detail.isoDate);
   const formattedTime = discovery.formattedTime;
   const deadlineLabel = formatDeadlineDate(detail.registrationDeadlineIso);
+  const opensAtLabel = formatDeadlineDate(detail.registrationOpensAtIso);
   const clubProfileHref = detail.clubSlug
     ? `/clubs/${encodeURIComponent(detail.clubSlug)}`
     : "/clubs";
@@ -116,6 +117,7 @@ export default function EventDetailView({
 
   const hasParticipationFacts = Boolean(
     detail.teamSizeLabel ||
+      opensAtLabel ||
       deadlineLabel ||
       detail.prizeLabel ||
       detail.perksText,
@@ -439,6 +441,18 @@ export default function EventDetailView({
                       </dt>
                       <dd className="text-sm font-semibold text-zinc-900">
                         {detail.teamSizeLabel}
+                      </dd>
+                    </div>
+                  )}
+
+                  {opensAtLabel && (
+                    <div className="rounded-lg border border-zinc-200/80 bg-zinc-50/70 p-4 space-y-1">
+                      <dt className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+                        <Clock size={13} aria-hidden="true" />
+                        <span>Registration opens</span>
+                      </dt>
+                      <dd className="text-sm font-semibold text-zinc-900">
+                        {opensAtLabel}
                       </dd>
                     </div>
                   )}

@@ -25,6 +25,7 @@ export type EventDetailState = {
   descriptionText: string;
   prizeLabel: string | null;
   teamSizeLabel: string | null;
+  registrationOpensAtIso: string | null;
   registrationDeadlineIso: string | null;
   expectationsText: string | null;
   rulesText: string | null;
