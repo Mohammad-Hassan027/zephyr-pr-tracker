@@ -1,9 +1,10 @@
 import os from "node:os";
 import crypto from "node:crypto";
+import mongoose from "mongoose";
 import WebhookEvent from "../../models/WebhookEvent.js";
 import Payment from "../../models/Payment.js";
 import { withTransaction } from "../../utils/transaction.js";
-import { AppError } from "../../utils/errors.js";
+import { AppError, ConflictError, ForbiddenError, NotFoundError } from "../../utils/errors.js";
 import {
   dispatchPostCommitPaymentEffects,
   getPaymentProvider,
@@ -309,6 +310,49 @@ class MongoWebhookQueueWorker {
 
 export const webhookWorker = new MongoWebhookQueueWorker();
 
+/**
+ * Requeues a dead-lettered webhook event after an operator has reviewed it.
+ * Resets the lease/attempt state so the worker can claim it again.
+ */
+export async function replayDeadLetterWebhook({ id, auth = null }) {
+  if (!mongoose.Types.ObjectId.isValid(String(id || ""))) {
+    throw new NotFoundError("Webhook event not found");
+  }
+  const event = await WebhookEvent.findById(id);
+  if (!event) {
+    throw new NotFoundError("Webhook event not found");
+  }
+
+  if (auth && auth.role !== "platform_admin") {
+    if (
+      !auth.clubId ||
+      !event.clubId ||
+      String(event.clubId) !== String(auth.clubId)
+    ) {
+      throw new ForbiddenError("You cannot replay webhooks for another club");
+    }
+  }
+
+  if (event.status !== "dead_letter") {
+    throw new ConflictError(
+      `Only dead-lettered webhook events can be replayed (current: ${event.status})`,
+    );
+  }
+
+  event.status = "received";
+  event.attempts = 0;
+  event.nextAttemptAt = new Date();
+  event.lastErrorSafe = null;
+  event.lockedAt = null;
+  event.lockedBy = null;
+  event.leaseExpiresAt = null;
+  await event.save();
+
+  webhookWorker.enqueue(event._id);
+
+  return { ok: true, id: String(event._id), status: event.status };
+}
+
 export async function ingestWebhook({
   providerName = "razorpay",
   rawBodyBuffer,
@@ -417,4 +461,5 @@ export async function ingestWebhook({
 export default {
   webhookWorker,
   ingestWebhook,
+  replayDeadLetterWebhook,
 };

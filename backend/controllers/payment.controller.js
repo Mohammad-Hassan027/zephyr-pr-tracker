@@ -1,6 +1,7 @@
 import validateEnv from "../config/env.js";
 import paymentService, { getPaymentProvider } from "../services/payments/payment.service.js";
 import paymentReconciliationService from "../services/payments/payment-reconciliation.service.js";
+import { replayDeadLetterWebhook } from "../services/payments/payment-webhook-worker.service.js";
 import { generateCorrelationId } from "../services/payments/payment-logger.js";
 import {
   extractRegistrationCredential,
@@ -150,6 +151,18 @@ export async function refundPayment(req, res, next) {
   }
 }
 
+export async function replayWebhookEvent(req, res, next) {
+  try {
+    const result = await replayDeadLetterWebhook({
+      id: req.params.id,
+      auth: req.auth,
+    });
+    return res.status(200).json(result);
+  } catch (err) {
+    return next(err);
+  }
+}
+
 export async function getReconciliationQueue(req, res, next) {
   try {
     const result = await paymentReconciliationService.getReconciliationQueue({
@@ -171,4 +184,5 @@ export default {
   reconcilePayment,
   refundPayment,
   getReconciliationQueue,
+  replayWebhookEvent,
 };

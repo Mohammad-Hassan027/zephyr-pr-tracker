@@ -21,6 +21,7 @@ import WebhookEvent from "../models/WebhookEvent.js";
 import { createSessionToken } from "../utils/auth.js";
 import { RazorpayProvider } from "../services/payments/razorpay.provider.js";
 import {
+  paymentService,
   registerPaymentProvider,
   resetPaymentProviders,
 } from "../services/payments/payment.service.js";
@@ -946,12 +947,20 @@ test("Razorpay Payment Gateway & Webhook Reconciliation Integration Suite", asyn
 
       const regAfterRefund = await Registration.findById(regRef.id);
       assert.equal(regAfterRefund.paymentState, "refunded");
+      assert.equal(
+        regAfterRefund.status,
+        "cancelled",
+        "A full refund must cancel the registration so the seat is released",
+      );
       assert.ok(regAfterRefund.history.some((h) => h.action === "payment_refunded"));
 
       // Entry pass and check-in must be blocked for refunded registrations
       await assert.rejects(
         () => checkInService.getEntryPassForRegistration(regRef.id),
-        (err) => err.code === "PAYMENT_INVALID_FOR_PASS",
+        (err) =>
+          err.statusCode === 400 &&
+          (err.code === "PAYMENT_INVALID_FOR_PASS" ||
+            /approved registrations/.test(err.message)),
       );
 
       // Dispute flow
@@ -1601,6 +1610,368 @@ test("Razorpay Payment Gateway & Webhook Reconciliation Integration Suite", asyn
         assert.equal(regAfterRefund.paymentState, "refunded");
       } finally {
         emailService.setProvider(origProvider);
+      }
+    });
+
+    // 23. Wave 2 state-machine regressions
+    await t.test("23. Wave 2 state-machine regressions", async () => {
+      const createPaidRegistration = async (email, eventSlug = paidEvent.slug) => {
+        const reg = await registerParticipant(email, eventSlug);
+        const order = await (
+          await fetch(`${baseUrl}/registrations/${reg.id}/payment/order`, {
+            method: "POST",
+            headers: { "x-registration-token": reg.accessToken },
+          })
+        ).json();
+        return { reg, order };
+      };
+
+      const applyEvent = (normalizedEvent) =>
+        paymentService.applyProviderEventToPayment({
+          provider: mockProvider,
+          normalizedEvent: {
+            provider: "razorpay",
+            currency: "INR",
+            occurredAt: new Date(),
+            requiresAuthoritativeFetch: false,
+            ...normalizedEvent,
+          },
+          source: "regression_test",
+          performedBy: "regression_test",
+        });
+
+      // 22a. failed -> captured is surfaced instead of silently ignored
+      {
+        clearPaymentAlerts();
+        const { reg, order } = await createPaidRegistration("wave2-failed-capture@example.com");
+        await Payment.findByIdAndUpdate(order.paymentId, { status: "failed" });
+
+        const outcome = await applyEvent({
+          eventType: "payment.captured",
+          targetStatus: "captured",
+          providerOrderId: order.orderId,
+          providerPaymentId: "pay_wave2_after_fail",
+          amountMinor: 15000,
+          notes: {
+            registrationId: reg.id,
+            eventId: paidEvent._id.toString(),
+            clubId: clubA._id.toString(),
+          },
+        });
+
+        assert.equal(outcome.outcome, "reconciliation_required");
+        assert.equal((await Payment.findById(order.paymentId)).status, "reconciliation_required");
+        assert.equal((await Registration.findById(reg.id)).paymentState, "manual_review");
+        assert.ok(
+          getRecentPaymentAlerts().some((a) => a.alertType === "CAPTURE_AFTER_ILLEGAL_STATE"),
+        );
+      }
+
+      // 22b. disputed + captured reconciliation never clears an open dispute
+      {
+        const { reg, order } = await createPaidRegistration("wave2-disputed@example.com");
+        await Payment.findByIdAndUpdate(order.paymentId, {
+          status: "disputed",
+          disputeId: "disp_open_wave2",
+        });
+        await Registration.findByIdAndUpdate(reg.id, { paymentState: "disputed" });
+
+        const outcome = await applyEvent({
+          eventType: "payment.captured",
+          targetStatus: "captured",
+          providerOrderId: order.orderId,
+          providerPaymentId: "pay_wave2_disputed",
+          amountMinor: 15000,
+        });
+
+        assert.equal(outcome.outcome, "already_disputed");
+        assert.equal((await Payment.findById(order.paymentId)).status, "disputed");
+        assert.equal((await Registration.findById(reg.id)).paymentState, "disputed");
+      }
+
+      // 22c. capture on a rejected registration is flagged, never marked paid
+      {
+        clearPaymentAlerts();
+        const { reg, order } = await createPaidRegistration("wave2-rejected@example.com");
+        await Registration.findByIdAndUpdate(reg.id, { status: "rejected" });
+
+        const outcome = await applyEvent({
+          eventType: "payment.captured",
+          targetStatus: "captured",
+          providerOrderId: order.orderId,
+          providerPaymentId: "pay_wave2_rejected",
+          amountMinor: 15000,
+          notes: {
+            registrationId: reg.id,
+            eventId: paidEvent._id.toString(),
+            clubId: clubA._id.toString(),
+          },
+        });
+
+        assert.equal(outcome.outcome, "reconciliation_required");
+        assert.equal((await Payment.findById(order.paymentId)).status, "reconciliation_required");
+        const regDoc = await Registration.findById(reg.id);
+        assert.equal(regDoc.paymentState, "manual_review");
+        assert.notEqual(regDoc.paymentState, "paid");
+        assert.ok(
+          getRecentPaymentAlerts().some(
+            (a) => a.alertType === "CAPTURE_ON_FINALIZED_REGISTRATION",
+          ),
+        );
+      }
+
+      // 22d. full refund of an approved paid registration cancels it, releases the
+      // seat, promotes the waitlist, and blocks the entry pass
+      {
+        const refundEvent = await Event.create({
+          name: "Wave 2 Refund Event",
+          slug: "wave2-refund-event",
+          club: clubA._id,
+          date: futureDate,
+          fee: 150,
+          capacity: 1,
+          status: "open",
+        });
+        const { reg, order } = await createPaidRegistration(
+          "wave2-refund@example.com",
+          refundEvent.slug,
+        );
+        const waitlisted = await Registration.create({
+          studentName: "Waitlisted Refund Candidate",
+          studentEmail: "wave2-waitlist@example.com",
+          event: refundEvent._id,
+          club: clubA._id,
+          status: "waitlisted",
+          waitlistedAt: new Date(),
+          paymentState: "paid",
+          amount: 150,
+        });
+        await Event.findByIdAndUpdate(refundEvent._id, { $inc: { waitlistedCount: 1 } });
+
+        await Payment.findByIdAndUpdate(order.paymentId, {
+          status: "captured",
+          providerPaymentId: "pay_wave2_refund",
+          amountReceivedMinor: 15000,
+          capturedAt: new Date(),
+        });
+        await Registration.findByIdAndUpdate(reg.id, {
+          status: "approved",
+          paymentState: "paid",
+          paymentId: order.paymentId,
+          regNo: "REG-W2-REFUND",
+        });
+        await Event.findByIdAndUpdate(refundEvent._id, { $inc: { approvedCount: 1 } });
+
+        const outcome = await applyEvent({
+          eventType: "refund.created",
+          targetStatus: "refunded",
+          providerOrderId: order.orderId,
+          providerPaymentId: "pay_wave2_refund",
+          refundId: "rfnd_wave2_full_1",
+          refundDeltaMinor: 15000,
+          refundCumulativeMinor: 15000,
+          amountMinor: 15000,
+        });
+
+        assert.equal(outcome.outcome, "processed");
+        assert.equal(outcome.emailEffect.promotedRegistrations.length, 1);
+        const regDoc = await Registration.findById(reg.id);
+        assert.equal(regDoc.status, "cancelled");
+        assert.equal(regDoc.paymentState, "refunded");
+        assert.equal((await Payment.findById(order.paymentId)).status, "refunded");
+        assert.equal((await Registration.findById(waitlisted._id)).status, "approved");
+        const ev = await Event.findById(refundEvent._id).lean();
+        assert.equal(ev.approvedCount, 1);
+        assert.equal(ev.waitlistedCount, 0);
+        await assert.rejects(
+          () => checkInService.getEntryPassForRegistration(reg.id),
+          (err) => err.statusCode === 400,
+        );
+      }
+
+      // 22e. a stale attempt's failed webhook cannot overwrite the current attempt
+      {
+        const { reg, order: order1 } = await createPaidRegistration("wave2-stale@example.com");
+        await Payment.findByIdAndUpdate(order1.paymentId, { status: "failed" });
+        const order2 = await (
+          await fetch(`${baseUrl}/registrations/${reg.id}/payment/order`, {
+            method: "POST",
+            headers: { "x-registration-token": reg.accessToken },
+          })
+        ).json();
+        assert.notEqual(order2.paymentId, order1.paymentId);
+        assert.equal(String((await Registration.findById(reg.id)).paymentId), String(order2.paymentId));
+
+        const outcome = await applyEvent({
+          eventType: "payment.failed",
+          targetStatus: "failed",
+          providerOrderId: order1.orderId,
+          providerPaymentId: "pay_wave2_stale_failed",
+          amountMinor: 15000,
+          failureCode: "BAD_REQUEST_ERROR",
+          failureMessageSafe: "stale failure",
+        });
+
+        assert.equal(outcome.outcome, "processed");
+        const regAfter = await Registration.findById(reg.id);
+        assert.equal(String(regAfter.paymentId), String(order2.paymentId));
+        assert.equal(regAfter.paymentState, "pending");
+      }
+
+      // 22f. concurrent order creation yields exactly one attempt and one order
+      {
+        const reg = await registerParticipant("wave2-concurrent@example.com");
+        const requestOrder = () =>
+          fetch(`${baseUrl}/registrations/${reg.id}/payment/order`, {
+            method: "POST",
+            headers: { "x-registration-token": reg.accessToken },
+          }).then(async (res) => ({ status: res.status, body: await res.json() }));
+
+        const [first, second] = await Promise.all([requestOrder(), requestOrder()]);
+        assert.ok([200, 201].includes(first.status));
+        assert.ok([200, 201].includes(second.status));
+        assert.equal(first.body.orderId, second.body.orderId);
+        assert.equal(await Payment.countDocuments({ registrationId: reg.id }), 1);
+      }
+
+      // 22g. a captured payment ID on the same order replaces a stale stored ID
+      {
+        const { reg, order } = await createPaidRegistration("wave2-multi-payid@example.com");
+        await Payment.findByIdAndUpdate(order.paymentId, {
+          status: "checkout_started",
+          providerPaymentId: "pay_wave2_stale_id",
+        });
+        gateway.seedPayment({
+          id: "pay_wave2_stale_id",
+          order_id: order.orderId,
+          amount: 15000,
+          currency: "INR",
+          status: "failed",
+        });
+        gateway.seedPayment({
+          id: "pay_wave2_captured_id",
+          order_id: order.orderId,
+          amount: 15000,
+          currency: "INR",
+          status: "captured",
+          captured: true,
+          notes: {
+            registrationId: reg.id,
+            eventId: paidEvent._id.toString(),
+            clubId: clubA._id.toString(),
+          },
+        });
+
+        const outcome = await paymentReconciliationService.reconcilePayment({
+          paymentId: order.paymentId,
+          reason: "Regression: multiple payment IDs on one order",
+        });
+
+        assert.equal(outcome.outcome, "processed");
+        const refreshed = await Payment.findById(order.paymentId);
+        assert.equal(refreshed.providerPaymentId, "pay_wave2_captured_id");
+        assert.equal(refreshed.status, "captured");
+        assert.equal((await Registration.findById(reg.id)).paymentState, "paid");
+      }
+
+      // 22h. dispute-won resolves the dispute and restores the captured state
+      {
+        const { reg, order } = await createPaidRegistration("wave2-dispute-won@example.com");
+        const payId = "pay_wave2_dispute_won";
+        await Payment.findByIdAndUpdate(order.paymentId, {
+          status: "disputed",
+          disputeId: "disp_won_wave2",
+          disputeReasonSafe: "fraudulent",
+          providerPaymentId: payId,
+        });
+        await Registration.findByIdAndUpdate(reg.id, {
+          paymentState: "disputed",
+          paymentId: order.paymentId,
+        });
+
+        const [disputeWonEvent] = mockProvider.normalizeEvent({
+          provider: "razorpay",
+          providerEventId: "evt_wave2_dispute_won",
+          eventType: "payment.dispute.won",
+          payload: {
+            event: "payment.dispute.won",
+            payload: {
+              dispute: {
+                entity: {
+                  id: "disp_won_wave2",
+                  payment_id: payId,
+                  amount: 15000,
+                  currency: "INR",
+                  status: "won",
+                },
+              },
+              payment: {
+                entity: {
+                  id: payId,
+                  order_id: order.orderId,
+                  amount: 15000,
+                  currency: "INR",
+                  status: "captured",
+                },
+              },
+            },
+          },
+        });
+        assert.equal(disputeWonEvent.targetStatus, "captured");
+        assert.equal(disputeWonEvent.disputeResolved, true);
+
+        const outcome = await paymentService.applyProviderEventToPayment({
+          provider: mockProvider,
+          normalizedEvent: disputeWonEvent,
+          source: "regression_test",
+          performedBy: "regression_test",
+        });
+
+        assert.equal(outcome.outcome, "processed");
+        const refreshed = await Payment.findById(order.paymentId);
+        assert.equal(refreshed.status, "captured");
+        assert.equal(refreshed.disputeId, null);
+        assert.equal((await Registration.findById(reg.id)).paymentState, "paid");
+      }
+
+      // 22i. dead-letter webhook replay is club-scoped and requeues the event
+      {
+        const deadLetter = await WebhookEvent.create({
+          provider: "razorpay",
+          providerEventId: "evt_wave2_dead_letter",
+          eventType: "payment.captured",
+          signatureVerified: true,
+          payloadHash: "wave2-hash",
+          payloadRedacted: {},
+          status: "dead_letter",
+          attempts: 3,
+          maxAttempts: 3,
+          clubId: clubA._id,
+          nextAttemptAt: new Date(Date.now() - 1000),
+        });
+
+        const crossClubReplay = await fetch(
+          `${baseUrl}/admin/payments/webhooks/${deadLetter._id}/replay`,
+          {
+            method: "POST",
+            headers: { Authorization: `Bearer ${adminTokenB}` },
+          },
+        );
+        assert.equal(crossClubReplay.status, 403);
+
+        const replayRes = await fetch(
+          `${baseUrl}/admin/payments/webhooks/${deadLetter._id}/replay`,
+          {
+            method: "POST",
+            headers: { Authorization: `Bearer ${adminTokenA}` },
+          },
+        );
+        assert.equal(replayRes.status, 200);
+        assert.equal((await replayRes.json()).status, "received");
+        assert.equal((await WebhookEvent.findById(deadLetter._id)).attempts, 0);
+
+        await webhookWorker.drain();
+        assert.equal((await WebhookEvent.findById(deadLetter._id)).status, "ignored");
       }
     });
   } finally {

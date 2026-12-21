@@ -11,6 +11,7 @@ import {
   getReconciliationQueue,
   reconcilePayment,
   refundPayment,
+  replayWebhookEvent,
 } from "../controllers/payment.controller.js";
 
 const router = Router();
@@ -51,6 +52,7 @@ router.get(
 
 // Admin payment reconciliation & refund endpoints (club-admin scoped)
 router.get("/admin/payments/reconciliation-queue", requireClub, getReconciliationQueue);
+router.post("/admin/payments/webhooks/:id/replay", requireClub, replayWebhookEvent);
 router.post("/admin/payments/:id/reconcile", requireClub, reconcilePayment);
 router.post("/admin/payments/:id/refund", requireClub, refundPayment);
 

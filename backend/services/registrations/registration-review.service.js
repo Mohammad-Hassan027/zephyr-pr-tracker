@@ -1,4 +1,5 @@
 import registrationRepository from "../../repositories/registration.repository.js";
+import Payment from "../../models/Payment.js";
 import { canReviewRegistration, getReviewerCode } from "../../policies/registration.policy.js";
 import { withTransaction } from "../../utils/transaction.js";
 import { AppError, ConflictError, ForbiddenError, NotFoundError } from "../../utils/errors.js";
@@ -58,6 +59,46 @@ function buildStatusPayload(reg, extra = {}) {
     history: reg.history || [],
     ...extra,
   };
+}
+
+/**
+ * Marks the captured payment behind a finalized registration for refund
+ * reconciliation. Rejecting/cancelling a paid registration must never leave a
+ * captured payment looking settled with no follow-up.
+ */
+async function flagCapturedPaymentForRefund(reg, reason, session = null) {
+  if (!reg || !["paid", "manual_review"].includes(reg.paymentState)) {
+    return null;
+  }
+
+  const query = reg.paymentId
+    ? Payment.findById(reg.paymentId)
+    : Payment.findOne({
+        registrationId: reg._id,
+        status: { $in: ["captured", "partially_refunded"] },
+      }).sort({ attemptNumber: -1 });
+  if (session) query.session(session);
+
+  const payment = await query;
+  if (!payment) return null;
+  if (["refunded", "reconciliation_required", "disputed"].includes(payment.status)) {
+    return payment;
+  }
+
+  const previousStatus = payment.status;
+  payment.status = "reconciliation_required";
+  payment.reconciliationReasonSafe = reason;
+  payment.auditHistory.push({
+    action: "refund_required_after_registration_finalized",
+    fromStatus: previousStatus,
+    toStatus: "reconciliation_required",
+    performedBy: "system",
+    source: "registration_review",
+    note: reason,
+    timestamp: new Date(),
+  });
+  await payment.save({ session });
+  return payment;
 }
 
 function dispatchPromotionNotifications(promotedRegistrations = []) {
@@ -305,6 +346,21 @@ export const registrationReviewService = {
         note: reg.rejectionReason,
         timestamp: new Date(),
       });
+
+      const flaggedPayment = await flagCapturedPaymentForRefund(
+        reg,
+        "Registration rejected after payment capture; refund required",
+        session,
+      );
+      if (flaggedPayment) {
+        reg.history.push({
+          action: "refund_required",
+          status: reg.status,
+          performedBy: reviewerCode,
+          note: "Captured payment flagged for refund reconciliation",
+          timestamp: new Date(),
+        });
+      }
 
       await reg.save({ session });
 
@@ -631,6 +687,21 @@ export const registrationReviewService = {
             timestamp: new Date(),
           });
 
+          const flaggedPayment = await flagCapturedPaymentForRefund(
+            reg,
+            "Registration rejected after payment capture; refund required",
+            session,
+          );
+          if (flaggedPayment) {
+            reg.history.push({
+              action: "refund_required",
+              status: reg.status,
+              performedBy: reviewerCode,
+              note: "Captured payment flagged for refund reconciliation",
+              timestamp: new Date(),
+            });
+          }
+
           await reg.save({ session });
 
           const eventId = reg.event?._id || reg.event;
@@ -946,6 +1017,21 @@ export const registrationReviewService = {
         note: reg.cancellationReason,
         timestamp: new Date(),
       });
+
+      const flaggedPayment = await flagCapturedPaymentForRefund(
+        reg,
+        "Registration cancelled after payment capture; refund required",
+        session,
+      );
+      if (flaggedPayment) {
+        reg.history.push({
+          action: "refund_required",
+          status: reg.status,
+          performedBy: actor,
+          note: "Captured payment flagged for refund reconciliation",
+          timestamp: new Date(),
+        });
+      }
 
       await reg.save({ session });
 

@@ -25,6 +25,7 @@ import {
   approveRegistrationAtomically,
   dispatchRegistrationApproval,
 } from "../registrations/registration-approval.service.js";
+import registrationReviewService from "../registrations/registration-review.service.js";
 import { emailService } from "../email/email.service.js";
 import { razorpayProvider } from "./razorpay.provider.js";
 import {
@@ -163,6 +164,42 @@ function buildStatusEmitterPayload(reg, payment = null) {
   };
 }
 
+function buildReusedOrderResponse({ reg, event, payment, publicConfig, provider }) {
+  return {
+    ok: true,
+    reused: true,
+    paymentId: String(payment._id),
+    registrationId: String(reg._id),
+    provider: provider.name,
+    keyId: publicConfig.keyId,
+    mode: publicConfig.mode,
+    orderId: payment.providerOrderId,
+    amountMinor: payment.amountMinor,
+    amountMajor: fromMinorUnits(payment.amountMinor),
+    currency: payment.currency,
+    receipt: payment.receipt,
+    status: payment.status,
+    paymentState: reg.paymentState || "pending",
+    checkout: {
+      name: reg.club?.name || "Zephyr Event",
+      description: event.name,
+      order_id: payment.providerOrderId,
+      amount: payment.amountMinor,
+      currency: payment.currency,
+      prefill: {
+        name: reg.studentName,
+        email: reg.studentEmail,
+        contact: reg.studentPhone || "",
+      },
+      notes: {
+        registrationId: String(reg._id),
+        eventId: String(event._id),
+        clubId: String(event.club),
+      },
+    },
+  };
+}
+
 export async function dispatchPostCommitPaymentEffects(effects) {
   if (!effects || !effects.registration) return;
 
@@ -207,6 +244,12 @@ export async function dispatchPostCommitPaymentEffects(effects) {
         payment,
         reason,
         { providerEventId, refundId, disputeId },
+      );
+    }
+
+    if (Array.isArray(effects.promotedRegistrations) && effects.promotedRegistrations.length > 0) {
+      await registrationReviewService.notifyPromotedRegistrations(
+        effects.promotedRegistrations,
       );
     }
   } catch (err) {
@@ -333,48 +376,32 @@ export const paymentService = {
         providerOrderId: activeCheckoutAttempt.providerOrderId,
       });
 
-      return {
-        ok: true,
-        reused: true,
-        paymentId: String(activeCheckoutAttempt._id),
-        registrationId: String(reg._id),
-        provider: provider.name,
-        keyId: publicConfig.keyId,
-        mode: publicConfig.mode,
-        orderId: activeCheckoutAttempt.providerOrderId,
-        amountMinor: activeCheckoutAttempt.amountMinor,
-        amountMajor: fromMinorUnits(activeCheckoutAttempt.amountMinor),
-        currency: activeCheckoutAttempt.currency,
-        receipt: activeCheckoutAttempt.receipt,
-        status: activeCheckoutAttempt.status,
-        paymentState: reg.paymentState || "pending",
-        checkout: {
-          name: reg.club?.name || "Zephyr Event",
-          description: event.name,
-          order_id: activeCheckoutAttempt.providerOrderId,
-          amount: activeCheckoutAttempt.amountMinor,
-          currency: activeCheckoutAttempt.currency,
-          prefill: {
-            name: reg.studentName,
-            email: reg.studentEmail,
-            contact: reg.studentPhone || "",
-          },
-          notes: {
-            registrationId: String(reg._id),
-            eventId: String(event._id),
-            clubId: String(event.club),
-          },
-        },
-      };
+      return buildReusedOrderResponse({
+        reg,
+        event,
+        payment: activeCheckoutAttempt,
+        publicConfig,
+        provider,
+      });
     }
 
-    // Cancel any stale created/checkout_started attempt with an outdated amount
+    // Cancel stale attempts: outdated amount/currency, or an abandoned
+    // in-flight create (no provider order after a short lease) that would
+    // otherwise block new orders forever.
     for (const stale of existingAttempts) {
-      if (isActivePaymentAttemptStatus(stale.status)) {
+      const isOutdated =
+        stale.providerOrderId &&
+        (stale.amountMinor !== amountMinor || stale.currency !== currency);
+      const ageMs = stale.updatedAt
+        ? Date.now() - new Date(stale.updatedAt).getTime()
+        : Number.POSITIVE_INFINITY;
+      const isAbandoned = !stale.providerOrderId && ageMs > 30_000;
+      if (isActivePaymentAttemptStatus(stale.status) && (isOutdated || isAbandoned)) {
+        const previousStatus = stale.status;
         stale.status = "cancelled";
         stale.auditHistory.push({
           action: "attempt_superseded",
-          fromStatus: stale.status,
+          fromStatus: previousStatus,
           toStatus: "cancelled",
           performedBy: auth ? getReviewerCode(auth) : "participant",
           source: "order_creation",
@@ -390,31 +417,68 @@ export const paymentService = {
     const idempotencyKey = `pay_${String(reg._id)}_a${nextAttemptNumber}_${crypto.randomUUID()}`;
     const receipt = `zeph_${String(reg._id).slice(-10)}_${nextAttemptNumber}`;
 
-    let payment = await Payment.create({
-      registrationId: reg._id,
-      clubId: event.club,
-      eventId: event._id,
-      provider: provider.name,
-      status: "created",
-      amountMinor,
-      currency,
-      receipt,
-      idempotencyKey,
-      attemptNumber: nextAttemptNumber,
-      metadataVersion: 1,
-      auditHistory: [
-        {
-          action: "payment_attempt_created",
-          fromStatus: null,
-          toStatus: "created",
-          performedBy: auth ? getReviewerCode(auth) : "participant",
-          source: "api",
-          note: `Attempt #${nextAttemptNumber} initialized`,
-          correlationId,
-          timestamp: new Date(),
-        },
-      ],
-    });
+    let payment;
+    try {
+      payment = await Payment.create({
+        registrationId: reg._id,
+        clubId: event.club,
+        eventId: event._id,
+        provider: provider.name,
+        status: "created",
+        amountMinor,
+        currency,
+        receipt,
+        idempotencyKey,
+        attemptNumber: nextAttemptNumber,
+        metadataVersion: 1,
+        auditHistory: [
+          {
+            action: "payment_attempt_created",
+            fromStatus: null,
+            toStatus: "created",
+            performedBy: auth ? getReviewerCode(auth) : "participant",
+            source: "api",
+            note: `Attempt #${nextAttemptNumber} initialized`,
+            correlationId,
+            timestamp: new Date(),
+          },
+        ],
+      });
+    } catch (createErr) {
+      if (createErr?.code !== 11000) throw createErr;
+
+      // Another request won the in-flight attempt race. Wait briefly for its
+      // provider order to exist, then reuse it instead of opening a second one.
+      for (let waitAttempt = 0; waitAttempt < 10; waitAttempt++) {
+        const winner = await Payment.findOne({
+          registrationId: reg._id,
+          provider: provider.name,
+          status: { $in: ["created", "checkout_started", "authorized"] },
+        }).sort({ attemptNumber: -1 });
+
+        if (winner?.providerOrderId) {
+          logPaymentEvent("info", "payment_order_reused_after_race", {
+            correlationId,
+            registrationId: String(reg._id),
+            paymentId: String(winner._id),
+            providerOrderId: winner.providerOrderId,
+          });
+          return buildReusedOrderResponse({
+            reg,
+            event,
+            payment: winner,
+            publicConfig,
+            provider,
+          });
+        }
+        await new Promise((resolve) => setTimeout(resolve, 200));
+      }
+
+      throw new ConflictError(
+        "A payment order is already being created for this registration",
+        { code: "PAYMENT_ORDER_IN_PROGRESS" },
+      );
+    }
 
     let createdOrder;
     try {
@@ -992,8 +1056,19 @@ export const paymentService = {
       mismatchReasons.push("Metadata clubId mismatch");
     }
 
-    if (targetStatus === "captured" && reg.status === "cancelled") {
-      mismatchReasons.push("Payment captured for an already cancelled registration");
+    if (targetStatus === "captured" && ["cancelled", "rejected"].includes(reg.status)) {
+      emitPaymentAlert("CAPTURE_ON_FINALIZED_REGISTRATION", {
+        correlationId,
+        source,
+        webhookEventId,
+        paymentId: String(payment._id),
+        registrationId: String(payment.registrationId),
+        clubId: String(payment.clubId),
+        registrationStatus: reg.status,
+      });
+      mismatchReasons.push(
+        `Payment captured for a ${reg.status} registration`,
+      );
     }
 
     if (mismatchReasons.length > 0) {
@@ -1053,6 +1128,17 @@ export const paymentService = {
     }
 
     // 6. Monotonic transition & out-of-order downgrade protection
+    if (
+      payment.status === "disputed" &&
+      payment.disputeId &&
+      targetStatus === "captured" &&
+      !normalizedEvent.disputeResolved
+    ) {
+      // Reconciliation must not erase an open dispute just because the
+      // provider's payment entity still reports "captured".
+      targetStatus = "disputed";
+    }
+
     let refundTotals = null;
     if (targetStatus === "refunded" || targetStatus === "partially_refunded") {
       const refundAlreadyRecorded = Boolean(
@@ -1097,6 +1183,75 @@ export const paymentService = {
     }
 
     if (!canTransitionPaymentStatus(payment.status, targetStatus)) {
+      const previousStatus = payment.status;
+
+      if (targetStatus === "captured") {
+        // A provider capture is authoritative even if the local state machine
+        // says otherwise (e.g. a failed attempt later captured on the same
+        // order). Never drop it silently.
+        emitPaymentAlert("CAPTURE_AFTER_ILLEGAL_STATE", {
+          correlationId,
+          source,
+          webhookEventId,
+          paymentId: String(payment._id),
+          registrationId: String(payment.registrationId),
+          clubId: String(payment.clubId),
+          fromStatus: previousStatus,
+        });
+
+        payment.status = "reconciliation_required";
+        payment.reconciliationReasonSafe =
+          `Capture received while payment was '${previousStatus}'`;
+        payment.lastProviderSyncAt = new Date();
+        payment.lastWebhookEventId = webhookEventId || payment.lastWebhookEventId;
+        payment.auditHistory.push({
+          action: "capture_after_illegal_state",
+          fromStatus: previousStatus,
+          toStatus: "reconciliation_required",
+          performedBy,
+          source,
+          note: payment.reconciliationReasonSafe,
+          correlationId,
+          providerEventId: webhookEventId,
+          timestamp: new Date(),
+        });
+        await payment.save({ session });
+
+        if (!["paid", "refunded", "disputed"].includes(reg.paymentState)) {
+          reg.paymentState = "manual_review";
+        }
+        if (!Array.isArray(reg.history)) reg.history = [];
+        reg.history.push({
+          action: "payment_reconciliation_required",
+          status: reg.status,
+          performedBy,
+          note: payment.reconciliationReasonSafe,
+          timestamp: new Date(),
+        });
+        await reg.save({ session });
+
+        return {
+          outcome: "reconciliation_required",
+          reason: "CAPTURE_AFTER_ILLEGAL_STATE",
+          payment,
+          registration: reg,
+          emailEffect: null,
+        };
+      }
+
+      payment.auditHistory.push({
+        action: "ignored_illegal_transition",
+        fromStatus: previousStatus,
+        toStatus: targetStatus,
+        performedBy,
+        source,
+        note: `Ignored illegal transition '${previousStatus}' -> '${targetStatus}'`,
+        correlationId,
+        providerEventId: webhookEventId,
+        timestamp: new Date(),
+      });
+      await payment.save({ session });
+
       return {
         outcome: "ignored_illegal_transition",
         payment,
@@ -1163,7 +1318,9 @@ export const paymentService = {
     const previousStatus = payment.status;
     payment.status = targetStatus;
     payment.providerStatus = effectiveProviderStatus;
-    if (effectivePaymentId && !payment.providerPaymentId) {
+    if (effectivePaymentId) {
+      // Keep the stored provider payment ID aligned with the authoritative
+      // snapshot so later refunds target the captured payment, not a stale one.
       payment.providerPaymentId = effectivePaymentId;
     }
     payment.lastProviderSyncAt = new Date();
@@ -1171,17 +1328,25 @@ export const paymentService = {
 
     let emailEffect = null;
 
+    // A stale attempt (an older Payment than the one currently linked to the
+    // registration) may never overwrite registration-level payment state.
+    const isCurrentAttempt =
+      !reg.paymentId || String(reg.paymentId) === String(payment._id);
+    const eventId = reg.event?._id || reg.event;
+
     if (targetStatus === "authorized") {
-      reg.paymentId = payment._id;
-      if (reg.paymentState !== "paid") {
-        reg.paymentState = "pending";
+      if (isCurrentAttempt) {
+        reg.paymentId = payment._id;
+        if (reg.paymentState !== "paid") {
+          reg.paymentState = "pending";
+        }
       }
       if (!Array.isArray(reg.history)) reg.history = [];
       reg.history.push({
         action: "payment_authorized",
         status: reg.status,
         performedBy,
-        note: `Payment ${effectivePaymentId || ""} authorized; awaiting capture`,
+        note: `Payment ${effectivePaymentId || ""} authorized; awaiting capture${isCurrentAttempt ? "" : " (stale attempt)"}`,
         timestamp: new Date(),
       });
     } else if (targetStatus === "captured") {
@@ -1191,6 +1356,11 @@ export const paymentService = {
       payment.reconciliationReasonSafe = null;
       payment.failureCode = null;
       payment.failureMessageSafe = null;
+      if (normalizedEvent.disputeResolved) {
+        // Explicit dispute resolution (won/closed) clears the open dispute so
+        // reconciliation may restore the captured state.
+        payment.disputeId = null;
+      }
 
       reg.paymentId = payment._id;
       reg.paymentState = "paid";
@@ -1246,7 +1416,7 @@ export const paymentService = {
         "Payment failed at gateway",
       );
 
-      if (reg.paymentState !== "paid") {
+      if (reg.paymentState !== "paid" && isCurrentAttempt) {
         reg.paymentId = payment._id;
         reg.paymentState = "failed";
       }
@@ -1274,10 +1444,50 @@ export const paymentService = {
         );
       payment.refundedAt = payment.refundedAt || new Date();
 
-      reg.paymentId = payment._id;
-      reg.paymentState = deriveRegistrationPaymentState(targetStatus);
+      if (isCurrentAttempt) {
+        reg.paymentId = payment._id;
+        reg.paymentState = deriveRegistrationPaymentState(targetStatus);
+      }
+
+      const wasApproved = reg.status === "approved";
+      const wasWaitlisted = reg.status === "waitlisted";
+      const wasHeld = Boolean(reg.seatReservedAt) && !wasApproved;
+      let promotedRegistrations = [];
+
+      if (
+        isCurrentAttempt &&
+        refundTotals?.isFullRefund &&
+        !["cancelled", "rejected"].includes(reg.status)
+      ) {
+        if (wasWaitlisted && eventId) {
+          await registrationRepository.decrementEventWaitlist(eventId, session);
+        }
+        reg.seatReservedAt = null;
+        reg.status = "cancelled";
+        reg.cancelledAt = new Date();
+        reg.cancellationReason = "Payment refunded";
+
+        if ((wasApproved || wasHeld) && eventId) {
+          await registrationRepository.releaseEventCapacity(eventId, session);
+          promotedRegistrations =
+            await registrationReviewService.promoteWaitlistSlots(eventId, {
+              maxPromotions: 1,
+              session,
+              performedBy: "PAYMENT_REFUND",
+            });
+        }
+      }
 
       if (!Array.isArray(reg.history)) reg.history = [];
+      if (promotedRegistrations.length > 0) {
+        reg.history.push({
+          action: "cancelled",
+          status: "cancelled",
+          performedBy,
+          note: "Registration cancelled after full payment refund",
+          timestamp: new Date(),
+        });
+      }
       reg.history.push({
         action:
           targetStatus === "refunded"
@@ -1285,7 +1495,7 @@ export const paymentService = {
             : "payment_partially_refunded",
         status: reg.status,
         performedBy,
-        note: `Payment ${targetStatus.replace(/_/g, " ")} (${normalizedEvent.refundId || effectivePaymentId || ""})`,
+        note: `Payment ${targetStatus.replace(/_/g, " ")} (${normalizedEvent.refundId || effectivePaymentId || ""})${isCurrentAttempt ? "" : " (stale attempt)"}`,
         timestamp: new Date(),
       });
 
@@ -1296,6 +1506,7 @@ export const paymentService = {
         reason: normalizedEvent.note || "Refund processed",
         providerEventId: webhookEventId || null,
         refundId: normalizedEvent.refundId || null,
+        promotedRegistrations,
       };
     } else if (targetStatus === "disputed") {
       payment.disputeId = normalizedEvent.disputeId || payment.disputeId;
@@ -1303,8 +1514,10 @@ export const paymentService = {
         normalizedEvent.disputeReasonSafe ||
         payment.disputeReasonSafe ||
         "Payment disputed";
-      reg.paymentId = payment._id;
-      reg.paymentState = "disputed";
+      if (isCurrentAttempt) {
+        reg.paymentId = payment._id;
+        reg.paymentState = "disputed";
+      }
 
       if (!Array.isArray(reg.history)) reg.history = [];
       reg.history.push({
@@ -1323,6 +1536,24 @@ export const paymentService = {
         providerEventId: webhookEventId || null,
         disputeId: payment.disputeId || normalizedEvent.disputeId || null,
       };
+    } else if (targetStatus === "reconciliation_required") {
+      if (
+        isCurrentAttempt &&
+        !["paid", "refunded", "disputed"].includes(reg.paymentState)
+      ) {
+        reg.paymentState = "manual_review";
+      }
+      if (!Array.isArray(reg.history)) reg.history = [];
+      reg.history.push({
+        action: "payment_reconciliation_required",
+        status: reg.status,
+        performedBy,
+        note:
+          normalizedEvent.disputeReasonSafe ||
+          payment.reconciliationReasonSafe ||
+          "Manual reconciliation required",
+        timestamp: new Date(),
+      });
     }
 
     payment.auditHistory.push({
@@ -1419,6 +1650,27 @@ export const paymentService = {
 
     const provider = getPaymentProvider(existing.provider);
     const actor = getReviewerCode(auth);
+
+    // Never refund a provider payment ID that no longer matches the
+    // authoritative gateway record (e.g. a different payment captured later
+    // on the same order).
+    if (typeof provider.fetchPayment === "function") {
+      const snapshot = await provider.fetchPayment(existing.providerPaymentId);
+      const authoritativePaymentId = snapshot?.providerPaymentId;
+      if (
+        authoritativePaymentId &&
+        String(authoritativePaymentId) !== String(existing.providerPaymentId)
+      ) {
+        throw new ConflictError(
+          "Provider payment ID no longer matches the stored payment; reconcile before refunding",
+          {
+            code: "PAYMENT_ID_MISMATCH",
+            storedPaymentId: existing.providerPaymentId,
+            providerPaymentId: authoritativePaymentId,
+          },
+        );
+      }
+    }
 
     const providerRefund = await provider.refund({
       providerPaymentId: existing.providerPaymentId,

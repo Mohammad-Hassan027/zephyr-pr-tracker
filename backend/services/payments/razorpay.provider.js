@@ -610,7 +610,8 @@ export class RazorpayProvider extends PaymentProvider {
           },
         ];
       }
-      case "refund.created": {
+      case "refund.created":
+      case "refund.processed": {
         if (!refundEntity && !paymentEntity) return [];
         const refundAmountMinor = Number(refundEntity?.amount ?? 0);
         const totalPaymentAmount = Number(paymentEntity?.amount ?? 0);
@@ -689,6 +690,57 @@ export class RazorpayProvider extends PaymentProvider {
             disputeReasonSafe: sanitizeFailureMessage(
               disputeEntity?.reason_code || disputeEntity?.phase,
               "Payment disputed by cardholder/bank",
+            ),
+            occurredAt,
+            requiresAuthoritativeFetch: false,
+          },
+        ];
+      }
+      case "payment.dispute.won":
+      case "payment.dispute.closed": {
+        if (!disputeEntity && !paymentEntity) return [];
+        return [
+          {
+            eventType,
+            provider: "razorpay",
+            providerEventId,
+            providerOrderId: paymentEntity?.order_id || null,
+            providerPaymentId: disputeEntity?.payment_id || paymentEntity?.id || null,
+            disputeId: disputeEntity?.id || null,
+            providerStatus: disputeEntity?.status || "won",
+            targetStatus: "captured",
+            disputeResolved: true,
+            amountMinor: Number(disputeEntity?.amount ?? paymentEntity?.amount ?? 0),
+            currency: String(
+              disputeEntity?.currency || paymentEntity?.currency || "INR",
+            ).toUpperCase(),
+            notes: paymentEntity?.notes || {},
+            occurredAt,
+            requiresAuthoritativeFetch: false,
+          },
+        ];
+      }
+      case "payment.dispute.lost": {
+        if (!disputeEntity && !paymentEntity) return [];
+        return [
+          {
+            eventType,
+            provider: "razorpay",
+            providerEventId,
+            providerOrderId: paymentEntity?.order_id || null,
+            providerPaymentId: disputeEntity?.payment_id || paymentEntity?.id || null,
+            disputeId: disputeEntity?.id || null,
+            providerStatus: disputeEntity?.status || "lost",
+            targetStatus: "reconciliation_required",
+            disputeResolved: true,
+            amountMinor: Number(disputeEntity?.amount ?? paymentEntity?.amount ?? 0),
+            currency: String(
+              disputeEntity?.currency || paymentEntity?.currency || "INR",
+            ).toUpperCase(),
+            notes: paymentEntity?.notes || {},
+            disputeReasonSafe: sanitizeFailureMessage(
+              disputeEntity?.reason_code || disputeEntity?.phase,
+              "Payment dispute lost; manual reconciliation required",
             ),
             occurredAt,
             requiresAuthoritativeFetch: false,

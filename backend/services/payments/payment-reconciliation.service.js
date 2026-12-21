@@ -31,17 +31,21 @@ function selectAuthoritativeOrderPayment(orderPayments = [], preferredPaymentId 
   if (!Array.isArray(orderPayments) || orderPayments.length === 0) {
     return null;
   }
+  const settledStatuses = ["captured", "partially_refunded", "refunded", "disputed"];
   if (preferredPaymentId) {
     const matched = orderPayments.find(
       (p) => p.providerPaymentId === preferredPaymentId,
     );
-    if (matched) return matched;
+    // Only honor the stored ID when it reflects a settled payment; a failed or
+    // abandoned attempt must not hide a captured payment on the same order.
+    if (matched && settledStatuses.includes(matched.status)) return matched;
   }
 
   const priority = [
     "refunded",
     "partially_refunded",
     "captured",
+    "disputed",
     "authorized",
     "failed",
     "checkout_started",
@@ -110,14 +114,30 @@ export const paymentReconciliationService = {
 
     if (payment.providerOrderId) {
       orderSnapshot = await provider.fetchOrder(payment.providerOrderId);
-      if (!paymentSnapshot) {
+      const storedSnapshotStatus = paymentSnapshot?.status;
+      const hasSettledSnapshot = [
+        "captured",
+        "refunded",
+        "partially_refunded",
+        "disputed",
+      ].includes(storedSnapshotStatus);
+      // The stored payment ID may point at a failed attempt while another
+      // payment on the same order was captured. Trust the order payments in
+      // that case instead of ignoring the capture.
+      if (
+        !hasSettledSnapshot &&
+        typeof provider.fetchOrderPayments === "function"
+      ) {
         const orderPayments = await provider.fetchOrderPayments(
           payment.providerOrderId,
         );
-        paymentSnapshot = selectAuthoritativeOrderPayment(
+        const authoritative = selectAuthoritativeOrderPayment(
           orderPayments,
           payment.providerPaymentId,
         );
+        if (authoritative) {
+          paymentSnapshot = authoritative;
+        }
       }
     }
 

@@ -111,6 +111,23 @@ paymentSchema.index(
 
 paymentSchema.index({ idempotencyKey: 1 }, { unique: true });
 paymentSchema.index({ registrationId: 1, attemptNumber: 1 }, { unique: true });
+// At most one in-flight payment attempt per registration. Concurrent order
+// creation loses the insert race and reuses the winner's order instead of
+// opening a second Razorpay order.
+paymentSchema.index(
+  { registrationId: 1 },
+  {
+    name: "uniq_active_attempt_per_registration",
+    unique: true,
+    partialFilterExpression: {
+      $or: [
+        { status: "created" },
+        { status: "checkout_started" },
+        { status: "authorized" },
+      ],
+    },
+  },
+);
 paymentSchema.index({ registrationId: 1, status: 1, createdAt: -1 });
 paymentSchema.index({ clubId: 1, status: 1, updatedAt: -1 });
 paymentSchema.index({ status: 1, updatedAt: 1 });
