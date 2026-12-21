@@ -1,7 +1,8 @@
 import { Router } from "express";
-import { registrationLimiter } from "../middleware/security.js";
+import { registrationLimiter, checkDuplicateLimiter } from "../middleware/security.js";
 import { requireClub, requireClubOrPRMember } from "../utils/auth.js";
 import { optionalAuthenticate } from "../middleware/authenticate.js";
+import { validateRegistrationSubmission } from "../validators/registration.validators.js";
 
 // Controllers
 import {
@@ -56,8 +57,8 @@ router.post("/check-in/confirm", requireClubOrPRMember, confirmCheckIn);
 router.get("/check-in/lookup", requireClubOrPRMember, lookupAttendees);
 
 // Public Registration Submissions & Lookups
-router.post("/", registrationLimiter, createRegistration);
-router.post("/check-duplicate", checkDuplicate);
+router.post("/", registrationLimiter, validateRegistrationSubmission, createRegistration);
+router.post("/check-duplicate", checkDuplicateLimiter, optionalAuthenticate, checkDuplicate);
 router.post("/lookup", lookupRegistrations);
 router.post("/:id/cancel", cancelMyRegistration);
 

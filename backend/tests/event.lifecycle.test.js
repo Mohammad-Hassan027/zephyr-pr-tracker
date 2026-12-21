@@ -949,4 +949,107 @@ describe("Event Lifecycle & Expiration Suite", () => {
     );
     assert.equal(archivedEventRes.status, 404);
   });
+
+  it("14. Mixed-case email submission is stored normalized and found by lowercase lookup", async () => {
+    const createRes = await fetch(`${baseUrl}/registrations`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        studentName: "Mixed Case Participant",
+        studentEmail: "  Mixed.Case@Example.COM ",
+        studentPhone: "9876543212",
+        college: "MIT",
+        clubSlug: "alpha-tech",
+        eventSlug: "alpha-hackathon",
+      }),
+    });
+    assert.equal(createRes.status, 201);
+    const created = await createRes.json();
+
+    const stored = await Registration.findById(created.id).lean();
+    assert.equal(stored.studentEmail, "mixed.case@example.com");
+    assert.equal(stored.normalizedEmail, "mixed.case@example.com");
+
+    const dupRes = await fetch(`${baseUrl}/registrations/check-duplicate`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        clubSlug: "alpha-tech",
+        eventSlug: "alpha-hackathon",
+        studentEmail: "mixed.case@example.com",
+      }),
+    });
+    assert.equal(dupRes.status, 200);
+    const dup = await dupRes.json();
+    assert.equal(dup.exists, true);
+    assert.equal("status" in dup, false, "Anonymous duplicate check must not leak status");
+    assert.equal("regNo" in dup, false, "Anonymous duplicate check must not leak regNo");
+
+    const lookupRes = await fetch(`${baseUrl}/registrations/lookup`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-registration-token": created.accessToken,
+      },
+      body: JSON.stringify({ studentEmail: "mixed.case@example.com" }),
+    });
+    assert.equal(lookupRes.status, 200);
+    const lookup = await lookupRes.json();
+    assert.equal(lookup.registrations.length, 1);
+    assert.equal(lookup.registrations[0].studentEmail, "mixed.case@example.com");
+  });
+
+  it("15. Invalid email is rejected by the validator before Mongoose", async () => {
+    const res = await fetch(`${baseUrl}/registrations`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        studentName: "Bad Email",
+        studentEmail: "not-an-email",
+        clubSlug: "alpha-tech",
+        eventSlug: "alpha-hackathon",
+      }),
+    });
+    assert.equal(res.status, 400);
+    const body = await res.json();
+    assert.equal(body.code, "VALIDATION_ERROR");
+    assert.ok(body.details?.studentEmail);
+    assert.equal(await Registration.countDocuments({ studentEmail: "not-an-email" }), 0);
+  });
+
+  it("16. Two concurrent identical submissions produce exactly one registration", async () => {
+    await Registration.init(); // ensure the partial unique index is built
+    const raceEvent = await Event.create({
+      name: "Race Submission Event",
+      slug: "race-submission-event",
+      club: clubA._id,
+      date: new Date(Date.now() + 20 * 24 * 60 * 60 * 1000),
+      status: "open",
+      fee: 0,
+      capacity: 10,
+    });
+    const email = `race-${Date.now()}@example.com`;
+    const submit = () =>
+      fetch(`${baseUrl}/registrations`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          studentName: "Race Participant",
+          studentEmail: email,
+          studentPhone: "9876543213",
+          college: "MIT",
+          clubSlug: "alpha-tech",
+          eventSlug: raceEvent.slug,
+        }),
+      });
+
+    const [first, second] = await Promise.all([submit(), submit()]);
+    const statuses = [first.status, second.status].sort((a, b) => a - b);
+    assert.deepEqual(statuses, [201, 409]);
+    assert.equal(
+      await Registration.countDocuments({ event: raceEvent._id }),
+      1,
+      "Exactly one active registration must exist",
+    );
+  });
 });

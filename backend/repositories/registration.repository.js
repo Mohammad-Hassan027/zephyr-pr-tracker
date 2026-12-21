@@ -196,7 +196,7 @@ export const registrationRepository = {
     if (!eventId || !studentEmail) return null;
     return Registration.findOne({
       event: eventId,
-      studentEmail: String(studentEmail).trim().toLowerCase(),
+      normalizedEmail: String(studentEmail).trim().toLowerCase(),
     });
   },
 

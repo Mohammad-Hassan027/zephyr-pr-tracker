@@ -3,7 +3,7 @@ import mongoose from "mongoose";
 const registrationSchema = new mongoose.Schema(
   {
     studentName: { type: String, required: true },
-    studentEmail: { type: String, required: true },
+    studentEmail: { type: String, required: true, lowercase: true, trim: true },
     studentPhone: { type: String },
     normalizedEmail: { type: String, trim: true, lowercase: true, index: true },
     normalizedPhone: { type: String, trim: true, default: "", index: true },
@@ -171,6 +171,26 @@ const registrationSchema = new mongoose.Schema(
 registrationSchema.index({ event: 1, studentEmail: 1 });
 registrationSchema.index({ event: 1, normalizedEmail: 1 });
 registrationSchema.index({ event: 1, normalizedPhone: 1 });
+
+// Exactly one ACTIVE registration per participant email per event.
+// Cancelled/rejected rows are excluded so a participant can re-register after
+// a cancellation or rejection; they are not indexed while inactive.
+registrationSchema.index(
+  { event: 1, normalizedEmail: 1 },
+  {
+    name: "uniq_event_normalized_email_active",
+    unique: true,
+    partialFilterExpression: {
+      normalizedEmail: { $exists: true },
+      $or: [
+        { status: "pending" },
+        { status: "waitlisted" },
+        { status: "approved" },
+        { status: "needs_correction" },
+      ],
+    },
+  },
+);
 
 // Compound Indexes for Scalable Querying & Concurrency
 // 1. Pending queue queries sorted by submission timestamp

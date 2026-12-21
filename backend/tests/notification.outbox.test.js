@@ -30,6 +30,7 @@ test("Durable MongoDB Notification Outbox & Worker Suite", async (t) => {
       replSet: { count: 1, storageEngine: "wiredTiger" },
     });
     await mongoose.connect(replSet.getUri());
+    await Promise.all(Object.values(mongoose.models).map((model) => model.init()));
 
     mockProvider = new MockProvider();
     emailService.setProvider(mockProvider);

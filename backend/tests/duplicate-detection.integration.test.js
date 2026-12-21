@@ -54,6 +54,13 @@ async function runDuplicateDetectionIntegrationTests() {
     const initial = await createRegistration(paidEvent, club);
     assert.equal(initial.status, "pending");
 
+    // The active unique index allows only one live registration per email and
+    // event, so retire the first attempt before exercising duplicate flagging.
+    await Registration.updateOne(
+      { _id: initial.id },
+      { $set: { status: "cancelled" } },
+    );
+
     const duplicate = await createRegistration(paidEvent, club, {
       studentEmail: "  ALICE@example.COM ",
       studentPhone: "+91 98765-43210",
@@ -74,6 +81,10 @@ async function runDuplicateDetectionIntegrationTests() {
 
     const crossEvent = await createRegistration(freeEvent, club);
     assert.equal(crossEvent.status, "approved");
+    await Registration.updateOne(
+      { _id: crossEvent.id },
+      { $set: { status: "cancelled" } },
+    );
     const freeDuplicate = await createRegistration(freeEvent, club, {
       studentEmail: "ALICE@example.com",
       studentPhone: "+91 98765-43210",

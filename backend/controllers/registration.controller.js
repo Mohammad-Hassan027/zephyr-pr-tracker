@@ -32,7 +32,10 @@ export async function createRegistration(req, res, next) {
 
 export async function checkDuplicate(req, res, next) {
   try {
-    const result = await registrationService.checkDuplicate(req.body);
+    const result = await registrationService.checkDuplicate({
+      ...req.body,
+      auth: req.auth || null,
+    });
     return res.json(result);
   } catch (err) {
     return next(err);

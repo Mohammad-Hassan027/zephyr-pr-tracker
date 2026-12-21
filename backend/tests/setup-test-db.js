@@ -25,6 +25,14 @@ export async function setupTestDb() {
   process.env.MONGO_URI = uri;
 
   await mongoose.connect(uri);
+
+  // Wait for Mongoose's automatic index builds to finish before tests write.
+  // Otherwise a first insert can race an index build and fail with a
+  // transient WriteConflict ("catalog changes") that exhausts retries.
+  await Promise.all(
+    Object.values(mongoose.models).map((model) => model.init()),
+  );
+
   return mongoose.connection;
 }
 

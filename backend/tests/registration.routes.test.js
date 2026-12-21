@@ -17,10 +17,18 @@ async function runRouteSmokeTests() {
 
   await setupTestDb();
 
+  const authClub = await Club.create({
+    name: "Registration Smoke Club",
+    slug: "registration-smoke-club",
+    email: "registration-smoke@example.com",
+    passwordHash: "hash",
+    status: "approved",
+  });
+
   const validToken = createSessionToken({
     role: "club",
-    clubId: "60d5ecb8b5c9c22b1c8c1111",
-    clubSlug: "test-club",
+    clubId: authClub._id.toString(),
+    clubSlug: authClub.slug,
   });
 
   const authHeaders = {
@@ -93,7 +101,8 @@ async function runRouteSmokeTests() {
     });
     assert.equal(createRes.status, 400);
     const createBody = await createRes.json();
-    assert.equal(createBody.error, "Club identifier is required");
+    assert.equal(createBody.code, "VALIDATION_ERROR");
+    assert.ok(createBody.details?.studentName);
     console.log("✔ Create registration validation check passed!");
 
     // 5. POST /bulk-approve (missing ids, authenticated)

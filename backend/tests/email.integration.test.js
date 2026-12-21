@@ -37,6 +37,7 @@ test("Email Integration & Workflow Trigger Suite", async (t) => {
       replSet: { count: 1, storageEngine: "wiredTiger" },
     });
     await mongoose.connect(replSet.getUri());
+    await Promise.all(Object.values(mongoose.models).map((model) => model.init()));
   });
 
   t.after(async () => {

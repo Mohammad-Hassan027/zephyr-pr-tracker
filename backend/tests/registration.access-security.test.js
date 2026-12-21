@@ -35,6 +35,7 @@ test("Participant Registration Access Token & Session Security Suite", async (t)
       replSet: { count: 1, storageEngine: "wiredTiger" },
     });
     await mongoose.connect(replSet.getUri());
+    await Promise.all(Object.values(mongoose.models).map((model) => model.init()));
 
     const app = express();
     app.use(express.json());

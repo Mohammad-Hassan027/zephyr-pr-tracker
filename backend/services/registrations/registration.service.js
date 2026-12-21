@@ -291,6 +291,11 @@ export const registrationService = {
       };
     } catch (err) {
       if (err.code === 11000) {
+        const keyPattern = err.keyPattern || {};
+        const isParticipantDuplicate = Boolean(
+          keyPattern.normalizedEmail || keyPattern.studentEmail,
+        );
+        if (!isParticipantDuplicate) throw err;
         try {
           const existing =
             await registrationRepository.findRegistrationByEventAndEmail(
@@ -311,7 +316,7 @@ export const registrationService = {
     }
   },
 
-  async checkDuplicate({ clubSlug, eventSlug, studentEmail }) {
+  async checkDuplicate({ clubSlug, eventSlug, studentEmail, auth = null }) {
     if (!clubSlug || !eventSlug || !studentEmail) {
       throw new AppError(
         "clubSlug, eventSlug, and studentEmail are required",
@@ -349,12 +354,18 @@ export const registrationService = {
       );
 
     const isOpen = getRegistrationStatus(event) === "open";
+    const canSeeDetails = Boolean(
+      auth &&
+        (auth.role === "platform_admin" ||
+          (auth.clubId && String(auth.clubId) === String(club._id))),
+    );
 
     if (existing) {
       return {
         exists: true,
-        status: existing.status,
-        regNo: existing.regNo || null,
+        ...(canSeeDetails
+          ? { status: existing.status, regNo: existing.regNo || null }
+          : {}),
         isRegistrationOpen: isOpen,
       };
     }
@@ -371,7 +382,7 @@ export const registrationService = {
     }
 
     const filter = {
-      studentEmail: String(studentEmail).trim().toLowerCase(),
+      normalizedEmail: normalizeEmail(studentEmail),
       accessTokenHash: hashRegistrationAccessToken(accessToken),
       accessTokenRevokedAt: null,
     };

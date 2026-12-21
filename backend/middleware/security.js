@@ -51,4 +51,21 @@ export const registrationLimiter = rateLimit({
   },
 });
 
+/**
+ * Duplicate-check Limiter
+ * The register form pre-checks duplicates while the participant types, so this
+ * budget is intentionally separate from (and larger than) registration submits.
+ * Allows 60 checks per 10 minutes per IP.
+ */
+export const checkDuplicateLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  max: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: () => process.env.NODE_ENV === "test",
+  message: {
+    error: "Too many duplicate-check requests. Please wait a few minutes.",
+  },
+});
+
 export { helmet };
