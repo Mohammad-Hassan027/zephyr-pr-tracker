@@ -27,7 +27,8 @@ import {
 } from "./registration-approval.service.js";
 import {
   getEventRegistrationRejectionReason,
-  isEventRegistrationOpen,
+  getEventRegistrationStatus,
+  getRegistrationStatus,
 } from "../../utils/event-lifecycle.js";
 
 function requireRegistrationAccess(registration, credential, options = {}) {
@@ -96,8 +97,11 @@ export const registrationService = {
       throw new NotFoundError("Event not found for this club");
     }
 
-    // Re-check lifecycle and expiration immediately before processing registration
-    const rejectionReason = getEventRegistrationRejectionReason(event);
+    // Re-check lifecycle, registration window, expiration, and capacity
+    // immediately before processing registration.
+    const rejectionReason = getEventRegistrationRejectionReason(event, new Date(), {
+      joinWaitlist: body.joinWaitlist,
+    });
     if (rejectionReason) {
       throw new AppError(
         rejectionReason.error,
@@ -117,22 +121,6 @@ export const registrationService = {
     }
     if (!isFreeEvent && requestedPaymentMethod && requestedPaymentMethod !== "razorpay") {
       throw new AppError("Only Razorpay Checkout is supported for paid events", 400);
-    }
-
-    let isWaitlistSubmission = false;
-    if (event.capacity !== null && event.capacity !== undefined) {
-      const approvedCount =
-        typeof event.approvedCount === "number"
-          ? event.approvedCount
-          : await registrationRepository.countApprovedRegistrationsForEvent(
-              event._id,
-            );
-      if (approvedCount >= event.capacity) {
-        if (event.waitlistEnabled === false || body.joinWaitlist === false) {
-          throw new AppError("Event capacity has been reached", 400, "EVENT_FULL");
-        }
-        isWaitlistSubmission = true;
-      }
     }
 
     let validCode = null;
@@ -174,9 +162,30 @@ export const registrationService = {
         },
       };
 
-      const initiallyWaitlisted = isWaitlistSubmission;
       const creation = await withTransaction(async (session) => {
-        let isWaitlisted = initiallyWaitlisted;
+        // Re-read inside the transaction: never trust the caller's snapshot or
+        // the frontend-provided availability state.
+        const currentEvent = await registrationRepository.findEventById(
+          event._id,
+          session,
+        );
+        if (!currentEvent) {
+          throw new NotFoundError("Event not found for this club");
+        }
+        const currentRejection = getEventRegistrationRejectionReason(
+          currentEvent,
+          new Date(),
+          { joinWaitlist: body.joinWaitlist },
+        );
+        if (currentRejection) {
+          throw new AppError(
+            currentRejection.error,
+            currentRejection.statusCode,
+            currentRejection.code,
+          );
+        }
+
+        let isWaitlisted = getEventRegistrationStatus(currentEvent).isFull;
         let status = "pending";
         let waitlistedAt = null;
         if (isWaitlisted) {
@@ -219,8 +228,8 @@ export const registrationService = {
         if (!isWaitlisted && isFreeEvent && !detectionResult.isSuspicious) {
           reservedEvent = await approveRegistrationAtomically(registration, session);
           if (!reservedEvent) {
-            if (event.waitlistEnabled === false || body.joinWaitlist === false) {
-              throw new AppError("Event capacity has been reached", 400, "EVENT_FULL");
+            if (currentEvent.waitlistEnabled === false || body.joinWaitlist === false) {
+              throw new AppError("Event capacity has been reached", 409, "EVENT_FULL");
             }
             registration.status = "waitlisted";
             registration.waitlistedAt = new Date();
@@ -319,7 +328,7 @@ export const registrationService = {
         studentEmail,
       );
 
-    const isOpen = isEventRegistrationOpen(event);
+    const isOpen = getRegistrationStatus(event) === "open";
 
     if (existing) {
       return {

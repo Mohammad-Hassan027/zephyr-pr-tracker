@@ -350,7 +350,7 @@ test("Razorpay Payment Gateway & Webhook Reconciliation Integration Suite", asyn
         method: "POST",
         headers: { Authorization: `Bearer ${adminTokenA}` },
       });
-      assert.equal(resExpired.status, 422);
+      assert.equal(resExpired.status, 409);
 
       const regClosed = await Registration.create({
         studentName: "Closed User",

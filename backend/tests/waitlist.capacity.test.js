@@ -343,7 +343,7 @@ describe("Capacity & Waitlist Management Suite", () => {
     });
     assert.equal(p3ApproveRes.status, 200);
 
-    // Disable waitlist and verify new registration is blocked with 400 EVENT_FULL
+    // Disable waitlist and verify new registration is blocked with 409 EVENT_FULL
     await Event.findByIdAndUpdate(paidEvent._id, { waitlistEnabled: false });
     const blockedRes = await fetch(`${baseUrl}/registrations`, {
       method: "POST",
@@ -358,7 +358,7 @@ describe("Capacity & Waitlist Management Suite", () => {
         eventSlug: paidEvent.slug,
       }),
     });
-    assert.equal(blockedRes.status, 400);
+    assert.equal(blockedRes.status, 409);
     const blockedBody = await blockedRes.json();
     assert.equal(blockedBody.code, "EVENT_FULL");
   });

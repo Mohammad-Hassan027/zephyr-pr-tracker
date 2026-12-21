@@ -5,10 +5,11 @@
  * - Public listing visibility: future open included; draft, closed, completed, past, and undated excluded.
  * - Public lookup: rejects non-open or expired events.
  * - Registration creation rejection:
- *     - Expired event rejected with HTTP 422 / EVENT_EXPIRED
+ *     - Expired event rejected with HTTP 409 / EVENT_EXPIRED
  *     - Closed event rejected with HTTP 422 / EVENT_CLOSED
  *     - Completed event rejected with HTTP 422 / EVENT_EXPIRED
- *     - Draft or undated event rejected with HTTP 422 / EVENT_NOT_OPEN
+ *     - Draft event rejected with HTTP 422 / EVENT_NOT_OPEN
+ *     - Undated event rejected with HTTP 409 / EVENT_EXPIRED
  * - Admin listings can inspect historical/closed/draft events.
  * - Cleanup script (--dry-run vs mutation) is idempotent, safe, and preserves historical data.
  */
@@ -500,7 +501,7 @@ describe("Event Lifecycle & Expiration Suite", () => {
     assert.equal(resClosed.status, 404);
   });
 
-  it("4. Registration creation rejects expired events with EVENT_EXPIRED (HTTP 422)", async () => {
+  it("4. Registration creation rejects expired events with EVENT_EXPIRED (HTTP 409)", async () => {
     const res = await fetch(`${baseUrl}/registrations`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -515,7 +516,7 @@ describe("Event Lifecycle & Expiration Suite", () => {
       }),
     });
 
-    assert.equal(res.status, 422);
+    assert.equal(res.status, 409);
     const body = await res.json();
     assert.equal(body.code, "EVENT_EXPIRED");
     assert.equal(body.error, "Registration for this event is closed");
@@ -563,7 +564,7 @@ describe("Event Lifecycle & Expiration Suite", () => {
     assert.equal(body.error, "Registration for this event is closed");
   });
 
-  it("7. Registration creation rejects draft and undated events with EVENT_NOT_OPEN (HTTP 422)", async () => {
+  it("7. Registration creation rejects draft (422) and undated (409) events", async () => {
     // Draft rejection
     const resDraft = await fetch(`${baseUrl}/registrations`, {
       method: "POST",
@@ -599,7 +600,7 @@ describe("Event Lifecycle & Expiration Suite", () => {
       }),
     });
 
-    assert.equal(resUndated.status, 422);
+    assert.equal(resUndated.status, 409);
     const bodyUndated = await resUndated.json();
     assert.equal(bodyUndated.code, "EVENT_EXPIRED"); // missing date treated as expired
   });
@@ -623,6 +624,59 @@ describe("Event Lifecycle & Expiration Suite", () => {
     const body = await res.json();
     assert.ok(body.id, "Registration ID should be returned");
     assert.equal(body.status, "pending");
+  });
+
+  it("8a. Registration endpoint enforces opening time, deadline, and full capacity with 409", async () => {
+    const futureDate = new Date(Date.now() + 20 * 24 * 60 * 60 * 1000);
+    const windowEvent = await Event.create({
+      name: "Alpha Windowed Event",
+      slug: "alpha-windowed-event",
+      date: futureDate,
+      fee: 0,
+      status: "open",
+      capacity: 5,
+      registrationOpensAt: new Date(Date.now() + 60 * 60 * 1000),
+      registrationDeadline: new Date(Date.now() + 10 * 60 * 60 * 1000),
+      club: clubA._id,
+    });
+
+    const submit = (email) =>
+      fetch(`${baseUrl}/registrations`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          studentName: "Window Tester",
+          studentEmail: email,
+          studentPhone: "9876543299",
+          college: "MIT",
+          amount: 0,
+          clubSlug: "alpha-tech",
+          eventSlug: windowEvent.slug,
+          joinWaitlist: true,
+        }),
+      });
+
+    const beforeOpening = await submit("window-before@example.com");
+    assert.equal(beforeOpening.status, 409);
+    assert.equal((await beforeOpening.json()).code, "EVENT_NOT_OPEN");
+
+    await Event.findByIdAndUpdate(windowEvent._id, {
+      registrationOpensAt: new Date(Date.now() - 60 * 60 * 1000),
+      registrationDeadline: new Date(Date.now() - 60 * 1000),
+    });
+    const afterDeadline = await submit("window-deadline@example.com");
+    assert.equal(afterDeadline.status, 409);
+    assert.equal((await afterDeadline.json()).code, "EVENT_CLOSED");
+
+    await Event.findByIdAndUpdate(windowEvent._id, {
+      registrationDeadline: new Date(Date.now() + 10 * 60 * 60 * 1000),
+      capacity: 1,
+      approvedCount: 1,
+      waitlistEnabled: false,
+    });
+    const fullNoWaitlist = await submit("window-full@example.com");
+    assert.equal(fullNoWaitlist.status, 409);
+    assert.equal((await fullNoWaitlist.json()).code, "EVENT_FULL");
   });
 
   it("9. Admin status transition endpoints (close, complete, reopen, status patch)", async () => {
