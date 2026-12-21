@@ -179,6 +179,7 @@ async function runTests() {
     referralCode: "  aman126 ",
     initialEventSlug: "",
     isEventOpen: (ev) => isEventRegistrationOpen(ev, now),
+    now,
   });
   assertCondition(
     emptyWithRef.hasOpenEvents === false && emptyWithRef.canSubmit === false,
@@ -204,6 +205,7 @@ async function runTests() {
     referralCode: "",
     initialEventSlug: "closed-ev",
     isEventOpen: (ev) => isEventRegistrationOpen(ev, now),
+    now,
   });
   assertCondition(
     onlyClosedOrExpired.hasOpenEvents === false &&
@@ -218,6 +220,7 @@ async function runTests() {
     referralCode: "aman126",
     initialEventSlug: "open-coding",
     isEventOpen: (ev) => isEventRegistrationOpen(ev, now),
+    now,
   });
   assertCondition(
     openClubWithRef.hasOpenEvents === true &&
@@ -376,6 +379,7 @@ async function runTests() {
     ],
     selectedEventSlug: "full-summit",
     isEventOpen: (ev) => isEventRegistrationOpen(ev, now),
+    now,
   });
   assertCondition(
     fullWaitlistFormState.registerableEvents.length === 1 &&

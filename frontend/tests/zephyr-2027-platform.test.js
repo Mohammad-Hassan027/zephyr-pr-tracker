@@ -139,6 +139,19 @@ async function runTests() {
       approvedCount: 0,
       club: { name: "The Robotics Society", slug: "trs" },
     }),
+    toDiscoveryEvent({
+      _id: "3",
+      name: "Zephyr Opening Soon",
+      slug: "zephyr-opening-soon",
+      format: "Online",
+      chapters: ["Zephyr Core"],
+      status: "open",
+      date: "2027-04-01T10:00:00.000Z",
+      registrationOpensAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+      capacity: 100,
+      approvedCount: 0,
+      club: { name: "Zephyr Core", slug: "zephyr-core" },
+    }),
   ];
 
   const owaspFiltered = filterAndSortEvents(mockEvents, {
@@ -164,9 +177,9 @@ async function runTests() {
     statuses: ["opening_soon"],
   });
   check(
-    openingSoonFiltered.length === 1 &&
-      openingSoonFiltered[0].slug === "trs-robowars",
-    "Filters accurately by opening_soon status for 2027 TBA events",
+    openingSoonFiltered.some((ev) => ev.slug === "zephyr-opening-soon") &&
+      openingSoonFiltered.some((ev) => ev.slug === "trs-robowars"),
+    "Filters accurately by opening_soon status for future-open and TBA events",
   );
 
   // 5. Role-based access boundary for Festival CMS
