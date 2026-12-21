@@ -6,7 +6,6 @@
 import assert from "node:assert";
 import http from "node:http";
 import process from "node:process";
-import mongoose from "mongoose";
 import { setupTestDb, teardownTestDb } from "./setup-test-db.js";
 
 // Set environment for test before imports
@@ -15,8 +14,10 @@ process.env.AUTH_SECRET = process.env.AUTH_SECRET || "super-secret-key-at-least-
 process.env.PLATFORM_ADMIN_PASSWORD = process.env.PLATFORM_ADMIN_PASSWORD || "platform-admin-test-password";
 
 import server from "../server.js";
+import Club from "../models/Club.js";
 import PRMember from "../models/PRMember.js";
 import { createSessionToken } from "../auth/session.service.js";
+import bcrypt from "bcryptjs";
 
 let baseURL = "";
 let serverInstance = null;
@@ -75,9 +76,16 @@ async function runSmokeTests() {
 
   console.log("\n=== RUNNING AUTH & AUTHORIZATION ROUTE SMOKE TESTS ===");
 
-  const club1Id = new mongoose.Types.ObjectId().toString();
+  const club1 = await Club.create({
+    name: "Auth Smoke Club",
+    slug: "auth-smoke-club",
+    email: "auth-smoke@example.com",
+    passwordHash: await bcrypt.hash("club-password-123", 4),
+    status: "approved",
+  });
+  const club1Id = club1._id.toString();
 
-  const validClub1Token = createSessionToken({ role: "club", clubId: club1Id, clubSlug: "club-1" });
+  const validClub1Token = createSessionToken({ role: "club", clubId: club1Id, clubSlug: club1.slug });
   const validPRToken = createSessionToken({ role: "pr", code: "PR999", clubId: club1Id });
   const validPlatformAdminToken = createSessionToken({ role: "platform_admin" });
 
@@ -167,6 +175,33 @@ async function runSmokeTests() {
         headers: { Authorization: `Bearer ${validPlatformAdminToken}` },
       });
       assert.strictEqual(res.status, 200);
+    });
+
+    await test("Logout bumps token version and reused club token returns 401", async () => {
+      const loginRes = await request("/api/clubs/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: { email: club1.email, password: "club-password-123" },
+      });
+      assert.strictEqual(loginRes.status, 200);
+      const token = loginRes.body.token;
+      assert.ok(token);
+
+      const meBefore = await request("/api/clubs/me", {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      assert.strictEqual(meBefore.status, 200);
+
+      const logoutRes = await request("/api/clubs/logout", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      assert.strictEqual(logoutRes.status, 200);
+
+      const meAfter = await request("/api/clubs/me", {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      assert.strictEqual(meAfter.status, 401);
     });
 
     console.log("\n=== ALL AUTH ROUTE SMOKE TESTS PASSED ===");

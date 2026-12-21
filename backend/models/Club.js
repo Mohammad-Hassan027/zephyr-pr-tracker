@@ -32,6 +32,11 @@ const clubSchema = new mongoose.Schema(
     contactEmail: { type: String, default: "", trim: true },
     registrationRules: { type: String, default: "", trim: true },
     published: { type: Boolean, default: true },
+    /**
+     * Incremented on logout and password changes to invalidate all previously
+     * issued club/admin session tokens (checked in resolveIdentity).
+     */
+    tokenVersion: { type: Number, default: 1, required: true },
   },
   { timestamps: true }
 );

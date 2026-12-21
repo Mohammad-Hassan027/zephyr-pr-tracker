@@ -4,7 +4,6 @@ import bcrypt from "bcryptjs";
 import PRMember from "../models/PRMember.js";
 import Club from "../models/Club.js";
 import { createSessionToken, requireClub, requireClubOrPRMember } from "../utils/auth.js";
-import { optionalAuthenticate } from "../middleware/authenticate.js";
 import { validatePinPolicy } from "../policies/member.policy.js";
 import {
   BadRequestError,
@@ -16,19 +15,38 @@ import {
 
 const router = Router();
 
-// GET /api/members - list PR members for club (no password hashes)
-router.get("/", optionalAuthenticate, async (req, res, next) => {
+// GET /api/members - list PR members for the authenticated club (no password hashes)
+router.get("/", requireClub, async (req, res, next) => {
   try {
-    const filter = {};
+    const clubId = req.auth?.clubId;
+    if (!clubId) {
+      throw new ForbiddenError("Club association required");
+    }
+
+    const activeClubFilter = {
+      status: "approved",
+      published: { $ne: false },
+      archived: { $ne: true },
+    };
+    const ownClub = await Club.findOne({ _id: clubId, ...activeClubFilter });
+    if (!ownClub) {
+      throw new ForbiddenError("Club is not active");
+    }
+
+    const filter = { club: ownClub._id };
     if (req.query.club) {
       const clubSlug = String(req.query.club).trim().toLowerCase();
-      const club = await Club.findOne({ slug: clubSlug });
-      if (!club) return res.json([]);
-      filter.club = club._id;
-    } else if (req.auth?.clubId) {
-      filter.club = req.auth.clubId;
-    } else {
-      throw new UnauthorizedError("Authentication required");
+      const requestedClub = await Club.findOne({
+        slug: clubSlug,
+        ...activeClubFilter,
+      });
+      if (!requestedClub) {
+        throw new NotFoundError("Club not found");
+      }
+      if (String(requestedClub._id) !== String(ownClub._id)) {
+        throw new ForbiddenError("Cannot view another club's members");
+      }
+      filter.club = requestedClub._id;
     }
 
     const members = await PRMember.find(filter).select("-passwordHash").sort({ name: 1 });
@@ -162,6 +180,25 @@ router.post("/change-pin", requireClubOrPRMember, async (req, res, next) => {
     await member.save();
 
     res.json({ ok: true, message: "PIN updated successfully" });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/members/logout - PR member self-service logout (bumps token version)
+router.post("/logout", requireClubOrPRMember, async (req, res, next) => {
+  try {
+    if (req.auth.role === "pr" && req.auth.code) {
+      const member = await PRMember.findOne({
+        code: req.auth.code,
+        club: req.auth.clubId,
+      });
+      if (member) {
+        member.tokenVersion = (member.tokenVersion || 1) + 1;
+        await member.save();
+      }
+    }
+    res.json({ ok: true });
   } catch (err) {
     next(err);
   }

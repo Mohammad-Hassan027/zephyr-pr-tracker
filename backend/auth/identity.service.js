@@ -14,6 +14,7 @@
  */
 
 import PRMember from "../models/PRMember.js";
+import Club from "../models/Club.js";
 import { verifyToken } from "./token.service.js";
 
 /**
@@ -28,10 +29,28 @@ export async function resolveIdentity(token) {
   const claims = verifyToken(token);
 
   if (claims.role === "club" || claims.role === "admin") {
+    const clubId = claims.clubId ? String(claims.clubId) : null;
+    if (!clubId) {
+      throw new Error("Authentication required");
+    }
+
+    // Club tokens are re-validated against the live Club document so a
+    // deactivated club or a bumped tokenVersion (logout/password change)
+    // invalidates existing sessions immediately.
+    const club = await Club.findById(clubId);
+    if (!club || club.status !== "approved" || club.archived === true) {
+      throw new Error("Authentication required");
+    }
+    const expectedVersion = club.tokenVersion ?? 1;
+    const claimedVersion = claims.tokenVersion ?? 1;
+    if (Number(claimedVersion) !== Number(expectedVersion)) {
+      throw new Error("Authentication required");
+    }
+
     return {
       role: "club",
-      clubId: claims.clubId ? String(claims.clubId) : null,
-      clubSlug: claims.clubSlug ? String(claims.clubSlug) : null,
+      clubId,
+      clubSlug: club.slug || (claims.clubSlug ? String(claims.clubSlug) : null),
       code: null,
     };
   }
@@ -67,6 +86,12 @@ export async function resolveIdentity(token) {
     }
 
     if (member.code !== code) {
+      throw new Error("Authentication required");
+    }
+
+    // A PR token is club-scoped: reject it once its club is inactive.
+    const memberClub = await Club.findById(member.club);
+    if (!memberClub || memberClub.status !== "approved" || memberClub.archived === true) {
       throw new Error("Authentication required");
     }
 

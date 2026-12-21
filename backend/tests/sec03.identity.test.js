@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import express from "express";
 import http from "node:http";
 import PRMember from "../models/PRMember.js";
+import Club from "../models/Club.js";
 import errorHandler from "../middleware/errorHandler.js";
 import { createSessionToken } from "../auth/session.service.js";
 import { resolveIdentity } from "../auth/identity.service.js";
@@ -13,6 +14,7 @@ async function runSEC03Tests() {
   console.log("=== RUNNING SEC-03 FAIL-CLOSED PR IDENTITY RESOLUTION TESTS ===");
 
   const originalFindOne = PRMember.findOne;
+  const originalClubFindById = Club.findById;
 
   const mockClubId = "60d5ecb8b5c9c22b1c8c9999";
   const otherClubId = "60d5ecb8b5c9c22b1c8c8888";
@@ -26,6 +28,15 @@ async function runSEC03Tests() {
   };
 
   try {
+    // PR identities are club-scoped; provide an active club for this hermetic suite.
+    Club.findById = async () => ({
+      _id: mockClubId,
+      slug: "my-club",
+      status: "approved",
+      archived: false,
+      tokenVersion: 1,
+    });
+
     // 1. Valid PR token with existing member resolves DB-backed identity
     console.log("\n[Test 1] Valid PR token with existing member resolves DB-backed identity");
     PRMember.findOne = async () => mockMemberDoc;
@@ -201,17 +212,33 @@ async function runSEC03Tests() {
       return null;
     };
 
+    const originalClubFindById = Club.findById;
+    let clubLookupCalled = false;
+    Club.findById = async (id) => {
+      clubLookupCalled = true;
+      assert.equal(String(id), mockClubId);
+      return {
+        _id: mockClubId,
+        slug: "my-club",
+        status: "approved",
+        archived: false,
+        tokenVersion: 1,
+      };
+    };
+
     const clubToken = createSessionToken({ role: "club", clubId: mockClubId, clubSlug: "my-club" });
     const clubIdent = await resolveIdentity(clubToken);
     assert.equal(clubIdent.role, "club");
     assert.equal(clubIdent.clubId, mockClubId);
-    assert.equal(findOneCalled, false);
+    assert.equal(clubLookupCalled, true, "Club status/version must be re-checked from the DB");
+    assert.equal(findOneCalled, false, "Club identity must not touch PRMember");
 
     const platformToken = createSessionToken({ role: "platform_admin" });
     const platformIdent = await resolveIdentity(platformToken);
     assert.equal(platformIdent.role, "platform_admin");
     assert.equal(findOneCalled, false);
-    console.log("✔ Club and platform admin tokens resolved cleanly without DB lookups!");
+    Club.findById = originalClubFindById;
+    console.log("✔ Club and platform admin tokens resolved cleanly (club revalidated, no PRMember lookup)!");
 
     // 9. Existing cross-tenant authorization policy check
     console.log("\n[Test 9] Cross-tenant authorization policy remains enforced");
@@ -223,6 +250,7 @@ async function runSEC03Tests() {
     console.log("\n=== ALL SEC-03 FAIL-CLOSED PR IDENTITY RESOLUTION TESTS PASSED ===");
   } finally {
     PRMember.findOne = originalFindOne;
+    Club.findById = originalClubFindById;
   }
 }
 

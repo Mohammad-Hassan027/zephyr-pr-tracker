@@ -10,6 +10,7 @@ import membersRoutes from "../routes/members.js";
 import errorHandler from "../middleware/errorHandler.js";
 import { setupTestDb, teardownTestDb } from "./setup-test-db.js";
 import { verifyToken } from "../auth/token.service.js";
+import { createSessionToken } from "../auth/session.service.js";
 import { resolveIdentity } from "../auth/identity.service.js";
 import { canReviewRegistration } from "../policies/registration.policy.js";
 
@@ -202,6 +203,38 @@ async function runPRLoginTests() {
     const regClubB = { club: "club_b_id", referralCode: "SHARED01", status: "pending" };
     assert.equal(canReviewRegistration(prAuthClubA, regClubB), false);
     console.log("✔ Cross-club registration review prevented by policy!");
+
+    // 7. Members directory requires club authentication and is tenant-scoped
+    console.log("\n[Test 7] Members directory is club-authenticated and tenant-scoped");
+    if (useDb) {
+      const anonRes = await fetch(`${baseUrl}?club=sec01-club-a`);
+      assert.equal(anonRes.status, 401);
+
+      const clubAToken = createSessionToken({
+        role: "club",
+        clubId: String(clubA._id),
+        clubSlug: clubA.slug,
+      });
+      const clubBToken = createSessionToken({
+        role: "club",
+        clubId: String(clubB._id),
+        clubSlug: clubB.slug,
+      });
+
+      const ownRes = await fetch(`${baseUrl}?club=sec01-club-a`, {
+        headers: { Authorization: `Bearer ${clubAToken}` },
+      });
+      assert.equal(ownRes.status, 200);
+      const ownMembers = await ownRes.json();
+      assert.ok(ownMembers.some((m) => m.code === "SHARED01"));
+      assert.equal(ownMembers.some((m) => "passwordHash" in m), false);
+
+      const crossRes = await fetch(`${baseUrl}?club=sec01-club-a`, {
+        headers: { Authorization: `Bearer ${clubBToken}` },
+      });
+      assert.equal(crossRes.status, 403);
+      console.log("✔ Anonymous 401, cross-club 403, own club 200 without password hashes!");
+    }
 
     console.log("\n=== ALL SEC-01 PR LOGIN REGRESSION TESTS PASSED ===");
   } finally {

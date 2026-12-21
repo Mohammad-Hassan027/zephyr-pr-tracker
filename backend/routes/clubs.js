@@ -87,7 +87,12 @@ router.post("/login", async (req, res, next) => {
       throw new ForbiddenError("Your club account is inactive");
     }
 
-    const token = createSessionToken({ role: "club", clubId: club._id, clubSlug: club.slug });
+    const token = createSessionToken({
+      role: "club",
+      clubId: club._id,
+      clubSlug: club.slug,
+      tokenVersion: club.tokenVersion ?? 1,
+    });
 
     res.json({
       token,
@@ -96,6 +101,21 @@ router.post("/login", async (req, res, next) => {
       name: club.name,
       email: club.email,
     });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/clubs/logout
+// Bumps the club token version, invalidating every outstanding club session.
+router.post("/logout", requireClub, async (req, res, next) => {
+  try {
+    const club = await Club.findById(req.auth.clubId);
+    if (club) {
+      club.tokenVersion = (club.tokenVersion || 1) + 1;
+      await club.save();
+    }
+    res.json({ ok: true });
   } catch (err) {
     next(err);
   }
@@ -269,6 +289,8 @@ router.patch("/me", requireClub, async (req, res, next) => {
       const isMatch = await bcrypt.compare(currentPassword, club.passwordHash);
       if (!isMatch) throw new UnauthorizedError("Incorrect current password");
       club.passwordHash = await bcrypt.hash(newPassword, 10);
+      // Invalidate all existing sessions after a password change.
+      club.tokenVersion = (club.tokenVersion || 1) + 1;
     }
     await club.save();
     res.json({ ok: true, message: "Profile updated successfully" });
