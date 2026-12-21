@@ -18,6 +18,7 @@ export type PaginatedResponse<T> = {
  */
 export type EventRegistrationStatus =
   | "open"
+  | "opening_soon"
   | "full"
   | "closed"
   | "completed"

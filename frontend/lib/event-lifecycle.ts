@@ -1,18 +1,41 @@
 /**
  * event-lifecycle.ts
  *
- * Frontend lifecycle and expiration evaluation helpers.
+ * Frontend lifecycle and expiration evaluation helpers. Registration status
+ * rules live in registration-status.js so every frontend consumer shares one
+ * implementation; this module re-exports the typed helpers.
  */
+
+import {
+  getRegistrationStatus,
+  getRegistrationStatusDetails,
+} from "./registration-status.js";
+
+export {
+  EVENT_REGISTRATION_STATUSES,
+  getRegistrationStatus,
+  getRegistrationStatusDetails,
+} from "./registration-status.js";
+export type {
+  EventRegistrationStatus,
+  RegistrationStatusDetails,
+} from "./registration-status.js";
 
 export type EventLifecycleStatus = "draft" | "open" | "closed" | "completed";
 
 export type EventLike = {
   status?: string | null;
   date?: string | Date | null;
+  registrationOpensAt?: string | Date | null;
+  registrationDeadline?: string | Date | null;
+  capacity?: number | null;
+  approvedCount?: number | null;
+  waitlistedCount?: number | null;
+  waitlistEnabled?: boolean | null;
 };
 
 /**
- * Checks if an event has expired.
+ * Checks if an event has expired based on its date.
  * Missing, null, or invalid dates are treated as expired/non-registerable.
  */
 export function isEventExpired(event?: EventLike | null, now = new Date()): boolean {
@@ -29,28 +52,30 @@ export function isEventExpired(event?: EventLike | null, now = new Date()): bool
 
 /**
  * Checks if an event is currently open for registration.
- * Requires:
- *   1. status === 'open' (or unset, defaulting to 'open')
- *   2. Valid date
- *   3. date is in the future
  */
-export function isEventRegistrationOpen(event?: EventLike | null, now = new Date()): boolean {
+export function isEventRegistrationOpen(
+  event?: EventLike | null,
+  now = new Date(),
+): boolean {
   if (!event) return false;
-  const status = event.status || "open";
-  if (status !== "open") {
-    return false;
-  }
-  return !isEventExpired(event, now);
+  return getRegistrationStatus(event, now) === "open";
 }
 
 /**
  * Checks if an event should be publicly visible in catalog / directory listings.
  */
-export function isEventPubliclyVisible(event?: EventLike | null, now = new Date()): boolean {
+export function isEventPubliclyVisible(
+  event?: EventLike | null,
+  now = new Date(),
+): boolean {
   if (!event) return false;
-  const status = event.status || "open";
-  if (["draft", "closed", "completed"].includes(status)) {
-    return false;
-  }
-  return !isEventExpired(event, now);
+  const status = getRegistrationStatus(event, now);
+  return !["draft", "closed", "completed", "expired"].includes(status);
+}
+
+export function getRegistrationStatusReason(
+  event?: EventLike | null,
+  now = new Date(),
+): string | null {
+  return getRegistrationStatusDetails(event, now).reason;
 }
