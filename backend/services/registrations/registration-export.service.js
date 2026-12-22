@@ -9,6 +9,7 @@ import { buildDateFilter } from "../../validators/registration.validators.js";
 import { ForbiddenError, BadRequestError } from "../../utils/errors.js";
 import {
   buildAuditAggregationPipeline,
+  escapeRegex,
   serializeAuditEvent,
 } from "../../utils/audit-events.js";
 
@@ -114,7 +115,10 @@ export async function buildExportFilter(auth, query = {}, exportType = "all") {
 
   // 6. Filter by College
   if (query.college) {
-    filter.college = { $regex: String(query.college).trim(), $options: "i" };
+    filter.college = {
+      $regex: escapeRegex(String(query.college).trim()),
+      $options: "i",
+    };
   }
 
   // 7. Filter by Date Range (createdAt or updatedAt)
@@ -144,9 +148,13 @@ async function writeChunk(res, chunk) {
  */
 function getPaymentStatus(reg) {
   if (!reg.amount || reg.amount === 0) return "Free";
-  if (reg.status === "approved") return "Verified";
+  if (reg.paymentState === "refunded") return "Refunded";
+  if (reg.paymentState === "disputed") return "Disputed";
+  if (reg.paymentState === "manual_review") return "Manual Review";
+  if (reg.paymentState === "failed") return "Failed";
   if (reg.status === "rejected") return "Rejected";
   if (reg.status === "needs_correction") return "Payment Required";
+  if (reg.paymentState === "paid" || reg.status === "approved") return "Verified";
   return "Pending Verification";
 }
 

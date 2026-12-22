@@ -78,7 +78,7 @@ app.use("/api/", apiLimiter);
 // Specific limiters for sensitive routes (login & registration endpoints)
 app.use("/api/clubs/login", authLimiter);
 app.use("/api/clubs/platform/login", authLimiter);
-app.use("/api/clubs/register", authLimiter);
+app.use("/api/clubs/signup", authLimiter);
 app.use("/api/members/login", authLimiter);
 
 // 5. Health & Readiness Probes (Zero-Auth, Uncached)
@@ -160,8 +160,8 @@ app.use("/api", notificationRoutes);
 app.get("/", (_req, res) => res.send("Zephyr PR tracker API running"));
 app.get("/health", (_req, res) => res.json({ status: "ok" }));
 
-// 404 Handler for unmapped API routes
-app.use("/api/*splat", (_req, _res, next) => {
+// 404 Handler for unmapped API routes (Express 4 compatible mount path)
+app.use("/api", (_req, _res, next) => {
   next(new NotFoundError("Requested API endpoint not found"));
 });
 

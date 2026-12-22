@@ -204,6 +204,13 @@ async function runSmokeTests() {
       assert.strictEqual(meAfter.status, 401);
     });
 
+    await test("Unmatched API route returns JSON 404", async () => {
+      const res = await request("/api/definitely-not-a-route");
+      assert.strictEqual(res.status, 404);
+      assert.strictEqual(res.body.error, "Requested API endpoint not found");
+      assert.strictEqual(res.body.code, "NOT_FOUND");
+    });
+
     console.log("\n=== ALL AUTH ROUTE SMOKE TESTS PASSED ===");
   } finally {
     if (serverInstance) {

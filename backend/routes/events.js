@@ -38,7 +38,13 @@ function parseOptionalDate(value, fieldName) {
   if (value === undefined || value === null || value === "") return null;
   const isSupportedInput =
     value instanceof Date || typeof value === "string" || typeof value === "number";
-  const parsed = isSupportedInput ? new Date(value) : null;
+  let parsed = null;
+  if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value.trim())) {
+    // Canonical date-only semantics: the whole UTC day, never its midnight.
+    parsed = new Date(`${value.trim()}T23:59:59.999Z`);
+  } else {
+    parsed = isSupportedInput ? new Date(value) : null;
+  }
   if (!parsed || Number.isNaN(parsed.getTime())) {
     throw new BadRequestError(`${fieldName} must be a valid date`);
   }
@@ -67,14 +73,35 @@ function normalizeEventOption(value, allowedValues, fieldName) {
 function validateEventSchedule({
   status,
   date,
+  registrationOpensAt,
   registrationDeadline,
   enforceOpenFutureDate = true,
 }) {
+  if (
+    registrationOpensAt &&
+    registrationDeadline &&
+    registrationOpensAt.getTime() > registrationDeadline.getTime()
+  ) {
+    throw new BadRequestError(
+      "Registration opening must be on or before the registration deadline",
+    );
+  }
+  if (date && registrationOpensAt && registrationOpensAt.getTime() >= date.getTime()) {
+    throw new BadRequestError(
+      "Registration opening must be before the event date",
+    );
+  }
   if (date && registrationDeadline && registrationDeadline > date) {
     throw new BadRequestError("Registration deadline must be on or before the event date");
   }
-  if (enforceOpenFutureDate && status === "open" && (!date || date.getTime() <= Date.now())) {
-    throw new BadRequestError("Open events require a future event date");
+  if (enforceOpenFutureDate && status === "open") {
+    const now = Date.now();
+    if (!date || date.getTime() <= now) {
+      throw new BadRequestError("Open events require a future event date");
+    }
+    if (registrationDeadline && registrationDeadline.getTime() <= now) {
+      throw new BadRequestError("Open events require a future registration deadline");
+    }
   }
 }
 
@@ -248,6 +275,14 @@ router.get("/:slug", optionalAuthenticate, async (req, res, next) => {
       filter.club = req.auth.clubId;
     }
 
+    if (!isAuthenticated) {
+      const siteConfig = await SiteConfig.findOne({ key: "zephyr-active" })
+        .select("published.edition.year")
+        .lean();
+      filter.editionYear =
+        Number(siteConfig?.published?.edition?.year) || 2027;
+    }
+
     const candidates = await Event.find(filter)
       .populate("club", "name slug status published archived")
       .sort({ date: 1 });
@@ -352,6 +387,7 @@ router.post("/", requireClub, async (req, res, next) => {
     validateEventSchedule({
       status: initialStatus,
       date: parsedDate,
+      registrationOpensAt: parsedOpensAt,
       registrationDeadline: parsedDeadline,
     });
 
@@ -473,6 +509,9 @@ router.put("/:id", requireClub, async (req, res, next) => {
         throw new BadRequestError("Slug must contain lowercase letters, numbers, and single hyphens only");
       }
       const nextDate = date === undefined ? event.date || null : parseOptionalDate(date, "Date");
+      const nextOpensAt = registrationOpensAt === undefined
+        ? event.registrationOpensAt || null
+        : parseOptionalDate(registrationOpensAt, "Registration open date");
       const nextDeadline = registrationDeadline === undefined
         ? event.registrationDeadline || null
         : parseOptionalDate(registrationDeadline, "Registration deadline");
@@ -485,8 +524,13 @@ router.put("/:id", requireClub, async (req, res, next) => {
       validateEventSchedule({
         status: nextStatus,
         date: nextDate,
+        registrationOpensAt: nextOpensAt,
         registrationDeadline: nextDeadline,
-        enforceOpenFutureDate: status !== undefined || date !== undefined,
+        enforceOpenFutureDate:
+          status !== undefined ||
+          date !== undefined ||
+          registrationDeadline !== undefined ||
+          registrationOpensAt !== undefined,
       });
 
       if (name) event.name = nextName;
@@ -512,7 +556,7 @@ router.put("/:id", requireClub, async (req, res, next) => {
       if (bannerUrl !== undefined) event.bannerUrl = String(bannerUrl).trim();
       if (bannerAlt !== undefined) event.bannerAlt = String(bannerAlt).trim();
       if (registrationOpensAt !== undefined) {
-        event.registrationOpensAt = parseOptionalDate(registrationOpensAt, "Registration open date");
+        event.registrationOpensAt = nextOpensAt;
       }
       if (registrationDeadline !== undefined) {
         event.registrationDeadline = nextDeadline;

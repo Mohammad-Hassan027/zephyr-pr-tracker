@@ -4,7 +4,7 @@ import Event from "../models/Event.js";
 import Club from "../models/Club.js";
 import PRMember from "../models/PRMember.js";
 import { nextSequence } from "../models/Counter.js";
-import { AUDIT_EVENT_LOOKUP_AND_PROJECT_STAGES } from "../utils/audit-events.js";
+import { AUDIT_EVENT_LOOKUP_AND_PROJECT_STAGES, escapeRegex } from "../utils/audit-events.js";
 import { ACCESS_TOKEN_SELECT } from "../utils/registration-access.js";
 
 export const registrationRepository = {
@@ -331,7 +331,7 @@ export const registrationRepository = {
     }
 
     if (search && String(search).trim()) {
-      const term = String(search).trim();
+      const term = escapeRegex(String(search).trim());
       const regex = new RegExp(term, "i");
       filter.$or = [
         { regNo: { $regex: new RegExp(`^${term}`, "i") } },

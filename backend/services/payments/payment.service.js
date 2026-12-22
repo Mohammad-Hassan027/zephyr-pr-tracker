@@ -533,7 +533,9 @@ export const paymentService = {
     await payment.save();
 
     reg.paymentId = payment._id;
-    reg.paymentState = "pending";
+    if (reg.paymentState !== "manual_review") {
+      reg.paymentState = "pending";
+    }
     reg.amount = fromMinorUnits(amountMinor);
     if (!Array.isArray(reg.history)) reg.history = [];
     reg.history.push({
@@ -660,19 +662,24 @@ export const paymentService = {
           paymentId: String(payment._id),
           clubId: String(payment.clubId),
         });
-        payment.status = "reconciliation_required";
+        const previousStatus = payment.status;
         payment.reconciliationReasonSafe = sanitizeFailureMessage(verifyErr.message);
+        if (!["refunded", "disputed"].includes(previousStatus)) {
+          payment.status = "reconciliation_required";
+        }
         payment.auditHistory.push({
           action: "callback_mismatch_flagged",
-          fromStatus: payment.status,
-          toStatus: "reconciliation_required",
+          fromStatus: previousStatus,
+          toStatus: payment.status,
           performedBy: "system",
           source: "browser_callback",
           note: payment.reconciliationReasonSafe,
           correlationId,
           timestamp: new Date(),
         });
-        reg.paymentState = "manual_review";
+        if (!["paid", "refunded", "disputed"].includes(reg.paymentState)) {
+          reg.paymentState = "manual_review";
+        }
         await payment.save();
         await reg.save();
       }
@@ -694,20 +701,25 @@ export const paymentService = {
         paymentId: String(payment._id),
         conflictingRegistrationId: String(conflictingPayment.registrationId),
       });
-      payment.status = "reconciliation_required";
+      const previousStatus = payment.status;
       payment.reconciliationReasonSafe =
         "Provider payment ID already linked to another registration";
+      if (!["refunded", "disputed"].includes(previousStatus)) {
+        payment.status = "reconciliation_required";
+      }
       payment.auditHistory.push({
         action: "duplicate_payment_id_detected",
-        fromStatus: payment.status,
-        toStatus: "reconciliation_required",
+        fromStatus: previousStatus,
+        toStatus: payment.status,
         performedBy: "system",
         source: "browser_callback",
         note: payment.reconciliationReasonSafe,
         correlationId,
         timestamp: new Date(),
       });
-      reg.paymentState = "manual_review";
+      if (!["paid", "refunded", "disputed"].includes(reg.paymentState)) {
+        reg.paymentState = "manual_review";
+      }
       await payment.save();
       await reg.save();
 
@@ -1714,11 +1726,16 @@ export const paymentService = {
 
     await dispatchPostCommitPaymentEffects(result.emailEffect);
 
+    const applied = ["processed", "already_refunded"].includes(result.outcome);
     return {
       ok: true,
-      message: isFullRefund
-        ? "Full refund processed successfully"
-        : "Partial refund processed successfully",
+      applied,
+      reconciliationRequired: !applied,
+      message: applied
+        ? isFullRefund
+          ? "Full refund processed successfully"
+          : "Partial refund processed successfully"
+        : "Refund accepted by the gateway but the local payment state was not updated; reconciliation is required",
       payment: buildSafeStatusResponse(result.registration, result.payment).payment,
       refundId: providerRefund.refundId,
     };

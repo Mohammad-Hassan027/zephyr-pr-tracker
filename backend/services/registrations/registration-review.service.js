@@ -791,6 +791,19 @@ export const registrationReviewService = {
       return [];
     }
 
+    // Never promote into an event that has already happened or whose
+    // registration window has closed.
+    const nowMs = Date.now();
+    if (event.date && new Date(event.date).getTime() <= nowMs) {
+      return [];
+    }
+    if (
+      event.registrationDeadline &&
+      new Date(event.registrationDeadline).getTime() < nowMs
+    ) {
+      return [];
+    }
+
     if (
       event.capacity !== null &&
       event.capacity !== undefined &&

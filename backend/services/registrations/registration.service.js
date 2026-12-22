@@ -28,7 +28,6 @@ import {
 import {
   getEventRegistrationRejectionReason,
   getEventRegistrationStatus,
-  getRegistrationStatus,
 } from "../../utils/event-lifecycle.js";
 
 function requireRegistrationAccess(registration, credential) {
@@ -353,7 +352,10 @@ export const registrationService = {
         studentEmail,
       );
 
-    const isOpen = getRegistrationStatus(event) === "open";
+    const eventStatus = getEventRegistrationStatus(event);
+    const isOpen = eventStatus.registrationStatus === "open";
+    const isWaitlistAvailable =
+      eventStatus.registrationStatus === "full" && eventStatus.waitlistEnabled;
     const canSeeDetails = Boolean(
       auth &&
         (auth.role === "platform_admin" ||
@@ -366,11 +368,18 @@ export const registrationService = {
         ...(canSeeDetails
           ? { status: existing.status, regNo: existing.regNo || null }
           : {}),
-        isRegistrationOpen: isOpen,
+        isRegistrationOpen: isOpen || isWaitlistAvailable,
+        isWaitlistAvailable,
+        registrationStatus: eventStatus.registrationStatus,
       };
     }
 
-    return { exists: false, isRegistrationOpen: isOpen };
+    return {
+      exists: false,
+      isRegistrationOpen: isOpen || isWaitlistAvailable,
+      isWaitlistAvailable,
+      registrationStatus: eventStatus.registrationStatus,
+    };
   },
 
   async lookupRegistrations({ studentEmail, clubSlug, accessToken }) {
@@ -389,9 +398,10 @@ export const registrationService = {
 
     if (clubSlug) {
       const club = await registrationRepository.findClubBySlug(clubSlug);
-      if (club) {
-        filter.club = club._id;
+      if (!club) {
+        throw new NotFoundError("Club not found");
       }
+      filter.club = club._id;
     }
 
     const registrations =

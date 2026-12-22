@@ -12,6 +12,9 @@ export const ACCESS_TOKEN_SELECT =
   "+accessTokenHash +accessTokenVersion +accessTokenRevokedAt";
 
 // Bounded in-memory single-use JTI store for one-time SSE stream tokens.
+// NOTE: this store is per process. Multi-instance deployments must use sticky
+// sessions or a shared store (e.g. Redis) if strict single-use replay
+// protection across instances is required.
 const consumedStreamJtis = new Map();
 
 function pruneConsumedStreamJtis(nowSec = Math.floor(Date.now() / 1000)) {

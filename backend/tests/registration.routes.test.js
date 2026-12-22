@@ -92,6 +92,23 @@ async function runRouteSmokeTests() {
     assert.equal(lookupBody.error, "Student email is required");
     console.log("✔ Lookup validation check passed!");
 
+    // 3b. POST /lookup with an unknown club slug is a 404, not a silent global search
+    console.log("\n[Smoke Test 3b] POST /lookup (unknown club)");
+    const unknownClubLookup = await fetch(`${baseUrl}/lookup`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-registration-token": "some-token",
+        Connection: "close",
+      },
+      body: JSON.stringify({
+        studentEmail: "someone@example.com",
+        clubSlug: "does-not-exist",
+      }),
+    });
+    assert.equal(unknownClubLookup.status, 404);
+    console.log("✔ Unknown club lookup returns 404!");
+
     // 4. POST / (missing club identifier)
     console.log("\n[Smoke Test 4] POST / (missing club identifier)");
     const createRes = await fetch(`${baseUrl}`, {

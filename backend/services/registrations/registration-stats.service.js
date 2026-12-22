@@ -15,6 +15,7 @@ export const registrationStatsService = {
       "waitlisted",
     ];
     const filter = {};
+    const { page, limit, skip } = parsePagination(query);
     if (query.status && validStatuses.includes(query.status)) {
       filter.status = query.status;
     } else {
@@ -43,8 +44,8 @@ export const registrationStatsService = {
           items: [],
           pagination: {
             total: 0,
-            page: 1,
-            limit: 20,
+            page,
+            limit,
             totalPages: 0,
             hasNextPage: false,
             hasPrevPage: false,
@@ -62,8 +63,6 @@ export const registrationStatsService = {
     if (dateFilter) {
       filter.createdAt = dateFilter;
     }
-
-    const { page, limit, skip } = parsePagination(query);
 
     const { total, items } = await registrationRepository.findPaginatedQueue(filter, {
       skip,

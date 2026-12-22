@@ -252,6 +252,26 @@ describe("Event Lifecycle & Expiration Suite", () => {
           Date.now() + 60 * 24 * 60 * 60 * 1000,
         ).toISOString(),
       },
+      {
+        name: "Opening After Deadline",
+        slug: "opening-after-deadline",
+        date: futureDate,
+        registrationOpensAt: new Date(
+          Date.now() + 25 * 24 * 60 * 60 * 1000,
+        ).toISOString(),
+        registrationDeadline: new Date(
+          Date.now() + 20 * 24 * 60 * 60 * 1000,
+        ).toISOString(),
+      },
+      {
+        name: "Past Deadline On Open Event",
+        slug: "past-deadline-open",
+        date: futureDate,
+        status: "open",
+        registrationDeadline: new Date(
+          Date.now() - 24 * 60 * 60 * 1000,
+        ).toISOString(),
+      },
       { name: "Missing Publish Date", slug: "missing-publish-date" },
     ];
     for (const payload of invalidPosts) {
