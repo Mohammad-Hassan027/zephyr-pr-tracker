@@ -8,9 +8,11 @@
  *
  * Safety guarantees:
  * - Deterministic lookup keys (`slug` for clubs, `{ club, slug }` for events, `key: "zephyr-active"` for SiteConfig).
+ * - Preflight validation rejects malformed, duplicate, or inconsistently linked datasets before any write.
  * - Non-destructive: never deletes existing data and never overwrites organizer-modified
  *   club passwords, event statuses, dates, capacities, or live SiteConfig edits.
- * - Credential safe: never prints passwords or secrets to stdout.
+ * - Credential safe: never prints passwords or secrets to stdout. Outside development,
+ *   ZEPHYR_CHAPTER_SEED_PASSWORD must be supplied explicitly.
  *
  * Usage:
  *   node scripts/seed-zephyr-2027.js
@@ -38,6 +40,182 @@ function loadSeedData() {
   return JSON.parse(raw);
 }
 
+const EVENT_TYPES = ["Competition", "Workshop", "Fest", "Social", "Other"];
+const EVENT_CATEGORIES = [
+  "Technology",
+  "Sports",
+  "Gaming",
+  "Culture",
+  "Business",
+  "Creative",
+  "Other",
+];
+const EVENT_FORMATS = ["Online", "Offline", "Hybrid"];
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function normalizeSlug(value) {
+  return String(value || "").trim().toLowerCase();
+}
+
+/**
+ * Validates the seed dataset before any database write. Aggregates every
+ * problem into one error so a corrupt file fails fast and loudly.
+ *
+ * @param {{ siteConfig?: Object, events?: Array }} data
+ * @returns {{ chapterCount: number, eventCount: number }}
+ */
+export function validateSeedDataset(data) {
+  const problems = [];
+  const siteConfig = data?.siteConfig;
+  const events = data?.events;
+
+  if (!siteConfig || typeof siteConfig !== "object") {
+    problems.push("siteConfig must be an object");
+  }
+  if (!Array.isArray(siteConfig?.chapters) || siteConfig.chapters.length === 0) {
+    problems.push("siteConfig.chapters must be a non-empty array");
+  }
+  if (!Array.isArray(events) || events.length === 0) {
+    problems.push("events must be a non-empty array");
+  }
+  if (problems.length > 0) {
+    throw new Error(
+      `Invalid Zephyr 2027 seed dataset:\n - ${problems.join("\n - ")}`,
+    );
+  }
+
+  const chapterSlugs = new Set();
+  const chapterEmails = new Set();
+
+  siteConfig.chapters.forEach((chapter, index) => {
+    const label = `chapters[${index}]`;
+    const slug = normalizeSlug(chapter?.slug);
+    if (!slug) {
+      problems.push(`${label}.slug is required`);
+    } else if (chapterSlugs.has(slug)) {
+      problems.push(`duplicate chapter slug '${slug}'`);
+    } else {
+      chapterSlugs.add(slug);
+    }
+
+    if (!String(chapter?.name || "").trim()) {
+      problems.push(`${label}.name is required`);
+    }
+
+    const email = String(chapter?.contactEmail || "")
+      .trim()
+      .toLowerCase();
+    if (email) {
+      if (!EMAIL_PATTERN.test(email)) {
+        problems.push(`${label}.contactEmail '${email}' is invalid`);
+      } else if (chapterEmails.has(email)) {
+        problems.push(`duplicate chapter contactEmail '${email}'`);
+      } else {
+        chapterEmails.add(email);
+      }
+    }
+  });
+
+  const eventKeys = new Set();
+  events.forEach((event, index) => {
+    const slug = normalizeSlug(event?.slug);
+    const hostSlug = normalizeSlug(event?.club?.slug);
+    const label = `events[${index}]${slug ? ` (${slug})` : ""}`;
+
+    if (!slug) problems.push(`${label}.slug is required`);
+    if (!String(event?.name || "").trim()) {
+      problems.push(`${label}.name is required`);
+    }
+
+    if (!hostSlug) {
+      problems.push(`${label}.club.slug is required`);
+    } else if (!chapterSlugs.has(hostSlug)) {
+      problems.push(`${label} references unknown host club '${hostSlug}'`);
+    }
+
+    if (slug && hostSlug) {
+      const key = `${hostSlug}/${slug}`;
+      if (eventKeys.has(key)) {
+        problems.push(`duplicate event '${key}'`);
+      } else {
+        eventKeys.add(key);
+      }
+    }
+
+    if (
+      event?.eventType !== undefined &&
+      !EVENT_TYPES.includes(event.eventType)
+    ) {
+      problems.push(`${label}.eventType '${event.eventType}' is invalid`);
+    }
+    if (
+      event?.category !== undefined &&
+      !EVENT_CATEGORIES.includes(event.category)
+    ) {
+      problems.push(`${label}.category '${event.category}' is invalid`);
+    }
+    if (
+      event?.format !== undefined &&
+      !EVENT_FORMATS.includes(event.format)
+    ) {
+      problems.push(`${label}.format '${event.format}' is invalid`);
+    }
+    if (
+      event?.fee !== undefined &&
+      (!Number.isFinite(Number(event.fee)) || Number(event.fee) < 0)
+    ) {
+      problems.push(`${label}.fee must be a non-negative number`);
+    }
+    if (
+      event?.capacity !== undefined &&
+      event.capacity !== null &&
+      (!Number.isInteger(Number(event.capacity)) ||
+        Number(event.capacity) < 0)
+    ) {
+      problems.push(
+        `${label}.capacity must be a non-negative integer or null`,
+      );
+    }
+    if (
+      event?.chapters !== undefined &&
+      !Array.isArray(event.chapters)
+    ) {
+      problems.push(`${label}.chapters must be an array`);
+    }
+    if (
+      event?.confirmationStatus !== undefined &&
+      !["confirmed_2027", "pending_2027", "historical_2026"].includes(
+        event.confirmationStatus,
+      )
+    ) {
+      problems.push(
+        `${label}.confirmationStatus '${event.confirmationStatus}' is invalid`,
+      );
+    }
+  });
+
+  if (problems.length > 0) {
+    throw new Error(
+      `Invalid Zephyr 2027 seed dataset:\n - ${problems.join("\n - ")}`,
+    );
+  }
+
+  return { chapterCount: chapterSlugs.size, eventCount: events.length };
+}
+
+function resolveChapterSeedPassword() {
+  const configured = String(
+    process.env.ZEPHYR_CHAPTER_SEED_PASSWORD || "",
+  ).trim();
+  if (configured) return configured;
+  if (process.env.NODE_ENV === "development") {
+    return "ZephyrChapter2027!";
+  }
+  throw new Error(
+    "ZEPHYR_CHAPTER_SEED_PASSWORD is required outside development.",
+  );
+}
+
 export async function seedZephyr2027({
   disconnectOnComplete = true,
   silent = false,
@@ -45,6 +223,11 @@ export async function seedZephyr2027({
   const log = (...args) => {
     if (!silent) console.log(...args);
   };
+
+  // Validate the dataset and credentials before touching the database.
+  const { siteConfig, events } = loadSeedData();
+  validateSeedDataset({ siteConfig, events });
+  const chapterSeedPassword = resolveChapterSeedPassword();
 
   const mongoUri = process.env.MONGO_URI;
   if (!mongoUri && mongoose.connection.readyState === 0) {
@@ -56,20 +239,24 @@ export async function seedZephyr2027({
     log("✔ Connected to MongoDB");
   }
 
-  const { siteConfig, events } = loadSeedData();
   const chapters = Array.isArray(siteConfig?.chapters) ? siteConfig.chapters : [];
-  const defaultChapterPassword =
-    process.env.ZEPHYR_CHAPTER_SEED_PASSWORD || "ZephyrChapter2027!";
-  const passwordHash = await bcrypt.hash(defaultChapterPassword, 10);
+  let cachedPasswordHash = null;
+  const getPasswordHash = async () => {
+    if (!cachedPasswordHash) {
+      cachedPasswordHash = await bcrypt.hash(chapterSeedPassword, 10);
+    }
+    return cachedPasswordHash;
+  };
 
   const stats = {
     clubs: { created: 0, updated: 0, skipped: 0 },
     events: { created: 0, updated: 0, skipped: 0 },
-    siteConfig: { created: 0, preserved: 0 },
+    siteConfig: { created: 0, updated: 0, preserved: 0 },
   };
 
   // 1. Seed / Backfill configured chapters into Club collection
   const clubMap = new Map();
+  const claimedClubIds = new Set();
   for (const chapter of chapters) {
     const slug = String(chapter.slug || "").trim().toLowerCase();
     if (!slug) continue;
@@ -79,13 +266,36 @@ export async function seedZephyr2027({
       .trim()
       .toLowerCase();
 
-    let club = await Club.findOne({ $or: [{ slug }, { email }] });
+    // Slug first: a stray club sharing the chapter email must never shadow the
+    // canonical slug match (MongoDB $or order is not deterministic).
+    let club = await Club.findOne({ slug });
+    let matchedByEmail = false;
+    if (!club && email) {
+      club = await Club.findOne({ email });
+      matchedByEmail = Boolean(club);
+    }
+
+    if (club) {
+      const clubId = String(club._id);
+      if (claimedClubIds.has(clubId)) {
+        throw new Error(
+          `Chapter '${slug}' resolved to a club already claimed by another chapter ('${club.slug}'). Check the chapter slugs/emails in the seed data.`,
+        );
+      }
+      claimedClubIds.add(clubId);
+      if (matchedByEmail && club.slug !== slug) {
+        log(
+          `  ⚠ Chapter '${slug}' matched existing club '${club.slug}' by email (slug mismatch preserved).`,
+        );
+      }
+    }
+
     if (!club) {
       club = await Club.create({
         name: chapter.name,
         slug,
         email,
-        passwordHash,
+        passwordHash: await getPasswordHash(),
         status: "approved",
         shortName: chapter.shortName || "",
         logoUrl: chapter.logoUrl || "",
@@ -136,7 +346,11 @@ export async function seedZephyr2027({
       .trim()
       .toLowerCase();
     const hostClub = clubMap.get(hostClubSlug);
-    if (!hostClub) continue;
+    if (!hostClub) {
+      throw new Error(
+        `Event '${evSpec?.slug || "<unknown>"}' references unknown host club '${hostClubSlug || "<missing>"}'.`,
+      );
+    }
 
     const eventSlug = String(evSpec.slug || "").trim().toLowerCase();
     if (!eventSlug) continue;
@@ -171,6 +385,7 @@ export async function seedZephyr2027({
           typeof evSpec.sortPriority === "number" ? evSpec.sortPriority : 100,
         editionYear: 2027,
         status: "draft",
+        confirmationStatus: evSpec.confirmationStatus || "pending_2027",
         club: hostClub._id,
       });
       stats.events.created++;
@@ -191,6 +406,7 @@ export async function seedZephyr2027({
       backfill("teamSize", evSpec.teamSize);
       backfill("rules", evSpec.rules);
       backfill("contactInfo", evSpec.contactInfo);
+      backfill("confirmationStatus", evSpec.confirmationStatus);
       if (
         (!Array.isArray(event.chapters) || event.chapters.length === 0) &&
         Array.isArray(evSpec.chapters) &&
@@ -248,7 +464,7 @@ export async function seedZephyr2027({
       timestamp: now,
     });
     await existingSiteConfig.save();
-    stats.siteConfig.created++;
+    stats.siteConfig.updated++;
   } else {
     stats.siteConfig.preserved++;
   }
@@ -263,7 +479,7 @@ export async function seedZephyr2027({
     `  2027 Draft Events: Created: ${stats.events.created}, Backfilled: ${stats.events.updated}, Unchanged: ${stats.events.skipped}`,
   );
   log(
-    `  SiteConfig:       Created: ${stats.siteConfig.created}, Preserved: ${stats.siteConfig.preserved}`,
+    `  SiteConfig:       Created: ${stats.siteConfig.created}, Backfilled: ${stats.siteConfig.updated}, Preserved: ${stats.siteConfig.preserved}`,
   );
   log("========================================================\n");
 

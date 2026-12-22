@@ -63,6 +63,16 @@ const eventSchema = new mongoose.Schema(
       enum: ["draft", "open", "closed", "completed"],
       default: "open",
     },
+    /**
+     * Festival confirmation state for this event. Persisted because the public
+     * event API exposes it; UI defaults must not claim confirmation the
+     * organizers have not given.
+     */
+    confirmationStatus: {
+      type: String,
+      enum: ["confirmed_2027", "pending_2027", "historical_2026"],
+      default: "pending_2027",
+    },
     published: { type: Boolean, default: true },
     archived: { type: Boolean, default: false },
   },
