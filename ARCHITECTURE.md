@@ -86,6 +86,7 @@ Core Mongoose models include:
 - PR members use PR-member session HTTP-only cookies.
 - Platform administrators use the shared platform password configured by `PLATFORM_ADMIN_PASSWORD`.
 - Participant status access uses a participant session or short-lived stream token.
+- One-time SSE stream tokens are tracked in process memory; multi-instance deployments need sticky sessions or a shared store for strict single-use enforcement.
 - Legacy query-string registration tokens are disabled through the production-safe default `ALLOW_LEGACY_QUERY_REGISTRATION_TOKEN=false`.
 
 Authorization is enforced again by the Express API rather than being considered complete after a frontend proxy check.

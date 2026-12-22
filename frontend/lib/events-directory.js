@@ -16,7 +16,7 @@ const EVENT_CATEGORIES = [
   "Other",
 ];
 const EVENT_FORMATS = ["Online", "Offline", "Hybrid"];
-const STATUS_FILTERS = ["open", "opening_soon", "full", "closed"];
+const STATUS_FILTERS = ["open", "opening_soon", "full"];
 const FEE_FILTERS = ["all", "free", "paid"];
 const DATE_FILTERS = ["upcoming", "this_week", "this_month"];
 const SORT_OPTIONS = [
@@ -174,6 +174,14 @@ function resolveEventTime(event) {
     parsed.getUTCMinutes() === 0 &&
     parsed.getUTCSeconds() === 0 &&
     parsed.getUTCMilliseconds() === 0
+  ) {
+    return null;
+  }
+  if (
+    parsed.getUTCHours() === 23 &&
+    parsed.getUTCMinutes() === 59 &&
+    parsed.getUTCSeconds() === 59 &&
+    parsed.getUTCMilliseconds() === 999
   ) {
     return null;
   }

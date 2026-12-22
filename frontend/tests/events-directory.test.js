@@ -136,6 +136,10 @@ async function runTests() {
     resolveEventTime({ date: dateOnlySentinel }) === null,
     "Omits local end-of-day serialization sentinel from date-only events",
   );
+  check(
+    resolveEventTime({ date: "2099-01-10T23:59:59.999Z" }) === null,
+    "Omits UTC end-of-day serialization sentinel from date-only events",
+  );
   // 1. Classification, format, time & zero-fake-data behavior
   console.log("\n[Test 1] Event classification, format, time & missing fields");
   check(

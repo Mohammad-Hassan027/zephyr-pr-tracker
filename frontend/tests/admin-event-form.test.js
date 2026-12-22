@@ -42,6 +42,7 @@ assert.deepEqual(splitDateAndTime(roundTripIso), {
 });
 
 const dateOnlyIso = combineDateAndTime("2099-08-17", "");
+assert.match(dateOnlyIso, /^2099-08-17T23:59:59\.999Z$/);
 assert.deepEqual(splitDateAndTime(dateOnlyIso), {
   date: "2099-08-17",
   time: "",

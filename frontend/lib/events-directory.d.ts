@@ -17,7 +17,7 @@ export type EventCategoryOption =
   | "Other";
 
 export type EventFormatOption = "Online" | "Offline" | "Hybrid";
-export type EventStatusFilterOption = "open" | "opening_soon" | "full" | "closed";
+export type EventStatusFilterOption = "open" | "opening_soon" | "full";
 export type FeeFilterOption = "all" | "free" | "paid";
 export type DateFilterOption = "upcoming" | "this_week" | "this_month";
 export type SortOption =

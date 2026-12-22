@@ -75,6 +75,9 @@ jobs:
       - name: Frontend Type-Check
         run: npm --prefix frontend run type-check
 
+      - name: Frontend Tests
+        run: npm --prefix frontend test
+
       - name: Frontend Production Build
         run: npm --prefix frontend run build
         env:

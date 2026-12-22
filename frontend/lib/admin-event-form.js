@@ -48,6 +48,15 @@ function splitDateAndTime(isoDate) {
   }
 
   if (
+    parsed.getUTCHours() === 23 &&
+    parsed.getUTCMinutes() === 59 &&
+    parsed.getUTCSeconds() === 59 &&
+    parsed.getUTCMilliseconds() === 999
+  ) {
+    return { date: iso.slice(0, 10), time: "" };
+  }
+
+  if (
     parsed.getHours() === 23 &&
     parsed.getMinutes() === 59 &&
     parsed.getSeconds() === 59 &&
@@ -72,26 +81,31 @@ function parseLocalDate(dateStr, timeStr) {
   const [year, month, day] = dateStr.split("-").map(Number);
   const hasTime = typeof timeStr === "string" && timeStr !== "";
   if (hasTime && !/^\d{2}:\d{2}$/.test(timeStr)) return null;
-  const [hours, minutes] = hasTime ? timeStr.split(":").map(Number) : [23, 59];
   if (
     month < 1 ||
     month > 12 ||
     day < 1 ||
-    day > 31 ||
-    hours > 23 ||
-    minutes > 59
+    day > 31
   ) {
     return null;
   }
-  const parsed = new Date(
-    year,
-    month - 1,
-    day,
-    hours,
-    minutes,
-    hasTime ? 0 : 59,
-    hasTime ? 0 : 999,
-  );
+
+  if (!hasTime) {
+    // Canonical date-only semantics: the whole UTC day (matches the backend).
+    const endOfDay = new Date(Date.UTC(year, month - 1, day, 23, 59, 59, 999));
+    if (
+      endOfDay.getUTCFullYear() !== year ||
+      endOfDay.getUTCMonth() !== month - 1 ||
+      endOfDay.getUTCDate() !== day
+    ) {
+      return null;
+    }
+    return endOfDay;
+  }
+
+  const [hours, minutes] = timeStr.split(":").map(Number);
+  if (hours > 23 || minutes > 59) return null;
+  const parsed = new Date(year, month - 1, day, hours, minutes, 0, 0);
   if (
     parsed.getFullYear() !== year ||
     parsed.getMonth() !== month - 1 ||

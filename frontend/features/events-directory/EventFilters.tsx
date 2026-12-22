@@ -38,7 +38,6 @@ const STATUS_OPTIONS: Array<{ value: EventStatusFilterOption; label: string }> =
   { value: "open", label: "Open" },
   { value: "opening_soon", label: "Opening soon" },
   { value: "full", label: "Full / Waitlist" },
-  { value: "closed", label: "Closed" },
 ];
 
 function toggleArrayItem<T>(list: T[], item: T): T[] {
