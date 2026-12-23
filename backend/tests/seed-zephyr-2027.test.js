@@ -60,14 +60,14 @@ describe("Zephyr 2027 MongoDB Seeder Suite", () => {
     }
   });
 
-  it("1. Seeds all 16 chapters, 72 draft 2027 events, and SiteConfig cleanly", async () => {
+  it("1. Seeds all 16 chapters, 72 open 2027 events, and SiteConfig cleanly", async () => {
     const stats = await seedZephyr2027({
       disconnectOnComplete: false,
       silent: true,
     });
 
     assert.equal(stats.clubs.created, 16, "Expected 16 chapter clubs created");
-    assert.equal(stats.events.created, 72, "Expected 72 draft 2027 events created");
+    assert.equal(stats.events.created, 72, "Expected 72 2027 events created");
     assert.equal(stats.siteConfig.created, 1, "Expected 1 SiteConfig created");
 
     const csi = await Club.findOne({ slug: "csi" });
@@ -80,7 +80,7 @@ describe("Zephyr 2027 MongoDB Seeder Suite", () => {
       slug: "csi-zephyr-hackathon-2027",
     });
     assert.ok(hackathon, "CSI Hackathon event must exist");
-    assert.equal(hackathon.status, "draft");
+    assert.equal(hackathon.status, "open");
     assert.equal(hackathon.editionYear, 2027);
     assert.equal(hackathon.confirmationStatus, "pending_2027");
 

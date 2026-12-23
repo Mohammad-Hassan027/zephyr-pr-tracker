@@ -3,7 +3,7 @@
  *
  * Idempotent, non-destructive seeder for the official Zephyr 2027 dataset:
  *   1. All 16 participating TCET student chapters & festival committees (Club)
- *   2. All 72 Zephyr 2027 draft events linked to their host chapters (Event)
+ *   2. All 72 Zephyr 2027 events linked to their host chapters (Event)
  *   3. Initial year-aware Zephyr 2027 SiteConfig document (SiteConfig)
  *
  * Safety guarantees:
@@ -340,7 +340,7 @@ export async function seedZephyr2027({
     clubMap.set(slug, club);
   }
 
-  // 2. Seed / Backfill Draft 2027 Events linked to their host Club
+  // 2. Seed / Backfill 2027 Events linked to their host Club
   for (const evSpec of Array.isArray(events) ? events : []) {
     const hostClubSlug = String(evSpec?.club?.slug || "")
       .trim()
@@ -364,7 +364,7 @@ export async function seedZephyr2027({
         description: evSpec.description || "",
         venue: evSpec.venue || "",
         fee: Number(evSpec.fee || 0),
-        date: null, // Unconfirmed 2027 date; stays draft until organizer publishes
+        date: null, // Unconfirmed 2027 date; organizers can publish once a date is confirmed
         eventType: evSpec.eventType || "Competition",
         category: evSpec.category || "Technology",
         format: evSpec.format || "Offline",
@@ -384,7 +384,7 @@ export async function seedZephyr2027({
         sortPriority:
           typeof evSpec.sortPriority === "number" ? evSpec.sortPriority : 100,
         editionYear: 2027,
-        status: "draft",
+        status: "open",
         confirmationStatus: evSpec.confirmationStatus || "pending_2027",
         club: hostClub._id,
       });
@@ -476,7 +476,7 @@ export async function seedZephyr2027({
     `  Chapters (Clubs): Created: ${stats.clubs.created}, Backfilled: ${stats.clubs.updated}, Unchanged: ${stats.clubs.skipped}`,
   );
   log(
-    `  2027 Draft Events: Created: ${stats.events.created}, Backfilled: ${stats.events.updated}, Unchanged: ${stats.events.skipped}`,
+    `  2027 Events:     Created: ${stats.events.created}, Backfilled: ${stats.events.updated}, Unchanged: ${stats.events.skipped}`,
   );
   log(
     `  SiteConfig:       Created: ${stats.siteConfig.created}, Backfilled: ${stats.siteConfig.updated}, Preserved: ${stats.siteConfig.preserved}`,
