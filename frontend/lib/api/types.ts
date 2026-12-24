@@ -327,11 +327,15 @@ export type PendingRegistration = {
     slug: string;
     venue?: string;
     fee?: number;
-    date?: string;
+    date?: string | null;
+    status?: "draft" | "open" | "closed" | "completed";
+    registrationOpensAt?: string | null;
+    registrationDeadline?: string | null;
     description?: string;
     capacity?: number | null;
     approvedCount?: number;
     waitlistedCount?: number;
+    waitlistEnabled?: boolean;
   };
 };
 

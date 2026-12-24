@@ -17,6 +17,7 @@ import {
   isEventRegistrationOpen,
   isEventExpired,
   getEventRegistrationStatus,
+  getWaitlistPromotionRejectionReason,
 } from "../utils/event-lifecycle.js";
 
 const router = Router();
@@ -637,7 +638,7 @@ router.put("/:id", requireClub, async (req, res, next) => {
 
       if (
         (capacityIncreased || reopened) &&
-        event.status === "open" &&
+        !getWaitlistPromotionRejectionReason(event) &&
         hasOpenSeats &&
         (event.waitlistedCount ?? 0) > 0
       ) {
@@ -752,7 +753,7 @@ router.patch("/:id/capacity", requireClub, async (req, res, next) => {
         nextCapacity === null || nextCapacity > event.approvedCount;
       if (
         promoteWaitlist !== false &&
-        event.status === "open" &&
+        !getWaitlistPromotionRejectionReason(event) &&
         hasOpenSeats &&
         (event.waitlistedCount ?? 0) > 0
       ) {
@@ -910,7 +911,12 @@ router.post("/:id/reopen", requireClub, async (req, res, next) => {
         event.capacity === undefined ||
         event.approvedCount < event.capacity;
 
-      if (!wasOpen && hasOpenSeats && (event.waitlistedCount ?? 0) > 0) {
+      if (
+        !wasOpen &&
+        !getWaitlistPromotionRejectionReason(event) &&
+        hasOpenSeats &&
+        (event.waitlistedCount ?? 0) > 0
+      ) {
         const maxPromotions =
           event.capacity === null || event.capacity === undefined
             ? 100

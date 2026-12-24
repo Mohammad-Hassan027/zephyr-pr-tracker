@@ -2,9 +2,12 @@ import assert from "node:assert/strict";
 import registrationStatus from "../lib/registration-status.js";
 import eventDetailState from "../lib/event-detail-state.js";
 import registerFormState from "../lib/register-form-state.js";
-import { getRegistrationStatus as getBackendRegistrationStatus } from "../../backend/utils/event-lifecycle.js";
+import {
+  getRegistrationStatus as getBackendRegistrationStatus,
+  getWaitlistPromotionRejectionReason,
+} from "../../backend/utils/event-lifecycle.js";
 
-const { getRegistrationStatus } = registrationStatus;
+const { getRegistrationStatus, getWaitlistPromotionEligibility } = registrationStatus;
 const { getEventDetailState } = eventDetailState;
 const { getRegistrationFormState } = registerFormState;
 
@@ -272,6 +275,27 @@ check(
     (ev) => getRegistrationStatus(ev, NOW) === getBackendRegistrationStatus(ev, NOW),
   ),
   "Frontend and backend status helpers agree across the precedence matrix",
+);
+
+const promotionMatrix = [
+  ...parityMatrix,
+  event({ date: "2026-06-15", registrationDeadline: "2026-06-15", registrationOpensAt: null }),
+  event({ date: "2026-06-14", registrationDeadline: null, registrationOpensAt: null }),
+];
+check(
+  promotionMatrix.every((ev) => {
+    const fe = getWaitlistPromotionEligibility(ev, NOW);
+    const be = getWaitlistPromotionRejectionReason(ev, NOW);
+    return fe.eligible === (be === null) && (fe.eligible || fe.code === be?.code);
+  }),
+  "Frontend and backend waitlist promotion eligibility agree across lifecycle and date-only cases",
+);
+check(
+  getWaitlistPromotionEligibility(
+    event({ date: "2026-06-15", registrationDeadline: "2026-06-15", registrationOpensAt: null }),
+    new Date("2026-06-15T23:59:59.998Z"),
+  ).eligible === true,
+  "Date-only event remains eligible for promotion through the end of its configured UTC day",
 );
 
 console.log(`✅ ALL ${passed} FRONTEND REGISTRATION STATUS TESTS PASSED`);

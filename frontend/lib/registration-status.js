@@ -19,11 +19,17 @@ const EVENT_REGISTRATION_STATUSES = [
   "completed",
 ];
 
-function toTimestamp(value) {
+const DATE_ONLY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
+function toTimestamp(value, { endOfDay = false } = {}) {
   if (value === null || value === undefined || value === "") {
     return { state: "missing", ms: null };
   }
-  const parsed = value instanceof Date ? value : new Date(value);
+  const normalized =
+    endOfDay && typeof value === "string" && DATE_ONLY_PATTERN.test(value.trim())
+      ? `${value.trim()}T23:59:59.999Z`
+      : value;
+  const parsed = normalized instanceof Date ? normalized : new Date(normalized);
   const ms = parsed.getTime();
   if (!Number.isFinite(ms)) {
     return { state: "invalid", ms: null };
@@ -59,8 +65,8 @@ function getRegistrationStatusDetails(event, now = new Date()) {
 
   const nowMs = resolveNow(now);
   const opensAt = toTimestamp(event.registrationOpensAt);
-  const deadline = toTimestamp(event.registrationDeadline);
-  const eventDate = toTimestamp(event.date);
+  const deadline = toTimestamp(event.registrationDeadline, { endOfDay: true });
+  const eventDate = toTimestamp(event.date, { endOfDay: true });
 
   if (opensAt.state === "invalid") {
     return { status: "closed", reason: "invalid_registration_opens_at" };
@@ -105,8 +111,133 @@ function getRegistrationStatus(event, now = new Date()) {
   return getRegistrationStatusDetails(event, now).status;
 }
 
+/**
+ * Evaluates whether an event's lifecycle and registration window allow
+ * promoting a participant from the waitlist. Capacity availability is checked
+ * separately so callers can distinguish full events from closed/expired ones.
+ *
+ * @param {Object} event
+ * @param {Date|string|number} [now]
+ * @returns {{
+ *   eligible: boolean,
+ *   status: string,
+ *   reason: string|null,
+ *   code: string|null,
+ *   label: string|null,
+ *   message: string|null,
+ * }}
+ */
+function getWaitlistPromotionEligibility(event, now = new Date()) {
+  const { status, reason } = getRegistrationStatusDetails(event, now);
+
+  switch (reason) {
+    case "draft":
+      return {
+        eligible: false,
+        status,
+        reason,
+        code: "EVENT_NOT_OPEN",
+        label: "Draft",
+        message: "Cannot promote from waitlist because registration for this event is not open",
+      };
+    case "completed":
+      return {
+        eligible: false,
+        status,
+        reason,
+        code: "EVENT_EXPIRED",
+        label: "Completed",
+        message: "Cannot promote from waitlist because this event has already completed",
+      };
+    case "explicitly_closed":
+      return {
+        eligible: false,
+        status,
+        reason,
+        code: "EVENT_CLOSED",
+        label: "Closed",
+        message: "Cannot promote from waitlist because registration for this event is closed",
+      };
+    case "invalid_registration_opens_at":
+      return {
+        eligible: false,
+        status,
+        reason,
+        code: "EVENT_NOT_OPEN",
+        label: "Window Invalid",
+        message: "Cannot promote from waitlist because the registration opening time is invalid",
+      };
+    case "registration_not_open_yet":
+      return {
+        eligible: false,
+        status,
+        reason,
+        code: "EVENT_NOT_OPEN",
+        label: "Not Open Yet",
+        message: "Cannot promote from waitlist before the registration opening time",
+      };
+    case "invalid_registration_deadline":
+      return {
+        eligible: false,
+        status,
+        reason,
+        code: "EVENT_CLOSED",
+        label: "Window Invalid",
+        message: "Cannot promote from waitlist because the registration deadline is invalid",
+      };
+    case "registration_deadline_passed":
+      return {
+        eligible: false,
+        status,
+        reason,
+        code: "EVENT_CLOSED",
+        label: "Deadline Passed",
+        message: "Cannot promote from waitlist after the registration deadline has passed",
+      };
+    case "missing_event_date":
+    case "invalid_event_date":
+      return {
+        eligible: false,
+        status,
+        reason,
+        code: "EVENT_EXPIRED",
+        label: "No Valid Date",
+        message: "Cannot promote from waitlist because this event has no valid date",
+      };
+    case "event_date_passed":
+      return {
+        eligible: false,
+        status,
+        reason,
+        code: "EVENT_EXPIRED",
+        label: "Expired",
+        message: "Cannot promote from waitlist because this event has already expired",
+      };
+    case "event_not_found":
+      return {
+        eligible: false,
+        status,
+        reason,
+        code: "EVENT_NOT_FOUND",
+        label: "Unavailable",
+        message: "Event not found",
+      };
+    case "capacity_full":
+    default:
+      return {
+        eligible: true,
+        status,
+        reason,
+        code: null,
+        label: null,
+        message: null,
+      };
+  }
+}
+
 module.exports = {
   EVENT_REGISTRATION_STATUSES,
   getRegistrationStatus,
   getRegistrationStatusDetails,
+  getWaitlistPromotionEligibility,
 };

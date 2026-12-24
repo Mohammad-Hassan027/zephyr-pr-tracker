@@ -15,10 +15,12 @@ export {
   EVENT_REGISTRATION_STATUSES,
   getRegistrationStatus,
   getRegistrationStatusDetails,
+  getWaitlistPromotionEligibility,
 } from "./registration-status.js";
 export type {
   EventRegistrationStatus,
   RegistrationStatusDetails,
+  WaitlistPromotionEligibility,
 } from "./registration-status.js";
 
 export type EventLifecycleStatus = "draft" | "open" | "closed" | "completed";

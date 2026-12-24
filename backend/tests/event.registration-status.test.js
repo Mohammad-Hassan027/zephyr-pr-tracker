@@ -4,6 +4,7 @@ import {
   getRegistrationStatus,
   getEventRegistrationStatus,
   getEventRegistrationRejectionReason,
+  getWaitlistPromotionRejectionReason,
 } from "../utils/event-lifecycle.js";
 
 const NOW = new Date("2026-06-15T12:00:00.000Z");
@@ -244,5 +245,105 @@ describe("Registration status precedence and registration window", () => {
     assert.equal(info.waitlistedCount, 2);
     assert.equal(info.remainingCapacity, 12);
     assert.equal(info.isFull, false);
+  });
+
+  it("evaluates waitlist promotion eligibility using shared lifecycle and date-only rules", () => {
+    assert.equal(getWaitlistPromotionRejectionReason(event(), NOW), null);
+    assert.equal(
+      getWaitlistPromotionRejectionReason(
+        event({ capacity: 10, approvedCount: 10, waitlistEnabled: false }),
+        NOW,
+      ),
+      null,
+      "Full status is handled atomically at capacity reservation time",
+    );
+
+    const closed = getWaitlistPromotionRejectionReason(
+      event({ status: "closed" }),
+      NOW,
+    );
+    assert.equal(closed?.statusCode, 422);
+    assert.equal(closed?.code, "EVENT_CLOSED");
+
+    const completed = getWaitlistPromotionRejectionReason(
+      event({ status: "completed" }),
+      NOW,
+    );
+    assert.equal(completed?.statusCode, 422);
+    assert.equal(completed?.code, "EVENT_EXPIRED");
+
+    const expired = getWaitlistPromotionRejectionReason(
+      event({ date: "2026-06-15T12:00:00.000Z", registrationDeadline: null }),
+      NOW,
+    );
+    assert.equal(expired?.statusCode, 409);
+    assert.equal(expired?.code, "EVENT_EXPIRED");
+
+    const draft = getWaitlistPromotionRejectionReason(
+      event({ status: "draft" }),
+      NOW,
+    );
+    assert.equal(draft?.statusCode, 422);
+    assert.equal(draft?.code, "EVENT_NOT_OPEN");
+
+    const beforeOpen = getWaitlistPromotionRejectionReason(
+      event({ registrationOpensAt: "2026-06-15T12:00:00.001Z" }),
+      NOW,
+    );
+    assert.equal(beforeOpen?.statusCode, 409);
+    assert.equal(beforeOpen?.code, "EVENT_NOT_OPEN");
+
+    const pastDeadline = getWaitlistPromotionRejectionReason(
+      event({ registrationDeadline: "2026-06-15T11:59:59.999Z" }),
+      NOW,
+    );
+    assert.equal(pastDeadline?.statusCode, 409);
+    assert.equal(pastDeadline?.code, "EVENT_CLOSED");
+
+    const invalidDate = getWaitlistPromotionRejectionReason(
+      event({ date: "not-a-date" }),
+      NOW,
+    );
+    assert.equal(invalidDate?.statusCode, 409);
+    assert.equal(invalidDate?.code, "EVENT_EXPIRED");
+
+    // Date-only event remains eligible through the end of its configured UTC day
+    const dateOnlyEvent = event({
+      date: "2026-06-15",
+      registrationDeadline: "2026-06-15",
+      registrationOpensAt: null,
+    });
+    assert.equal(
+      getWaitlistPromotionRejectionReason(
+        dateOnlyEvent,
+        new Date("2026-06-15T00:00:00.000Z"),
+      ),
+      null,
+    );
+    assert.equal(
+      getWaitlistPromotionRejectionReason(
+        dateOnlyEvent,
+        new Date("2026-06-15T23:59:59.998Z"),
+      ),
+      null,
+    );
+    assert.equal(
+      getWaitlistPromotionRejectionReason(
+        dateOnlyEvent,
+        new Date("2026-06-16T00:00:00.000Z"),
+      )?.code,
+      "EVENT_CLOSED",
+    );
+    assert.equal(
+      getWaitlistPromotionRejectionReason(
+        event({
+          date: "2026-06-15",
+          registrationDeadline: null,
+          registrationOpensAt: null,
+        }),
+        new Date("2026-06-16T00:00:00.000Z"),
+      )?.code,
+      "EVENT_EXPIRED",
+    );
   });
 });

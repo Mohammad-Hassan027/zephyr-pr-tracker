@@ -23,6 +23,15 @@ export type RegistrationStatusDetails = {
   reason: string | null;
 };
 
+export type WaitlistPromotionEligibility = {
+  eligible: boolean;
+  status: EventRegistrationStatus;
+  reason: string | null;
+  code: string | null;
+  label: string | null;
+  message: string | null;
+};
+
 export const EVENT_REGISTRATION_STATUSES: EventRegistrationStatus[];
 
 export function getRegistrationStatus(
@@ -34,3 +43,8 @@ export function getRegistrationStatusDetails(
   event: RegistrationStatusEventLike | null | undefined,
   now?: Date | string | number,
 ): RegistrationStatusDetails;
+
+export function getWaitlistPromotionEligibility(
+  event: RegistrationStatusEventLike | null | undefined,
+  now?: Date | string | number,
+): WaitlistPromotionEligibility;

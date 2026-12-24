@@ -7,6 +7,7 @@ import { statusEmitter } from "../../utils/statusEmitter.js";
 import { emailService } from "../email/email.service.js";
 import { notificationQueue } from "../email/notification-queue.service.js";
 import { verifyRegistrationAccess } from "../../utils/registration-access.js";
+import { getWaitlistPromotionRejectionReason } from "../../utils/event-lifecycle.js";
 
 const REVIEWABLE_STATUSES = [
   "pending",
@@ -173,6 +174,23 @@ export const registrationReviewService = {
         );
       }
 
+      const wasWaitlisted = reg.status === "waitlisted";
+      const eventId = reg.event?._id || reg.event;
+      const event = eventId
+        ? await registrationRepository.findEventById(eventId, session)
+        : null;
+
+      if (wasWaitlisted) {
+        const promotionRejection = getWaitlistPromotionRejectionReason(event, new Date());
+        if (promotionRejection) {
+          throw new AppError(
+            promotionRejection.error,
+            promotionRejection.statusCode,
+            promotionRejection.code,
+          );
+        }
+      }
+
       if (Number(reg.event?.fee || reg.amount || 0) > 0 && reg.paymentState !== "paid") {
         throw new ConflictError(
           "Cannot approve online-payment registration before payment is captured and verified",
@@ -184,38 +202,33 @@ export const registrationReviewService = {
       // Uses a single conditional findOneAndUpdate (same pattern as Counter.js).
       // The filter passes only when: capacity is null OR approvedCount < capacity.
       // If the event has a capacity set and is full, findOneAndUpdate returns null.
-      const eventId = reg.event?._id || reg.event;
-      if (eventId) {
-        const event = await registrationRepository.findEventById(eventId, session);
-        if (event) {
-          if (reg.seatReservedAt) {
-            // Consume the seat held at waitlist promotion instead of reserving twice.
-            reg.seatReservedAt = null;
-            reg._reservedEvent = event;
-          } else {
-            // Attempt atomic reservation — null returned only if event capacity is exceeded
-            const reserved = await registrationRepository.reserveEventCapacity(eventId, session);
-            if (!reserved) {
-              const info = await registrationRepository.getEventCapacityInfo(eventId);
-              throw new ConflictError(
-                `This event has reached its maximum registration capacity of ${event.capacity} attendees`,
-                {
-                  code: "EVENT_FULL",
-                  capacity: info?.capacity ?? event.capacity,
-                  approvedCount: info?.approvedCount ?? event.approvedCount,
-                  remaining: 0,
-                }
-              );
-            }
-            // reserved is the updated event — use it for the response snapshot
-            reg._reservedEvent = reserved;
+      if (event) {
+        if (reg.seatReservedAt) {
+          // Consume the seat held at waitlist promotion instead of reserving twice.
+          reg.seatReservedAt = null;
+          reg._reservedEvent = event;
+        } else {
+          // Attempt atomic reservation — null returned only if event capacity is exceeded
+          const reserved = await registrationRepository.reserveEventCapacity(eventId, session);
+          if (!reserved) {
+            const info = await registrationRepository.getEventCapacityInfo(eventId);
+            throw new ConflictError(
+              `This event has reached its maximum registration capacity of ${event.capacity} attendees`,
+              {
+                code: "EVENT_FULL",
+                capacity: info?.capacity ?? event.capacity,
+                approvedCount: info?.approvedCount ?? event.approvedCount,
+                remaining: 0,
+              }
+            );
           }
+          // reserved is the updated event — use it for the response snapshot
+          reg._reservedEvent = reserved;
         }
       }
 
       const regNo = reg.regNo || (await registrationRepository.getNextRegistrationSequence(session));
       const reviewerCode = getReviewerCode(auth);
-      const wasWaitlisted = reg.status === "waitlisted";
 
       reg.regNo = regNo;
       reg.status = "approved";
@@ -490,6 +503,24 @@ export const registrationReviewService = {
             continue;
           }
 
+          const wasWaitlisted = reg.status === "waitlisted";
+          const eventId = reg.event?._id || reg.event;
+          const event = eventId
+            ? await registrationRepository.findEventById(eventId, session)
+            : null;
+
+          if (wasWaitlisted) {
+            const promotionRejection = getWaitlistPromotionRejectionReason(event, new Date());
+            if (promotionRejection) {
+              transactionErrors.push({
+                id,
+                error: promotionRejection.error,
+                code: promotionRejection.code,
+              });
+              continue;
+            }
+          }
+
           if (Number(reg.event?.fee || reg.amount || 0) > 0 && reg.paymentState !== "paid") {
             transactionErrors.push({
               id,
@@ -500,32 +531,27 @@ export const registrationReviewService = {
           }
 
           // Atomic per-item capacity reservation (or consume a held seat)
-          const eventId = reg.event?._id || reg.event;
-          if (eventId) {
-            const event = await registrationRepository.findEventById(eventId, session);
-            if (event) {
-              if (reg.seatReservedAt) {
-                reg.seatReservedAt = null;
-                reservedForItem = true;
-              } else {
-                const reserved = await registrationRepository.reserveEventCapacity(eventId, session);
-                if (!reserved) {
-                  transactionErrors.push({
-                    id,
-                    error: "Event capacity reached",
-                    code: "EVENT_FULL",
-                    capacity: event.capacity,
-                  });
-                  continue;
-                }
-                reservedForItem = true;
+          if (event) {
+            if (reg.seatReservedAt) {
+              reg.seatReservedAt = null;
+              reservedForItem = true;
+            } else {
+              const reserved = await registrationRepository.reserveEventCapacity(eventId, session);
+              if (!reserved) {
+                transactionErrors.push({
+                  id,
+                  error: "Event capacity reached",
+                  code: "EVENT_FULL",
+                  capacity: event.capacity,
+                });
+                continue;
               }
+              reservedForItem = true;
             }
           }
 
           const regNo = reg.regNo || (await registrationRepository.getNextRegistrationSequence(session));
           const reviewerCode = getReviewerCode(auth);
-          const wasWaitlisted = reg.status === "waitlisted";
 
           reg.regNo = regNo;
           reg.status = "approved";
@@ -787,20 +813,7 @@ export const registrationReviewService = {
   async promoteWaitlistSlots(eventId, { maxPromotions = 1, session = null, performedBy = "WAITLIST_AUTO" } = {}) {
     if (!eventId || maxPromotions <= 0) return [];
     const event = await registrationRepository.findEventById(eventId, session);
-    if (!event || event.status !== "open") {
-      return [];
-    }
-
-    // Never promote into an event that has already happened or whose
-    // registration window has closed.
-    const nowMs = Date.now();
-    if (event.date && new Date(event.date).getTime() <= nowMs) {
-      return [];
-    }
-    if (
-      event.registrationDeadline &&
-      new Date(event.registrationDeadline).getTime() < nowMs
-    ) {
+    if (!event || getWaitlistPromotionRejectionReason(event, new Date())) {
       return [];
     }
 
@@ -905,6 +918,15 @@ export const registrationReviewService = {
       const event = await registrationRepository.findEventById(eventId, session);
       if (!event) {
         throw new NotFoundError("Event not found");
+      }
+
+      const promotionRejection = getWaitlistPromotionRejectionReason(event, new Date());
+      if (promotionRejection) {
+        throw new AppError(
+          promotionRejection.error,
+          promotionRejection.statusCode,
+          promotionRejection.code,
+        );
       }
 
       const reviewerCode = getReviewerCode(auth);

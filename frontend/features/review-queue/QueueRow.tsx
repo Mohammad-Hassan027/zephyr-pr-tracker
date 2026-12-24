@@ -9,6 +9,7 @@ import {
 } from "@/lib/icons";
 import StatusIcon from "@/components/icons/StatusIcon";
 import RegistrationTimeline from "@/components/RegistrationTimeline";
+import { getWaitlistPromotionEligibility } from "@/lib/event-lifecycle";
 import type { PendingRegistration } from "./review-queue.types";
 
 interface QueueRowProps {
@@ -87,6 +88,18 @@ export function QueueRow({
   const capacity = r.event?.capacity;
   const approvedCount = r.event?.approvedCount ?? 0;
   const isFull = capacity !== null && capacity !== undefined && approvedCount >= capacity;
+  const isWaitlisted = currentStatus === "waitlisted";
+  const promotionEligibility = isWaitlisted
+    ? getWaitlistPromotionEligibility(r.event)
+    : {
+        eligible: true,
+        status: "open" as const,
+        reason: null,
+        code: null,
+        label: null,
+        message: null,
+      };
+  const isPromotionBlocked = isWaitlisted && !promotionEligibility.eligible;
   const isGatewayUnpaid =
     Number(r.event?.fee ?? r.amount ?? 0) > 0 && r.paymentState !== "paid";
 
@@ -293,6 +306,14 @@ export function QueueRow({
               </div>
             )}
 
+            {/* Waitlist promotion unavailable note */}
+            {isPromotionBlocked && promotionEligibility.message && (
+              <div className="mt-2 rounded-md border border-zinc-200 bg-zinc-50 p-2.5 text-xs text-zinc-700 flex items-start gap-1.5 font-sans">
+                <Clock size={12} className="mt-0.5 shrink-0 text-zinc-500" aria-hidden="true" />
+                <span>{promotionEligibility.message}</span>
+              </div>
+            )}
+
             {/* EVENT_FULL inline error */}
             {approveError && (
               <div className="mt-2 rounded-md border border-rose-200 bg-rose-50 p-2.5 text-xs text-rose-800 flex items-start gap-1.5 font-sans">
@@ -372,14 +393,20 @@ export function QueueRow({
 
       {/* Review Action Buttons */}
       <div className="mt-3.5 grid grid-cols-1 gap-2 border-t border-zinc-100 pt-3 min-[420px]:grid-cols-2">
-        {/* Approve / Promote — disabled and titled when event is full */}
+        {/* Approve / Promote — disabled when event is ineligible or full */}
         {currentStatus === "waitlisted" && onPromote ? (
           <button
-            disabled={isActionDisabled || isFull}
+            disabled={isActionDisabled || isPromotionBlocked || isFull}
             onClick={() => onPromote(r._id)}
-            title={isFull ? "Event has reached maximum capacity" : "Promote from waitlist"}
+            title={
+              isPromotionBlocked
+                ? promotionEligibility.message || "Waitlist promotion is unavailable"
+                : isFull
+                  ? "Event has reached maximum capacity"
+                  : "Promote from waitlist"
+            }
             className={`inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition ${
-              isFull
+              isPromotionBlocked || isFull
                 ? "bg-zinc-100 border border-zinc-200 text-zinc-400 cursor-not-allowed"
                 : "btn-primary"
             }`}
@@ -388,6 +415,11 @@ export function QueueRow({
               <>
                 <RefreshCw size={14} className="shrink-0 animate-spin" aria-hidden="true" />
                 <span>Promoting...</span>
+              </>
+            ) : isPromotionBlocked ? (
+              <>
+                <Clock size={14} className="shrink-0" aria-hidden="true" />
+                <span>{promotionEligibility.label || "Unavailable"}</span>
               </>
             ) : isFull ? (
               <>
@@ -403,17 +435,19 @@ export function QueueRow({
           </button>
         ) : (
           <button
-            disabled={isActionDisabled || isFull || isGatewayUnpaid}
+            disabled={isActionDisabled || isPromotionBlocked || isFull || isGatewayUnpaid}
             onClick={() => onApprove(r._id)}
             title={
-              isFull
-                ? "Event has reached maximum capacity"
-                : isGatewayUnpaid
-                  ? "Online payment must be verified before approval"
-                  : undefined
+              isPromotionBlocked
+                ? promotionEligibility.message || "Waitlist promotion is unavailable"
+                : isFull
+                  ? "Event has reached maximum capacity"
+                  : isGatewayUnpaid
+                    ? "Online payment must be verified before approval"
+                    : undefined
             }
             className={`inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition ${
-              isFull || isGatewayUnpaid
+              isPromotionBlocked || isFull || isGatewayUnpaid
                 ? "bg-zinc-100 border border-zinc-200 text-zinc-400 cursor-not-allowed"
                 : "btn-primary"
             }`}
@@ -422,6 +456,11 @@ export function QueueRow({
               <>
                 <RefreshCw size={14} className="shrink-0 animate-spin" aria-hidden="true" />
                 <span>Approving...</span>
+              </>
+            ) : isPromotionBlocked ? (
+              <>
+                <Clock size={14} className="shrink-0" aria-hidden="true" />
+                <span>{promotionEligibility.label || "Unavailable"}</span>
               </>
             ) : isFull ? (
               <>

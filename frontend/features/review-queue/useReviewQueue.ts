@@ -153,6 +153,12 @@ export function useReviewQueue(code?: string) {
           ? "This event has reached its maximum registration capacity."
           : err?.message || "Approval failed. Please try again.";
       setApproveErrors((prev) => ({ ...prev, [id]: msg }));
+      if (
+        err?.code &&
+        ["EVENT_CLOSED", "EVENT_EXPIRED", "EVENT_NOT_OPEN"].includes(err.code)
+      ) {
+        invalidateQueue();
+      }
     } finally {
       setBusyId(null);
     }
@@ -172,6 +178,12 @@ export function useReviewQueue(code?: string) {
       const msg =
         err?.message || "Could not promote waitlisted registration.";
       setApproveErrors((prev) => ({ ...prev, [id]: msg }));
+      if (
+        err?.code &&
+        ["EVENT_CLOSED", "EVENT_EXPIRED", "EVENT_NOT_OPEN"].includes(err.code)
+      ) {
+        invalidateQueue();
+      }
     } finally {
       setBusyId(null);
     }

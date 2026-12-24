@@ -239,7 +239,10 @@ export const registrationRepository = {
     const [total, items] = await Promise.all([
       Registration.countDocuments(filter),
       Registration.find(filter)
-        .populate(populate, "name slug venue fee date capacity approvedCount waitlistedCount waitlistEnabled")
+        .populate(
+          populate,
+          "name slug venue fee date status registrationOpensAt registrationDeadline capacity approvedCount waitlistedCount waitlistEnabled",
+        )
         .sort({ createdAt: 1 })
         .skip(skip)
         .limit(limit)

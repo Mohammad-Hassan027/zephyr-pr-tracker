@@ -599,4 +599,248 @@ describe("Capacity & Waitlist Management Suite", () => {
     assert.equal(reopenAfter.approvedCount, 2);
     assert.equal(reopenAfter.waitlistedCount, 0);
   });
+
+  it("5. Blocks manual and automatic waitlist promotion when lifecycle/window is ineligible", async () => {
+    const futureDate = new Date(Date.now() + 20 * 24 * 60 * 60 * 1000);
+    const pastDate = new Date(Date.now() - 24 * 60 * 60 * 1000);
+
+    const cases = [
+      {
+        name: "closed event",
+        slug: "promo-block-closed",
+        eventPatch: { status: "closed", date: futureDate },
+        expectedStatus: 422,
+        expectedCode: "EVENT_CLOSED",
+      },
+      {
+        name: "completed event",
+        slug: "promo-block-completed",
+        eventPatch: { status: "completed", date: futureDate },
+        expectedStatus: 422,
+        expectedCode: "EVENT_EXPIRED",
+      },
+      {
+        name: "expired event",
+        slug: "promo-block-expired",
+        eventPatch: { status: "open", date: pastDate },
+        expectedStatus: 409,
+        expectedCode: "EVENT_EXPIRED",
+      },
+      {
+        name: "before registration opening time",
+        slug: "promo-block-not-open",
+        eventPatch: {
+          status: "open",
+          date: futureDate,
+          registrationOpensAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+        },
+        expectedStatus: 409,
+        expectedCode: "EVENT_NOT_OPEN",
+      },
+      {
+        name: "past registration deadline",
+        slug: "promo-block-deadline",
+        eventPatch: {
+          status: "open",
+          date: futureDate,
+          registrationDeadline: new Date(Date.now() - 60 * 60 * 1000),
+        },
+        expectedStatus: 409,
+        expectedCode: "EVENT_CLOSED",
+      },
+    ];
+
+    for (const tc of cases) {
+      const ev = await Event.create({
+        name: `Block ${tc.name}`,
+        slug: tc.slug,
+        club: club._id,
+        fee: 0,
+        capacity: 2,
+        approvedCount: 1,
+        waitlistedCount: 1,
+        ...tc.eventPatch,
+      });
+
+      const approvedReg = await Registration.create({
+        studentName: "Approved Holder",
+        studentEmail: `approved-${tc.slug}@example.com`,
+        event: ev._id,
+        club: club._id,
+        status: "approved",
+        paymentState: "not_required",
+      });
+
+      const waitlistedReg = await Registration.create({
+        studentName: "Waitlisted Candidate",
+        studentEmail: `wait-${tc.slug}@example.com`,
+        event: ev._id,
+        club: club._id,
+        status: "waitlisted",
+        waitlistedAt: new Date(),
+        paymentState: "not_required",
+      });
+
+      // Manual promote (POST) rejected without touching counters or status
+      const promoteRes = await fetch(`${baseUrl}/registrations/${waitlistedReg._id}/promote`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${adminToken}` },
+      });
+      assert.equal(promoteRes.status, tc.expectedStatus, `${tc.name}: POST promote status`);
+      const promoteBody = await promoteRes.json();
+      assert.equal(promoteBody.code, tc.expectedCode, `${tc.name}: POST promote code`);
+
+      // Approve route on waitlisted registration also rejected
+      const approveRes = await fetch(`${baseUrl}/registrations/${waitlistedReg._id}/approve`, {
+        method: "PATCH",
+        headers: { Authorization: `Bearer ${adminToken}` },
+      });
+      assert.equal(approveRes.status, tc.expectedStatus, `${tc.name}: PATCH approve status`);
+      assert.equal((await approveRes.json()).code, tc.expectedCode, `${tc.name}: PATCH approve code`);
+
+      // Bulk approve on waitlisted registration reports lifecycle error without mutation
+      const bulkRes = await fetch(`${baseUrl}/registrations/bulk-approve`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({ ids: [waitlistedReg._id.toString()] }),
+      });
+      assert.equal(bulkRes.status, 200, `${tc.name}: bulk-approve response status`);
+      const bulkBody = await bulkRes.json();
+      assert.equal(bulkBody.processed, 0, `${tc.name}: bulk-approve must not process`);
+      assert.equal(bulkBody.failed, 1, `${tc.name}: bulk-approve must report failure`);
+      assert.equal(bulkBody.errors[0].code, tc.expectedCode, `${tc.name}: bulk-approve error code`);
+
+      let evAfter = await Event.findById(ev._id).lean();
+      assert.equal(evAfter.approvedCount, 1, `${tc.name}: approvedCount unchanged after manual attempts`);
+      assert.equal(evAfter.waitlistedCount, 1, `${tc.name}: waitlistedCount unchanged after manual attempts`);
+      assert.equal(
+        (await Registration.findById(waitlistedReg._id).lean()).status,
+        "waitlisted",
+        `${tc.name}: waitlisted status unchanged after manual attempts`,
+      );
+
+      // Automatic promotion via reject must skip without promoting or altering waitlist counter
+      const rejectRes = await fetch(`${baseUrl}/registrations/${approvedReg._id}/reject`, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({ reason: "Seat released" }),
+      });
+      assert.equal(rejectRes.status, 200, `${tc.name}: reject succeeds`);
+      const rejectBody = await rejectRes.json();
+      assert.equal(rejectBody.promotedCount, 0, `${tc.name}: auto-promotion skipped on reject`);
+
+      evAfter = await Event.findById(ev._id).lean();
+      assert.equal(evAfter.approvedCount, 0, `${tc.name}: approved seat released`);
+      assert.equal(evAfter.waitlistedCount, 1, `${tc.name}: waitlistedCount unchanged after skipped auto-promotion`);
+      assert.equal(
+        (await Registration.findById(waitlistedReg._id).lean()).status,
+        "waitlisted",
+        `${tc.name}: waitlisted status unchanged after skipped auto-promotion`,
+      );
+    }
+
+    // Queue response includes lifecycle metadata for the admin review queue UI
+    const queueRes = await fetch(`${baseUrl}/registrations/queue/pending?status=waitlisted`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.equal(queueRes.status, 200);
+    const queueBody = await queueRes.json();
+    const closedItem = queueBody.items.find((item) => item.event?.slug === "promo-block-closed");
+    assert.ok(closedItem, "Closed event waitlisted item present in queue");
+    assert.equal(closedItem.event.status, "closed");
+    assert.ok(closedItem.event.date);
+  });
+
+  it("6. Date-only event remains eligible for waitlist promotion through the end of its configured UTC day", async () => {
+    const todayUtcDateOnly = new Date().toISOString().slice(0, 10);
+
+    const createRes = await fetch(`${baseUrl}/events`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({
+        name: "Date-Only Same Day Event",
+        slug: "date-only-same-day",
+        date: todayUtcDateOnly,
+        registrationDeadline: todayUtcDateOnly,
+        fee: 0,
+        capacity: 1,
+        status: "open",
+      }),
+    });
+    assert.equal(createRes.status, 201);
+    const ev = await createRes.json();
+    assert.equal(
+      new Date(ev.date).toISOString(),
+      `${todayUtcDateOnly}T23:59:59.999Z`,
+    );
+
+    const holder = await Registration.create({
+      studentName: "Day Holder",
+      studentEmail: "day-holder@example.com",
+      event: ev._id,
+      club: club._id,
+      status: "approved",
+      paymentState: "not_required",
+    });
+    const waitlisted = await Registration.create({
+      studentName: "Day Waitlisted",
+      studentEmail: "day-waitlisted@example.com",
+      event: ev._id,
+      club: club._id,
+      status: "waitlisted",
+      waitlistedAt: new Date(),
+      paymentState: "not_required",
+    });
+    await Event.findByIdAndUpdate(ev._id, {
+      approvedCount: 1,
+      waitlistedCount: 1,
+    });
+
+    // Rejecting the approved holder auto-promotes the waitlisted attendee on the same UTC day
+    const rejectRes = await fetch(`${baseUrl}/registrations/${holder._id}/reject`, {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({ reason: "Withdrew" }),
+    });
+    assert.equal(rejectRes.status, 200);
+    const rejectBody = await rejectRes.json();
+    assert.equal(rejectBody.promotedCount, 1);
+    assert.equal(String(rejectBody.promotedRegistrations[0].id), String(waitlisted._id));
+
+    // Manual promotion also succeeds on a date-only event with an open seat
+    const waitlistedTwo = await Registration.create({
+      studentName: "Day Waitlisted Two",
+      studentEmail: "day-waitlisted-2@example.com",
+      event: ev._id,
+      club: club._id,
+      status: "waitlisted",
+      waitlistedAt: new Date(),
+      paymentState: "not_required",
+    });
+    await Event.findByIdAndUpdate(ev._id, {
+      capacity: 2,
+      waitlistedCount: 1,
+    });
+
+    const promoteRes = await fetch(`${baseUrl}/registrations/${waitlistedTwo._id}/promote`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.equal(promoteRes.status, 200);
+    const evAfter = await Event.findById(ev._id).lean();
+    assert.equal(evAfter.approvedCount, 2);
+    assert.equal(evAfter.waitlistedCount, 0);
+  });
 });
