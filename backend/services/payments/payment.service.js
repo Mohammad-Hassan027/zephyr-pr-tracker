@@ -69,6 +69,135 @@ export function resetPaymentProviders() {
   providerRegistry.set("razorpay", razorpayProvider);
 }
 
+const OPEN_REFUND_ATTEMPT_STATUSES = [
+  "reserved",
+  "provider_accepted",
+  "reconciliation_required",
+];
+
+function settleMatchingRefundAttempt(
+  payment,
+  { refundId = null, attemptId = null } = {},
+) {
+  if (!payment || !Array.isArray(payment.refundAttempts)) return null;
+  const attempt = payment.refundAttempts.find(
+    (entry) =>
+      OPEN_REFUND_ATTEMPT_STATUSES.includes(entry.status) &&
+      ((refundId && entry.providerRefundId === refundId) ||
+        (attemptId && entry.attemptId === attemptId)),
+  );
+  if (!attempt) return null;
+
+  attempt.status = "applied";
+  if (refundId && !attempt.providerRefundId) {
+    attempt.providerRefundId = refundId;
+  }
+  attempt.updatedAt = new Date();
+  payment.reservedRefundAmountMinor = Math.max(
+    0,
+    (payment.reservedRefundAmountMinor || 0) -
+      Math.max(0, Number(attempt.amountMinor) || 0),
+  );
+  payment.markModified("refundAttempts");
+  return attempt;
+}
+
+async function releaseRefundReservation({
+  paymentId,
+  attemptId,
+  amountMinor,
+  performedBy = "system",
+  correlationId = null,
+  failureMessageSafe = null,
+}) {
+  const now = new Date();
+  return Payment.findOneAndUpdate(
+    {
+      _id: paymentId,
+      refundAttempts: {
+        $elemMatch: { attemptId, status: "reserved" },
+      },
+    },
+    {
+      $inc: {
+        reservedRefundAmountMinor: -Math.max(0, Number(amountMinor) || 0),
+      },
+      $set: {
+        "refundAttempts.$.status": "failed",
+        "refundAttempts.$.failureMessageSafe": failureMessageSafe,
+        "refundAttempts.$.updatedAt": now,
+      },
+      $push: {
+        auditHistory: {
+          action: "refund_reservation_released",
+          fromStatus: null,
+          toStatus: "failed",
+          performedBy,
+          source: "admin_refund",
+          note:
+            failureMessageSafe || `Released refund reservation ${attemptId}`,
+          correlationId,
+          metadata: { attemptId, amountMinor },
+          timestamp: now,
+        },
+      },
+    },
+    { returnDocument: "after" },
+  );
+}
+
+async function markRefundAttemptForReconciliation({
+  paymentId,
+  attemptId,
+  providerRefundId = null,
+  performedBy = "system",
+  correlationId = null,
+  failureMessageSafe = null,
+}) {
+  const now = new Date();
+  return Payment.updateOne(
+    {
+      _id: paymentId,
+      refundAttempts: {
+        $elemMatch: {
+          attemptId,
+          status: { $in: ["reserved", "provider_accepted"] },
+        },
+      },
+    },
+    {
+      $set: {
+        "refundAttempts.$.status": "reconciliation_required",
+        ...(providerRefundId
+          ? { "refundAttempts.$.providerRefundId": providerRefundId }
+          : {}),
+        "refundAttempts.$.failureMessageSafe": failureMessageSafe,
+        "refundAttempts.$.updatedAt": now,
+      },
+      $push: {
+        auditHistory: {
+          action: "refund_attempt_reconciliation_required",
+          fromStatus: null,
+          toStatus: "reconciliation_required",
+          performedBy,
+          source: "admin_refund",
+          note:
+            failureMessageSafe ||
+            `Refund attempt ${attemptId} requires reconciliation`,
+          correlationId,
+          metadata: { attemptId, providerRefundId },
+          timestamp: now,
+        },
+      },
+    },
+  );
+}
+
+function getPositiveMinorAmount(value) {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+}
+
 function assertParticipantOrClubAccess(reg, { accessToken = null, auth = null }) {
   if (!reg) {
     throw new NotFoundError("Registration not found");
@@ -1152,17 +1281,22 @@ export const paymentService = {
     }
 
     let refundTotals = null;
+    const refundAttemptId =
+      normalizedEvent.refundAttemptId || normalizedEvent.notes?.attemptId || null;
     if (targetStatus === "refunded" || targetStatus === "partially_refunded") {
       const refundAlreadyRecorded = Boolean(
         normalizedEvent.refundId &&
           Array.isArray(payment.refundIds) &&
           payment.refundIds.includes(normalizedEvent.refundId),
       );
+      const authoritativeCumulativeMinor =
+        getPositiveMinorAmount(normalizedEvent.refundCumulativeMinor) ??
+        getPositiveMinorAmount(snapshot?.amountRefundedMinor);
       refundTotals = computeRefundTotals({
         currentRefundedMinor: payment.refundAmountMinor,
         refundDeltaMinor:
           normalizedEvent.refundDeltaMinor ?? normalizedEvent.refundAmountMinor,
-        cumulativeRefundedMinor: normalizedEvent.refundCumulativeMinor ?? null,
+        cumulativeRefundedMinor: authoritativeCumulativeMinor,
         paymentAmountMinor: payment.amountMinor,
         applyDelta: !refundAlreadyRecorded,
       });
@@ -1298,6 +1432,10 @@ export const paymentService = {
           payment.refundIds.includes(normalizedEvent.refundId)));
 
     if (alreadyRefunded) {
+      settleMatchingRefundAttempt(payment, {
+        refundId: normalizedEvent.refundId || null,
+        attemptId: refundAttemptId,
+      });
       payment.lastProviderSyncAt = new Date();
       payment.lastWebhookEventId = webhookEventId || payment.lastWebhookEventId;
       await payment.save({ session });
@@ -1448,6 +1586,10 @@ export const paymentService = {
       ) {
         payment.refundIds.push(normalizedEvent.refundId);
       }
+      settleMatchingRefundAttempt(payment, {
+        refundId: normalizedEvent.refundId || null,
+        attemptId: refundAttemptId,
+      });
       payment.refundAmountMinor =
         refundTotals?.totalRefundedMinor ??
         Math.max(
@@ -1647,14 +1789,34 @@ export const paymentService = {
       throw new ConflictError("Missing provider payment ID for refund");
     }
 
-    const remainingRefundable =
-      existing.amountMinor - (existing.refundAmountMinor || 0);
+    const remainingRefundable = Math.max(
+      0,
+      existing.amountMinor -
+        (existing.refundAmountMinor || 0) -
+        (existing.reservedRefundAmountMinor || 0),
+    );
     const refundMinor =
       amountMinor !== null && amountMinor !== undefined
         ? Number(amountMinor)
         : remainingRefundable;
 
-    if (!Number.isInteger(refundMinor) || refundMinor <= 0 || refundMinor > remainingRefundable) {
+    if (!Number.isInteger(refundMinor) || refundMinor <= 0) {
+      throw new BadRequestError(
+        `Invalid refund amount; remaining refundable amount is ${remainingRefundable} minor units`,
+      );
+    }
+
+    if (refundMinor > remainingRefundable) {
+      if ((existing.reservedRefundAmountMinor || 0) > 0) {
+        throw new ConflictError(
+          `Insufficient remaining refundable balance while another refund is in progress (available: ${remainingRefundable} minor units)`,
+          {
+            code: "REFUND_INSUFFICIENT_BALANCE",
+            remainingRefundableMinor: remainingRefundable,
+            reservedRefundAmountMinor: existing.reservedRefundAmountMinor || 0,
+          },
+        );
+      }
       throw new BadRequestError(
         `Invalid refund amount; remaining refundable amount is ${remainingRefundable} minor units`,
       );
@@ -1666,9 +1828,10 @@ export const paymentService = {
     // Never refund a provider payment ID that no longer matches the
     // authoritative gateway record (e.g. a different payment captured later
     // on the same order).
+    let authoritativeSnapshot = null;
     if (typeof provider.fetchPayment === "function") {
-      const snapshot = await provider.fetchPayment(existing.providerPaymentId);
-      const authoritativePaymentId = snapshot?.providerPaymentId;
+      authoritativeSnapshot = await provider.fetchPayment(existing.providerPaymentId);
+      const authoritativePaymentId = authoritativeSnapshot?.providerPaymentId;
       if (
         authoritativePaymentId &&
         String(authoritativePaymentId) !== String(existing.providerPaymentId)
@@ -1684,55 +1847,324 @@ export const paymentService = {
       }
     }
 
-    const providerRefund = await provider.refund({
-      providerPaymentId: existing.providerPaymentId,
-      amountMinor: refundMinor,
-      notes: {
-        reason: trimmedReason,
-        performedBy: actor,
-      },
-    });
-
-    const newTotalRefunded = (existing.refundAmountMinor || 0) + providerRefund.amountMinor;
-    const isFullRefund = newTotalRefunded >= existing.amountMinor;
-    const targetStatus = isFullRefund ? "refunded" : "partially_refunded";
-
-    const result = await withTransaction(async (session) => {
-      return this.applyProviderEventToPayment({
-        provider,
-        normalizedEvent: {
-          eventType: "admin.refund.created",
-          provider: existing.provider,
-          providerOrderId: existing.providerOrderId,
-          providerPaymentId: existing.providerPaymentId,
-          refundId: providerRefund.refundId,
-          providerStatus: providerRefund.status,
-          targetStatus,
-          amountMinor: existing.amountMinor,
-          refundAmountMinor: newTotalRefunded,
-          refundDeltaMinor: providerRefund.amountMinor,
-          refundCumulativeMinor: newTotalRefunded,
-          currency: existing.currency,
-          note: trimmedReason,
-          occurredAt: new Date(),
-          requiresAuthoritativeFetch: false,
+    // Account for any unsynced provider-side refund before reserving locally.
+    const providerRefundedMinor =
+      getPositiveMinorAmount(authoritativeSnapshot?.amountRefundedMinor) ?? 0;
+    const providerAdjustedCeiling = Math.max(
+      existing.refundAmountMinor || 0,
+      providerRefundedMinor,
+    );
+    const providerRemaining = Math.max(
+      0,
+      existing.amountMinor -
+        providerAdjustedCeiling -
+        (existing.reservedRefundAmountMinor || 0),
+    );
+    if (refundMinor > providerRemaining) {
+      throw new ConflictError(
+        `Refund exceeds the remaining refundable balance on the payment gateway (available: ${providerRemaining} minor units)`,
+        {
+          code: "REFUND_INSUFFICIENT_BALANCE",
+          remainingRefundableMinor: providerRemaining,
+          providerRefundedMinor,
         },
-        source: "admin_refund",
+      );
+    }
+
+    // Atomically reserve the requested refund amount so overlapping requests
+    // cannot reserve more than the remaining refundable balance.
+    const attemptId = `refatt_${crypto.randomUUID()}`;
+    const reserveNow = new Date();
+    const reserved = await Payment.findOneAndUpdate(
+      {
+        _id: existing._id,
+        status: { $in: ["captured", "partially_refunded"] },
+        providerPaymentId: existing.providerPaymentId,
+        $expr: {
+          $lte: [
+            {
+              $add: [
+                { $ifNull: ["$refundAmountMinor", 0] },
+                { $ifNull: ["$reservedRefundAmountMinor", 0] },
+                refundMinor,
+              ],
+            },
+            "$amountMinor",
+          ],
+        },
+      },
+      {
+        $inc: { reservedRefundAmountMinor: refundMinor },
+        $push: {
+          refundAttempts: {
+            attemptId,
+            amountMinor: refundMinor,
+            status: "reserved",
+            providerRefundId: null,
+            reason: trimmedReason,
+            performedBy: actor,
+            correlationId,
+            failureMessageSafe: null,
+            createdAt: reserveNow,
+            updatedAt: reserveNow,
+          },
+          auditHistory: {
+            action: "refund_reserved",
+            fromStatus: existing.status,
+            toStatus: existing.status,
+            performedBy: actor,
+            source: "admin_refund",
+            note: `Reserved ${refundMinor} minor units for refund attempt ${attemptId}`,
+            correlationId,
+            metadata: { attemptId, amountMinor: refundMinor },
+            timestamp: reserveNow,
+          },
+        },
+      },
+      { returnDocument: "after" },
+    );
+
+    if (!reserved) {
+      const latest = await Payment.findById(existing._id).lean();
+      if (!latest) {
+        throw new NotFoundError("Payment not found");
+      }
+      if (!["captured", "partially_refunded"].includes(latest.status)) {
+        throw new ConflictError(`Cannot refund payment in '${latest.status}' status`);
+      }
+      const latestRemaining = Math.max(
+        0,
+        latest.amountMinor -
+          (latest.refundAmountMinor || 0) -
+          (latest.reservedRefundAmountMinor || 0),
+      );
+      if ((latest.reservedRefundAmountMinor || 0) > 0) {
+        throw new ConflictError(
+          `Insufficient remaining refundable balance while another refund is in progress (available: ${latestRemaining} minor units)`,
+          {
+            code: "REFUND_INSUFFICIENT_BALANCE",
+            remainingRefundableMinor: latestRemaining,
+            reservedRefundAmountMinor: latest.reservedRefundAmountMinor || 0,
+          },
+        );
+      }
+      throw new BadRequestError(
+        `Invalid refund amount; remaining refundable amount is ${latestRemaining} minor units`,
+      );
+    }
+
+    let providerRefund;
+    try {
+      providerRefund = await provider.refund({
+        providerPaymentId: reserved.providerPaymentId,
+        amountMinor: refundMinor,
+        notes: {
+          reason: trimmedReason,
+          performedBy: actor,
+          attemptId,
+        },
+      });
+    } catch (providerErr) {
+      const safeError = sanitizeFailureMessage(
+        providerErr?.message,
+        "Payment gateway rejected refund request",
+      );
+      await releaseRefundReservation({
+        paymentId: reserved._id,
+        attemptId,
+        amountMinor: refundMinor,
         performedBy: actor,
         correlationId,
-        session,
+        failureMessageSafe: safeError,
       });
-    });
+      throw providerErr;
+    }
+
+    const acceptedAt = new Date();
+    const acceptedAmountMinor =
+      Number.isInteger(Number(providerRefund?.amountMinor)) &&
+      Number(providerRefund.amountMinor) > 0
+        ? Number(providerRefund.amountMinor)
+        : refundMinor;
+    const authoritativeRefundCumulativeMinor =
+      getPositiveMinorAmount(providerRefund?.cumulativeRefundedMinor) ??
+      getPositiveMinorAmount(providerRefund?.amountRefundedMinor);
+
+    // Persist the accepted provider refund ID immediately so recovery/reconciliation
+    // can settle this refund even if the local state update fails afterward.
+    try {
+      const acceptedUpdate = {
+        $set: {
+          "refundAttempts.$.status": "provider_accepted",
+          "refundAttempts.$.providerRefundId": providerRefund.refundId || null,
+          "refundAttempts.$.amountMinor": acceptedAmountMinor,
+          "refundAttempts.$.updatedAt": acceptedAt,
+        },
+        $push: {
+          auditHistory: {
+            action: "refund_provider_accepted",
+            fromStatus: reserved.status,
+            toStatus: reserved.status,
+            performedBy: actor,
+            source: "provider_api",
+            note: `Gateway accepted refund ${providerRefund.refundId || ""} (${acceptedAmountMinor} minor units) for attempt ${attemptId}`,
+            correlationId,
+            metadata: {
+              attemptId,
+              providerRefundId: providerRefund.refundId || null,
+              amountMinor: acceptedAmountMinor,
+            },
+            timestamp: acceptedAt,
+          },
+        },
+      };
+      if (acceptedAmountMinor !== refundMinor) {
+        acceptedUpdate.$inc = {
+          reservedRefundAmountMinor: acceptedAmountMinor - refundMinor,
+        };
+      }
+      await Payment.updateOne(
+        {
+          _id: reserved._id,
+          refundAttempts: {
+            $elemMatch: { attemptId, status: "reserved" },
+          },
+        },
+        acceptedUpdate,
+      );
+    } catch (persistErr) {
+      emitPaymentAlert("REFUND_ACCEPTED_LOCAL_PERSIST_FAILED", {
+        correlationId,
+        paymentId: String(reserved._id),
+        registrationId: String(reserved.registrationId),
+        clubId: String(reserved.clubId),
+        attemptId,
+        providerRefundId: providerRefund.refundId || null,
+        amountMinor: acceptedAmountMinor,
+        error: sanitizeFailureMessage(persistErr?.message),
+      });
+      throw new AppError(
+        "Refund was accepted by the payment gateway, but saving the refund record failed; manual reconciliation is required",
+        500,
+        "REFUND_PERSISTENCE_FAILED",
+        {
+          paymentId: String(reserved._id),
+          attemptId,
+          providerRefundId: providerRefund.refundId || null,
+          reconciliationRequired: true,
+        },
+      );
+    }
+
+    // Do NOT pass a stale cumulative total derived from pre-call state.
+    // applyProviderEventToPayment reads fresh state inside the transaction and
+    // only uses refundCumulativeMinor when the provider returned it authoritatively.
+    let result;
+    try {
+      result = await withTransaction(async (session) => {
+        return this.applyProviderEventToPayment({
+          provider,
+          normalizedEvent: {
+            eventType: "admin.refund.created",
+            provider: reserved.provider,
+            providerOrderId: reserved.providerOrderId,
+            providerPaymentId: reserved.providerPaymentId,
+            refundId: providerRefund.refundId,
+            refundAttemptId: attemptId,
+            providerStatus: providerRefund.status,
+            targetStatus: "partially_refunded",
+            amountMinor: reserved.amountMinor,
+            refundAmountMinor: acceptedAmountMinor,
+            refundDeltaMinor: acceptedAmountMinor,
+            refundCumulativeMinor: authoritativeRefundCumulativeMinor,
+            currency: reserved.currency,
+            note: trimmedReason,
+            occurredAt: acceptedAt,
+            requiresAuthoritativeFetch: false,
+          },
+          source: "admin_refund",
+          performedBy: actor,
+          correlationId,
+          session,
+        });
+      });
+    } catch (applyErr) {
+      const safeError = sanitizeFailureMessage(
+        applyErr?.message,
+        "Local refund update failed after gateway acceptance",
+      );
+      await markRefundAttemptForReconciliation({
+        paymentId: reserved._id,
+        attemptId,
+        providerRefundId: providerRefund.refundId || null,
+        performedBy: actor,
+        correlationId,
+        failureMessageSafe: safeError,
+      }).catch((reconciliationErr) => {
+        emitPaymentAlert("REFUND_ATTEMPT_RECONCILIATION_MARK_FAILED", {
+          correlationId,
+          paymentId: String(reserved._id),
+          registrationId: String(reserved.registrationId),
+          clubId: String(reserved.clubId),
+          attemptId,
+          providerRefundId: providerRefund.refundId || null,
+          error: sanitizeFailureMessage(reconciliationErr?.message),
+        });
+      });
+      emitPaymentAlert("REFUND_ACCEPTED_LOCAL_UPDATE_FAILED", {
+        correlationId,
+        paymentId: String(reserved._id),
+        registrationId: String(reserved.registrationId),
+        clubId: String(reserved.clubId),
+        attemptId,
+        providerRefundId: providerRefund.refundId || null,
+        amountMinor: acceptedAmountMinor,
+        error: safeError,
+      });
+      throw new AppError(
+        "Refund was accepted by the payment gateway, but updating the local payment state failed; manual reconciliation is required",
+        500,
+        "REFUND_PERSISTENCE_FAILED",
+        {
+          paymentId: String(reserved._id),
+          attemptId,
+          providerRefundId: providerRefund.refundId || null,
+          reconciliationRequired: true,
+        },
+      );
+    }
+
+    const applied = ["processed", "already_refunded"].includes(result.outcome);
+    if (!applied) {
+      await markRefundAttemptForReconciliation({
+        paymentId: reserved._id,
+        attemptId,
+        providerRefundId: providerRefund.refundId || null,
+        performedBy: actor,
+        correlationId,
+        failureMessageSafe: `Local transition returned '${result.outcome}' after gateway acceptance`,
+      }).catch((reconciliationErr) => {
+        emitPaymentAlert("REFUND_ATTEMPT_RECONCILIATION_MARK_FAILED", {
+          correlationId,
+          paymentId: String(reserved._id),
+          registrationId: String(reserved.registrationId),
+          clubId: String(reserved.clubId),
+          attemptId,
+          providerRefundId: providerRefund.refundId || null,
+          error: sanitizeFailureMessage(reconciliationErr?.message),
+        });
+      });
+    }
 
     await dispatchPostCommitPaymentEffects(result.emailEffect);
 
-    const applied = ["processed", "already_refunded"].includes(result.outcome);
+    const persistedFullRefund = result.payment?.status === "refunded";
     return {
       ok: true,
       applied,
       reconciliationRequired: !applied,
       message: applied
-        ? isFullRefund
+        ? persistedFullRefund
           ? "Full refund processed successfully"
           : "Partial refund processed successfully"
         : "Refund accepted by the gateway but the local payment state was not updated; reconciliation is required",

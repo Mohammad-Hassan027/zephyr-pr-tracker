@@ -15,6 +15,35 @@ export const PAYMENT_STATUSES = [
 
 export const PAYMENT_PROVIDERS = ["razorpay", "stripe"];
 
+export const REFUND_ATTEMPT_STATUSES = [
+  "reserved",
+  "provider_accepted",
+  "applied",
+  "failed",
+  "reconciliation_required",
+];
+
+const paymentRefundAttemptSchema = new mongoose.Schema(
+  {
+    attemptId: { type: String, required: true, trim: true },
+    amountMinor: { type: Number, required: true, min: 1 },
+    status: {
+      type: String,
+      enum: REFUND_ATTEMPT_STATUSES,
+      required: true,
+      default: "reserved",
+    },
+    providerRefundId: { type: String, trim: true, default: null },
+    reason: { type: String, default: "" },
+    performedBy: { type: String, default: "system" },
+    correlationId: { type: String, default: null },
+    failureMessageSafe: { type: String, default: null },
+    createdAt: { type: Date, default: Date.now },
+    updatedAt: { type: Date, default: Date.now },
+  },
+  { _id: false },
+);
+
 const paymentAuditEntrySchema = new mongoose.Schema(
   {
     action: { type: String, required: true },
@@ -83,7 +112,9 @@ const paymentSchema = new mongoose.Schema(
     capturedAt: { type: Date, default: null },
     refundedAt: { type: Date, default: null },
     refundAmountMinor: { type: Number, default: 0, min: 0 },
+    reservedRefundAmountMinor: { type: Number, default: 0, min: 0 },
     refundIds: { type: [String], default: [] },
+    refundAttempts: { type: [paymentRefundAttemptSchema], default: [] },
     disputeId: { type: String, trim: true, default: null },
     disputeReasonSafe: { type: String, trim: true, default: null },
     lastWebhookEventId: { type: String, trim: true, default: null },

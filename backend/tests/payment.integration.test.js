@@ -1975,6 +1975,371 @@ test("Razorpay Payment Gateway & Webhook Reconciliation Integration Suite", asyn
         assert.equal(replayedEvent.attempts, 1);
       }
     });
+
+    await t.test("24. Concurrent partial refunds, replay idempotency, provider failure release, and local persistence recovery", async () => {
+      const seedCapturedPayment = async (email, payId, amountMinor = 15000) => {
+        const reg = await registerParticipant(email);
+        const order = await (
+          await fetch(`${baseUrl}/registrations/${reg.id}/payment/order`, {
+            method: "POST",
+            headers: { "x-registration-token": reg.accessToken },
+          })
+        ).json();
+        gateway.seedPayment({
+          id: payId,
+          order_id: order.orderId,
+          amount: amountMinor,
+          amount_refunded: 0,
+          currency: "INR",
+          status: "captured",
+          captured: true,
+          notes: {
+            registrationId: reg.id,
+            eventId: paidEvent._id.toString(),
+            clubId: clubA._id.toString(),
+          },
+        });
+        await Payment.findByIdAndUpdate(order.paymentId, {
+          status: "captured",
+          providerPaymentId: payId,
+          amountMinor,
+          amountReceivedMinor: amountMinor,
+          capturedAt: new Date(),
+        });
+        await Registration.findByIdAndUpdate(reg.id, {
+          status: "approved",
+          paymentState: "paid",
+          paymentId: order.paymentId,
+        });
+        return { reg, order };
+      };
+
+      const adminAuth = {
+        role: "club",
+        clubId: clubA._id.toString(),
+        clubSlug: clubA.slug,
+      };
+
+      // 23a. Overlapping valid partial refunds accumulate accurately without stale cumulative totals
+      {
+        const { order } = await seedCapturedPayment("concurrent-partial-ok@example.com", "pay_conc_ok_1", 15000);
+        const origRefund = mockProvider.refund.bind(mockProvider);
+        const origApply = paymentService.applyProviderEventToPayment.bind(paymentService);
+        let entered = 0;
+        let releaseGate;
+        const gate = new Promise((resolve) => {
+          releaseGate = resolve;
+        });
+        const capturedEvents = [];
+
+        mockProvider.refund = async (args) => {
+          entered += 1;
+          if (entered === 2) releaseGate();
+          await gate;
+          return origRefund(args);
+        };
+        paymentService.applyProviderEventToPayment = async (args) => {
+          if (args.source === "admin_refund") {
+            capturedEvents.push(args.normalizedEvent);
+          }
+          return origApply(args);
+        };
+
+        try {
+          const [res1, res2] = await Promise.all([
+            paymentService.refundPayment({
+              paymentId: order.paymentId,
+              amountMinor: 6000,
+              reason: "Partial refund 1",
+              auth: adminAuth,
+            }),
+            paymentService.refundPayment({
+              paymentId: order.paymentId,
+              amountMinor: 7000,
+              reason: "Partial refund 2",
+              auth: adminAuth,
+            }),
+          ]);
+
+          assert.equal(res1.applied, true);
+          assert.equal(res2.applied, true);
+          assert.notEqual(res1.refundId, res2.refundId);
+          assert.equal(
+            new Set(capturedEvents.map((evt) => evt.refundId)).size,
+            2,
+            "Both concurrent refunds should invoke applyProviderEventToPayment (including any WriteConflict retry)",
+          );
+          for (const evt of capturedEvents) {
+            assert.equal(
+              evt.refundCumulativeMinor,
+              null,
+              "refundPayment must not pass a stale pre-call cumulative total",
+            );
+          }
+
+          const finalPayment = await Payment.findById(order.paymentId).lean();
+          assert.equal(finalPayment.status, "partially_refunded");
+          assert.equal(finalPayment.refundAmountMinor, 13000);
+          assert.equal(finalPayment.reservedRefundAmountMinor, 0);
+          assert.equal(finalPayment.refundIds.length, 2);
+          assert.ok(finalPayment.refundIds.includes(res1.refundId));
+          assert.ok(finalPayment.refundIds.includes(res2.refundId));
+          assert.equal(finalPayment.refundAttempts.length, 2);
+          assert.ok(finalPayment.refundAttempts.every((a) => a.status === "applied"));
+        } finally {
+          mockProvider.refund = origRefund;
+          paymentService.applyProviderEventToPayment = origApply;
+        }
+      }
+
+      // 23b. Overlapping partial refunds exceeding remaining balance allow only one reservation
+      {
+        const { order } = await seedCapturedPayment("concurrent-over-refund@example.com", "pay_conc_over_1", 15000);
+        const origRefund = mockProvider.refund.bind(mockProvider);
+        let providerCallCount = 0;
+
+        mockProvider.refund = async (args) => {
+          providerCallCount += 1;
+          await new Promise((resolve) => setTimeout(resolve, 40));
+          return origRefund(args);
+        };
+
+        try {
+          const settled = await Promise.allSettled([
+            paymentService.refundPayment({
+              paymentId: order.paymentId,
+              amountMinor: 10000,
+              reason: "Overlapping refund A",
+              auth: adminAuth,
+            }),
+            paymentService.refundPayment({
+              paymentId: order.paymentId,
+              amountMinor: 10000,
+              reason: "Overlapping refund B",
+              auth: adminAuth,
+            }),
+          ]);
+
+          const fulfilled = settled.filter((s) => s.status === "fulfilled");
+          const rejected = settled.filter((s) => s.status === "rejected");
+          assert.equal(fulfilled.length, 1, "Only one overlapping 10000 refund should succeed on 15000 payment");
+          assert.equal(rejected.length, 1, "Second overlapping refund must be rejected");
+          assert.equal(rejected[0].reason.statusCode, 409);
+          assert.equal(providerCallCount, 1, "Provider refund must only be called for the winning reservation");
+
+          const after = await Payment.findById(order.paymentId).lean();
+          assert.equal(after.refundAmountMinor, 10000);
+          assert.equal(after.reservedRefundAmountMinor, 0);
+          assert.equal(after.status, "partially_refunded");
+        } finally {
+          mockProvider.refund = origRefund;
+        }
+      }
+
+      // 23c. Failed provider refund releases reservation cleanly so retry succeeds
+      {
+        const { order } = await seedCapturedPayment("refund-provider-fail@example.com", "pay_ref_fail_1", 15000);
+        const origRefund = mockProvider.refund.bind(mockProvider);
+        mockProvider.refund = async () => {
+          throw new Error("Simulated gateway refund rejection");
+        };
+
+        try {
+          await assert.rejects(
+            () =>
+              paymentService.refundPayment({
+                paymentId: order.paymentId,
+                amountMinor: 8000,
+                reason: "Initial failing refund",
+                auth: adminAuth,
+              }),
+            /Simulated gateway refund rejection/,
+          );
+        } finally {
+          mockProvider.refund = origRefund;
+        }
+
+        const afterFail = await Payment.findById(order.paymentId).lean();
+        assert.equal(afterFail.refundAmountMinor, 0);
+        assert.equal(afterFail.reservedRefundAmountMinor, 0);
+        assert.equal(afterFail.refundAttempts.length, 1);
+        assert.equal(afterFail.refundAttempts[0].status, "failed");
+
+        const retryRes = await paymentService.refundPayment({
+          paymentId: order.paymentId,
+          amountMinor: 8000,
+          reason: "Retry refund after failure",
+          auth: adminAuth,
+        });
+        assert.equal(retryRes.applied, true);
+        const afterRetry = await Payment.findById(order.paymentId).lean();
+        assert.equal(afterRetry.refundAmountMinor, 8000);
+        assert.equal(afterRetry.reservedRefundAmountMinor, 0);
+      }
+
+      // 23d. Repeated delivery of the same refund event is idempotent (delta-only & cumulative)
+      {
+        const { order } = await seedCapturedPayment("refund-replay-idempotent@example.com", "pay_ref_replay_1", 15000);
+        const eventBase = {
+          eventType: "refund.processed",
+          provider: "razorpay",
+          providerOrderId: order.orderId,
+          providerPaymentId: "pay_ref_replay_1",
+          refundId: "rfnd_replay_same_1",
+          targetStatus: "partially_refunded",
+          amountMinor: 15000,
+          refundDeltaMinor: 5000,
+          refundCumulativeMinor: null,
+          currency: "INR",
+        };
+
+        const first = await paymentService.applyProviderEventToPayment({
+          provider: mockProvider,
+          normalizedEvent: eventBase,
+          source: "webhook",
+          performedBy: "webhook",
+        });
+        assert.equal(first.outcome, "processed");
+
+        const replayDelta = await paymentService.applyProviderEventToPayment({
+          provider: mockProvider,
+          normalizedEvent: eventBase,
+          source: "webhook",
+          performedBy: "webhook",
+        });
+        assert.equal(replayDelta.outcome, "already_refunded");
+
+        const afterSecondPartial = await paymentService.applyProviderEventToPayment({
+          provider: mockProvider,
+          normalizedEvent: {
+            ...eventBase,
+            refundId: "rfnd_replay_second_2",
+            refundDeltaMinor: 4000,
+            refundCumulativeMinor: null,
+          },
+          source: "webhook",
+          performedBy: "webhook",
+        });
+        assert.equal(afterSecondPartial.outcome, "processed");
+
+        // Stale cumulative replay of the first refund must never lower totals
+        const staleReplay = await paymentService.applyProviderEventToPayment({
+          provider: mockProvider,
+          normalizedEvent: {
+            ...eventBase,
+            refundCumulativeMinor: 5000,
+          },
+          source: "webhook",
+          performedBy: "webhook",
+        });
+        assert.equal(staleReplay.outcome, "already_refunded");
+
+        const finalPay = await Payment.findById(order.paymentId).lean();
+        assert.equal(finalPay.refundAmountMinor, 9000);
+        assert.equal(finalPay.refundIds.length, 2);
+      }
+
+      // 23e. Provider success followed by local persistence failure keeps reservation for recovery
+      {
+        const { order } = await seedCapturedPayment("refund-persist-recovery@example.com", "pay_ref_recover_1", 15000);
+        const origApply = paymentService.applyProviderEventToPayment.bind(paymentService);
+        paymentService.applyProviderEventToPayment = async () => {
+          throw new Error("Simulated local transaction write failure");
+        };
+
+        let thrownErr = null;
+        try {
+          await paymentService.refundPayment({
+            paymentId: order.paymentId,
+            amountMinor: 9000,
+            reason: "Refund hitting local write failure",
+            auth: adminAuth,
+          });
+        } catch (err) {
+          thrownErr = err;
+        } finally {
+          paymentService.applyProviderEventToPayment = origApply;
+        }
+
+        assert.ok(thrownErr, "Expected persistence failure to be surfaced");
+        assert.equal(thrownErr.statusCode, 500);
+        assert.equal(thrownErr.code, "REFUND_PERSISTENCE_FAILED");
+        assert.ok(thrownErr.details?.providerRefundId);
+        assert.ok(thrownErr.details?.attemptId);
+
+        const heldPayment = await Payment.findById(order.paymentId).lean();
+        assert.equal(heldPayment.refundAmountMinor, 0);
+        assert.equal(heldPayment.reservedRefundAmountMinor, 9000);
+        assert.equal(heldPayment.refundAttempts.length, 1);
+        assert.equal(heldPayment.refundAttempts[0].status, "reconciliation_required");
+        assert.equal(
+          heldPayment.refundAttempts[0].providerRefundId,
+          thrownErr.details.providerRefundId,
+        );
+
+        // Overlapping refund cannot spend the held balance before recovery
+        await assert.rejects(
+          () =>
+            paymentService.refundPayment({
+              paymentId: order.paymentId,
+              amountMinor: 9000,
+              reason: "Should be blocked by held reservation",
+              auth: adminAuth,
+            }),
+          (err) => err.statusCode === 409,
+        );
+
+        // Webhook delivery for the accepted provider refund recovers and settles the attempt
+        const recovered = await paymentService.applyProviderEventToPayment({
+          provider: mockProvider,
+          normalizedEvent: {
+            eventType: "refund.processed",
+            provider: "razorpay",
+            providerOrderId: order.orderId,
+            providerPaymentId: "pay_ref_recover_1",
+            refundId: thrownErr.details.providerRefundId,
+            targetStatus: "partially_refunded",
+            amountMinor: 15000,
+            refundDeltaMinor: 9000,
+            refundCumulativeMinor: 9000,
+            currency: "INR",
+          },
+          source: "webhook",
+          performedBy: "webhook",
+        });
+        assert.equal(recovered.outcome, "processed");
+
+        const settled = await Payment.findById(order.paymentId).lean();
+        assert.equal(settled.status, "partially_refunded");
+        assert.equal(settled.refundAmountMinor, 9000);
+        assert.equal(settled.reservedRefundAmountMinor, 0);
+        assert.equal(settled.refundAttempts[0].status, "applied");
+        assert.ok(settled.refundIds.includes(thrownErr.details.providerRefundId));
+
+        // Replaying the same refund event again does not double-count or go negative
+        const replayAfterRecovery = await paymentService.applyProviderEventToPayment({
+          provider: mockProvider,
+          normalizedEvent: {
+            eventType: "refund.processed",
+            provider: "razorpay",
+            providerOrderId: order.orderId,
+            providerPaymentId: "pay_ref_recover_1",
+            refundId: thrownErr.details.providerRefundId,
+            targetStatus: "partially_refunded",
+            amountMinor: 15000,
+            refundDeltaMinor: 9000,
+            refundCumulativeMinor: null,
+            currency: "INR",
+          },
+          source: "webhook",
+          performedBy: "webhook",
+        });
+        assert.equal(replayAfterRecovery.outcome, "already_refunded");
+        const finalSettled = await Payment.findById(order.paymentId).lean();
+        assert.equal(finalSettled.refundAmountMinor, 9000);
+        assert.equal(finalSettled.reservedRefundAmountMinor, 0);
+      }
+    });
   } finally {
     paymentReconciliationService.stopScheduler();
     webhookWorker.stopPolling();
