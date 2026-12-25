@@ -225,7 +225,6 @@ function failMatchingOpenRefundAttempt(
   {
     refundId = null,
     attemptId = null,
-    refundDeltaMinor = 0,
     failureMessageSafe = null,
   } = {},
 ) {
@@ -239,7 +238,6 @@ function failMatchingOpenRefundAttempt(
   const matched = findMatchingOpenRefundAttempts(payment, {
     refundId,
     attemptId,
-    refundDeltaMinor,
   });
   if (matched.length === 0) return [];
 
@@ -1284,8 +1282,6 @@ export const paymentService = {
           normalizedEvent.refundAttemptId ||
           normalizedEvent.notes?.attemptId ||
           null,
-        refundDeltaMinor:
-          normalizedEvent.refundDeltaMinor ?? normalizedEvent.amountMinor ?? 0,
         failureMessageSafe: failureNote,
       });
       payment.lastProviderSyncAt = new Date();

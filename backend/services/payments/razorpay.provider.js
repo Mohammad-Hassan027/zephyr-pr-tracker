@@ -518,38 +518,59 @@ export class RazorpayProvider extends PaymentProvider {
       throw new BadRequestError("providerPaymentId is required");
     }
     const id = String(providerPaymentId).trim();
-    let data;
-    if (this._shouldUseSdk()) {
-      try {
-        data = await this._getSdkClient().payments.fetchMultipleRefund(id);
-      } catch (sdkErr) {
-        if (sdkErr instanceof AppError) throw sdkErr;
-        throw this._mapGatewayError(sdkErr);
-      }
-    } else {
-      data = await this._request(
-        "GET",
-        `/payments/${encodeURIComponent(id)}/refunds`,
-      );
-    }
-    const items = Array.isArray(data?.items) ? data.items : [];
-    return items
-      .filter((refund) => refund && refund.id)
-      .map((refund) => ({
-        provider: "razorpay",
-        refundId: refund.id,
-        providerPaymentId: refund.payment_id || id,
-        amountMinor: Number(refund.amount ?? 0),
-        currency: String(refund.currency || "INR").toUpperCase(),
-        status: refund.status || "processed",
-        notes:
-          refund.notes && typeof refund.notes === "object" ? refund.notes : {},
-        occurredAt: refund.created_at
-          ? new Date(Number(refund.created_at) * 1000)
-          : new Date(),
-      }));
-  }
+    const pageSize = 100;
+    const refundsById = new Map();
 
+    for (let skip = 0; ; ) {
+      let data;
+      if (this._shouldUseSdk()) {
+        try {
+          data = await this._getSdkClient().payments.fetchMultipleRefund(id, {
+            count: pageSize,
+            skip,
+          });
+        } catch (sdkErr) {
+          if (sdkErr instanceof AppError) throw sdkErr;
+          throw this._mapGatewayError(sdkErr);
+        }
+      } else {
+        data = await this._request(
+          "GET",
+          "/payments/" + encodeURIComponent(id) + "/refunds?count=" + pageSize + "&skip=" + skip,
+        );
+      }
+
+      const items = Array.isArray(data?.items) ? data.items : [];
+      if (items.length === 0) break;
+
+      let foundNewRefund = false;
+      for (const refund of items) {
+        if (!refund || !refund.id) continue;
+        const refundId = String(refund.id);
+        if (!refundsById.has(refundId)) {
+          foundNewRefund = true;
+        }
+        refundsById.set(refundId, refund);
+      }
+
+      if (items.length < pageSize || !foundNewRefund) break;
+      skip += items.length;
+    }
+
+    return [...refundsById.values()].map((refund) => ({
+      provider: "razorpay",
+      refundId: refund.id,
+      providerPaymentId: refund.payment_id || id,
+      amountMinor: Number(refund.amount ?? 0),
+      currency: String(refund.currency || "INR").toUpperCase(),
+      status: refund.status || "processed",
+      notes:
+        refund.notes && typeof refund.notes === "object" ? refund.notes : {},
+      occurredAt: refund.created_at
+        ? new Date(Number(refund.created_at) * 1000)
+        : new Date(),
+    }));
+  }
   normalizeEvent(verifiedWebhook) {
     const payload = verifiedWebhook?.payload || {};
     const eventType = String(verifiedWebhook?.eventType || payload.event || "");
