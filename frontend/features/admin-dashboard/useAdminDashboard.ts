@@ -13,6 +13,7 @@ import {
   type EventLifecycleAction,
   type EventMutationAction,
 } from "@/lib/admin-event-lifecycle";
+import { getWaitlistPromotionEligibility } from "@/lib/event-lifecycle";
 import {
   createEmptyEventForm,
   createUniqueEventSlug,
@@ -325,7 +326,7 @@ export function useAdminDashboard() {
           ? String(ev.capacity)
           : "",
       reason: "",
-      promoteWaitlist: true,
+      promoteWaitlist: getWaitlistPromotionEligibility(ev).eligible,
       waitlistEnabled: ev.waitlistEnabled !== false,
     });
     setCapacityMsg(null);

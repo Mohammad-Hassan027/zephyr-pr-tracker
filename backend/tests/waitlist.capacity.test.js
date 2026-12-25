@@ -743,6 +743,50 @@ describe("Capacity & Waitlist Management Suite", () => {
         "waitlisted",
         `${tc.name}: waitlisted status unchanged after skipped auto-promotion`,
       );
+
+      // Capacity override with promoteWaitlist=true must also skip promotion
+      const capOverrideRes = await fetch(`${baseUrl}/events/${ev._id}/capacity`, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({
+          capacity: 5,
+          reason: "Capacity bump on ineligible event",
+          override: true,
+          promoteWaitlist: true,
+        }),
+      });
+      assert.equal(capOverrideRes.status, 200, `${tc.name}: PATCH capacity succeeds`);
+      const capOverrideBody = await capOverrideRes.json();
+      assert.equal(capOverrideBody.promotedCount, 0, `${tc.name}: PATCH capacity skips promotion`);
+
+      evAfter = await Event.findById(ev._id).lean();
+      assert.equal(evAfter.approvedCount, 0, `${tc.name}: approvedCount unchanged after PATCH capacity`);
+      assert.equal(evAfter.waitlistedCount, 1, `${tc.name}: waitlistedCount unchanged after PATCH capacity`);
+
+      // PUT capacity increase must also skip promotion
+      const putCapRes = await fetch(`${baseUrl}/events/${ev._id}`, {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({ capacity: 6 }),
+      });
+      assert.equal(putCapRes.status, 200, `${tc.name}: PUT capacity succeeds`);
+      const putCapBody = await putCapRes.json();
+      assert.equal(putCapBody.promotedCount, 0, `${tc.name}: PUT capacity skips promotion`);
+
+      evAfter = await Event.findById(ev._id).lean();
+      assert.equal(evAfter.approvedCount, 0, `${tc.name}: approvedCount unchanged after PUT capacity`);
+      assert.equal(evAfter.waitlistedCount, 1, `${tc.name}: waitlistedCount unchanged after PUT capacity`);
+      assert.equal(
+        (await Registration.findById(waitlistedReg._id).lean()).status,
+        "waitlisted",
+        `${tc.name}: waitlisted status unchanged after capacity updates`,
+      );
     }
 
     // Queue response includes lifecycle metadata for the admin review queue UI

@@ -1,7 +1,8 @@
 "use client";
 
-import { AlertTriangle } from "@/lib/icons";
+import { AlertTriangle, Clock } from "@/lib/icons";
 import { getWaitlistDisableWarning } from "@/lib/admin-event-lifecycle";
+import { getWaitlistPromotionEligibility } from "@/lib/event-lifecycle";
 import type { CapacityHistoryEntry, EventItem } from "../admin-dashboard.types";
 import { AdminModalFrame } from "./AdminModalFrame";
 
@@ -38,6 +39,9 @@ export function CapacityOverrideModal({
   onSaveCapacityOverride,
 }: CapacityOverrideModalProps) {
   if (!isOpen || !event) return null;
+
+  const promotionEligibility = getWaitlistPromotionEligibility(event);
+  const isPromotionBlocked = !promotionEligibility.eligible;
 
   return (
     <AdminModalFrame
@@ -135,20 +139,37 @@ export function CapacityOverrideModal({
                 <span>{getWaitlistDisableWarning(event.waitlistedCount)}</span>
               </div>
             )}
-          <label className="flex cursor-pointer items-center gap-2 text-zinc-700">
+          <label
+            className={`flex items-center gap-2 ${
+              isPromotionBlocked
+                ? "cursor-not-allowed text-zinc-400"
+                : "cursor-pointer text-zinc-700"
+            }`}
+          >
             <input
               type="checkbox"
-              checked={capacityForm.promoteWaitlist}
+              disabled={isPromotionBlocked}
+              checked={!isPromotionBlocked && capacityForm.promoteWaitlist}
               onChange={(e) =>
                 onCapacityFormChange({
                   ...capacityForm,
                   promoteWaitlist: e.target.checked,
                 })
               }
-              className="h-4 w-4 rounded border-zinc-300 text-brand-600"
+              className="h-4 w-4 rounded border-zinc-300 text-brand-600 disabled:cursor-not-allowed disabled:opacity-50"
             />
             <span>Automatically promote waitlisted attendees when capacity increases</span>
           </label>
+          {isPromotionBlocked && promotionEligibility.message && (
+            <div className="flex items-start gap-2 rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs text-zinc-600">
+              <Clock
+                size={14}
+                className="mt-0.5 shrink-0 text-zinc-400"
+                aria-hidden="true"
+              />
+              <span>{promotionEligibility.message}</span>
+            </div>
+          )}
         </div>
 
         {capacityMsg && (
