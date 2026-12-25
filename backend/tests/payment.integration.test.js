@@ -2727,6 +2727,283 @@ test("Razorpay Payment Gateway & Webhook Reconciliation Integration Suite", asyn
           "reserved",
         );
       }
+
+      // 23j. Existing provider-side refunds missing from MongoDB are reconciled before
+      // reserving so subsequent refunds produce exact totals, cancel registration, and release capacity
+      {
+        const createCapacityEvent = (slug) =>
+          Event.create({
+            name: `Unsynced Refund Event ${slug}`,
+            slug,
+            club: clubA._id,
+            date: futureDate,
+            fee: 150,
+            capacity: 5,
+            approvedCount: 0,
+            status: "open",
+          });
+
+        const seedApprovedForEvent = async (ev, email, payId, amountMinor = 15000) => {
+          const reg = await registerParticipant(email, ev.slug);
+          const order = await (
+            await fetch(`${baseUrl}/registrations/${reg.id}/payment/order`, {
+              method: "POST",
+              headers: { "x-registration-token": reg.accessToken },
+            })
+          ).json();
+          gateway.seedPayment({
+            id: payId,
+            order_id: order.orderId,
+            amount: amountMinor,
+            amount_refunded: 0,
+            currency: "INR",
+            status: "captured",
+            captured: true,
+            notes: {
+              registrationId: reg.id,
+              eventId: ev._id.toString(),
+              clubId: clubA._id.toString(),
+            },
+          });
+          await Payment.findByIdAndUpdate(order.paymentId, {
+            status: "captured",
+            providerPaymentId: payId,
+            amountMinor,
+            amountReceivedMinor: amountMinor,
+            capturedAt: new Date(),
+          });
+          await Registration.findByIdAndUpdate(reg.id, {
+            status: "approved",
+            paymentState: "paid",
+            paymentId: order.paymentId,
+            regNo: `REG-${payId}`,
+          });
+          await Event.findByIdAndUpdate(ev._id, { $inc: { approvedCount: 1 } });
+          return { reg, order };
+        };
+
+        // Case 1: Provider already refunded 6000 (rfnd_ext_unsynced_1), local DB has 0.
+        {
+          const ev = await createCapacityEvent("unsynced-partial-then-full");
+          const { reg, order } = await seedApprovedForEvent(
+            ev,
+            "unsynced-partial-1@example.com",
+            "pay_unsynced_1",
+            15000,
+          );
+          const gwPayment = gateway.payments.get("pay_unsynced_1");
+          gwPayment.amount_refunded = 6000;
+          gateway.refunds.set("rfnd_ext_unsynced_1", {
+            id: "rfnd_ext_unsynced_1",
+            entity: "refund",
+            amount: 6000,
+            currency: "INR",
+            payment_id: "pay_unsynced_1",
+            status: "processed",
+            notes: {},
+          });
+
+          const origRefund = mockProvider.refund.bind(mockProvider);
+          let refundCalls = 0;
+          mockProvider.refund = async (args) => {
+            refundCalls += 1;
+            return origRefund(args);
+          };
+
+          try {
+            // Requesting 10000 reconciles the 6000 provider refund locally and rejects with 409
+            await assert.rejects(
+              () =>
+                paymentService.refundPayment({
+                  paymentId: order.paymentId,
+                  amountMinor: 10000,
+                  reason: "Should fail after syncing provider partial refund",
+                  auth: adminAuth,
+                }),
+              (err) =>
+                err.statusCode === 409 &&
+                err.details?.code === "REFUND_INSUFFICIENT_BALANCE" &&
+                err.details?.remainingRefundableMinor === 9000,
+            );
+            assert.equal(refundCalls, 0);
+
+            const afterReject = await Payment.findById(order.paymentId).lean();
+            assert.equal(afterReject.status, "partially_refunded");
+            assert.equal(afterReject.refundAmountMinor, 6000);
+            assert.equal(afterReject.reservedRefundAmountMinor, 0);
+            assert.deepEqual(afterReject.refundIds, ["rfnd_ext_unsynced_1"]);
+
+            // Refunding the remaining 9000 completes a full 15000 refund, cancels registration, releases capacity
+            const finalRef = await paymentService.refundPayment({
+              paymentId: order.paymentId,
+              amountMinor: 9000,
+              reason: "Refund remaining balance",
+              auth: adminAuth,
+            });
+            assert.equal(refundCalls, 1);
+            assert.equal(finalRef.applied, true);
+            assert.equal(finalRef.payment.status, "refunded");
+            assert.equal(finalRef.payment.refundAmountMinor, 15000);
+            assert.match(finalRef.message, /Full refund/);
+
+            const settledPay = await Payment.findById(order.paymentId).lean();
+            assert.equal(settledPay.status, "refunded");
+            assert.equal(settledPay.refundAmountMinor, 15000);
+            assert.equal(settledPay.reservedRefundAmountMinor, 0);
+            assert.ok(settledPay.refundIds.includes("rfnd_ext_unsynced_1"));
+            assert.ok(settledPay.refundIds.includes(finalRef.refundId));
+
+            const settledReg = await Registration.findById(reg.id).lean();
+            assert.equal(settledReg.status, "cancelled");
+            assert.equal(settledReg.paymentState, "refunded");
+
+            const settledEv = await Event.findById(ev._id).lean();
+            assert.equal(settledEv.approvedCount, 0);
+
+            // Replaying the external refund webhook is strictly idempotent
+            const replay = await paymentService.applyProviderEventToPayment({
+              provider: mockProvider,
+              normalizedEvent: {
+                eventType: "refund.processed",
+                provider: "razorpay",
+                providerOrderId: order.orderId,
+                providerPaymentId: "pay_unsynced_1",
+                refundId: "rfnd_ext_unsynced_1",
+                targetStatus: "partially_refunded",
+                amountMinor: 15000,
+                refundDeltaMinor: 6000,
+                refundCumulativeMinor: 6000,
+                currency: "INR",
+              },
+              source: "webhook",
+              performedBy: "webhook",
+            });
+            assert.equal(replay.outcome, "already_refunded");
+            assert.equal((await Payment.findById(order.paymentId).lean()).refundAmountMinor, 15000);
+          } finally {
+            mockProvider.refund = origRefund;
+          }
+        }
+
+        // Case 2: Unsynced partial refund with fetchPaymentRefunds unavailable + null amountMinor
+        {
+          const ev = await createCapacityEvent("unsynced-snapshot-only");
+          const { reg, order } = await seedApprovedForEvent(
+            ev,
+            "unsynced-partial-2@example.com",
+            "pay_unsynced_2",
+            15000,
+          );
+          const gwPayment = gateway.payments.get("pay_unsynced_2");
+          gwPayment.amount_refunded = 6000;
+
+          const origFetchRefunds = mockProvider.fetchPaymentRefunds;
+          const origRefund = mockProvider.refund.bind(mockProvider);
+          let sentRefundAmount = null;
+          mockProvider.fetchPaymentRefunds = undefined;
+          mockProvider.refund = async (args) => {
+            sentRefundAmount = args.amountMinor;
+            return origRefund(args);
+          };
+
+          try {
+            const res = await paymentService.refundPayment({
+              paymentId: order.paymentId,
+              amountMinor: null,
+              reason: "Refund remaining via snapshot reconciliation",
+              auth: adminAuth,
+            });
+            assert.equal(sentRefundAmount, 9000);
+            assert.equal(res.payment.status, "refunded");
+            assert.equal(res.payment.refundAmountMinor, 15000);
+          } finally {
+            mockProvider.fetchPaymentRefunds = origFetchRefunds;
+            mockProvider.refund = origRefund;
+          }
+
+          assert.equal((await Registration.findById(reg.id).lean()).status, "cancelled");
+          assert.equal((await Event.findById(ev._id).lean()).approvedCount, 0);
+        }
+
+        // Case 3: Local partially_refunded (3000) behind provider snapshot (6000, no refundId)
+        {
+          const ev = await createCapacityEvent("unsynced-partial-grow");
+          const { reg, order } = await seedApprovedForEvent(
+            ev,
+            "unsynced-partial-grow@example.com",
+            "pay_unsynced_grow",
+            15000,
+          );
+          await Payment.findByIdAndUpdate(order.paymentId, {
+            status: "partially_refunded",
+            refundAmountMinor: 3000,
+          });
+          gateway.payments.get("pay_unsynced_grow").amount_refunded = 6000;
+
+          const origFetchRefunds = mockProvider.fetchPaymentRefunds;
+          mockProvider.fetchPaymentRefunds = undefined;
+          try {
+            const res = await paymentService.refundPayment({
+              paymentId: order.paymentId,
+              amountMinor: 9000,
+              reason: "Finish refund after partial growth",
+              auth: adminAuth,
+            });
+            assert.equal(res.payment.status, "refunded");
+            assert.equal(res.payment.refundAmountMinor, 15000);
+          } finally {
+            mockProvider.fetchPaymentRefunds = origFetchRefunds;
+          }
+
+          assert.equal((await Registration.findById(reg.id).lean()).status, "cancelled");
+          assert.equal((await Event.findById(ev._id).lean()).approvedCount, 0);
+        }
+
+        // Case 4: Full refund already exists on provider, missing locally
+        {
+          const ev = await createCapacityEvent("unsynced-full-already");
+          const { reg, order } = await seedApprovedForEvent(
+            ev,
+            "unsynced-full-1@example.com",
+            "pay_unsynced_full_1",
+            15000,
+          );
+          const gwPayment = gateway.payments.get("pay_unsynced_full_1");
+          gwPayment.amount_refunded = 15000;
+          gwPayment.status = "refunded";
+
+          const origRefund = mockProvider.refund.bind(mockProvider);
+          let refundCalls = 0;
+          mockProvider.refund = async (args) => {
+            refundCalls += 1;
+            return origRefund(args);
+          };
+
+          try {
+            await assert.rejects(
+              () =>
+                paymentService.refundPayment({
+                  paymentId: order.paymentId,
+                  amountMinor: 15000,
+                  reason: "Should reconcile existing full refund without calling gateway",
+                  auth: adminAuth,
+                }),
+              (err) => err.statusCode === 409 && err.details?.code === "REFUND_INSUFFICIENT_BALANCE",
+            );
+            assert.equal(refundCalls, 0);
+          } finally {
+            mockProvider.refund = origRefund;
+          }
+
+          const payDoc = await Payment.findById(order.paymentId).lean();
+          assert.equal(payDoc.status, "refunded");
+          assert.equal(payDoc.refundAmountMinor, 15000);
+          const regDoc = await Registration.findById(reg.id).lean();
+          assert.equal(regDoc.status, "cancelled");
+          assert.equal(regDoc.paymentState, "refunded");
+          assert.equal((await Event.findById(ev._id).lean()).approvedCount, 0);
+        }
+      }
     });
   } finally {
     paymentReconciliationService.stopScheduler();

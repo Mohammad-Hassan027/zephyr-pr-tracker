@@ -1607,9 +1607,13 @@ export const paymentService = {
       };
     }
 
+    const refundTotalUnchanged =
+      !refundTotals ||
+      refundTotals.totalRefundedMinor <= (payment.refundAmountMinor || 0);
     const alreadyRefunded =
       ((payment.status === "refunded" && targetStatus === "refunded") ||
         (payment.status === "partially_refunded" && targetStatus === "partially_refunded")) &&
+      refundTotalUnchanged &&
       (!normalizedEvent.refundId ||
         (Array.isArray(payment.refundIds) &&
           payment.refundIds.includes(normalizedEvent.refundId)));
@@ -1977,50 +1981,55 @@ export const paymentService = {
       throw new ConflictError("Missing provider payment ID for refund");
     }
 
-    const remainingRefundable = Math.max(
+    const localRemainingRefundable = Math.max(
       0,
       existing.amountMinor -
         (existing.refundAmountMinor || 0) -
         (existing.reservedRefundAmountMinor || 0),
     );
-    const refundMinor =
+    const requestedAmountMinor =
       amountMinor !== null && amountMinor !== undefined
         ? Number(amountMinor)
-        : remainingRefundable;
+        : null;
 
-    if (!Number.isInteger(refundMinor) || refundMinor <= 0) {
-      if (
-        (amountMinor === null || amountMinor === undefined) &&
-        remainingRefundable === 0 &&
-        (existing.reservedRefundAmountMinor || 0) > 0
-      ) {
-        throw new ConflictError(
-          `Insufficient remaining refundable balance while another refund is in progress (available: ${remainingRefundable} minor units)`,
-          {
-            code: "REFUND_INSUFFICIENT_BALANCE",
-            remainingRefundableMinor: remainingRefundable,
-            reservedRefundAmountMinor: existing.reservedRefundAmountMinor || 0,
-          },
-        );
-      }
+    if (
+      requestedAmountMinor !== null &&
+      (!Number.isInteger(requestedAmountMinor) || requestedAmountMinor <= 0)
+    ) {
       throw new BadRequestError(
-        `Invalid refund amount; remaining refundable amount is ${remainingRefundable} minor units`,
+        `Invalid refund amount; remaining refundable amount is ${localRemainingRefundable} minor units`,
       );
     }
 
-    if (refundMinor > remainingRefundable) {
+    if (requestedAmountMinor === null && localRemainingRefundable <= 0) {
       if ((existing.reservedRefundAmountMinor || 0) > 0) {
         throw new ConflictError(
-          `Insufficient remaining refundable balance while another refund is in progress (available: ${remainingRefundable} minor units)`,
+          `Insufficient remaining refundable balance while another refund is in progress (available: ${localRemainingRefundable} minor units)`,
           {
             code: "REFUND_INSUFFICIENT_BALANCE",
-            remainingRefundableMinor: remainingRefundable,
+            remainingRefundableMinor: localRemainingRefundable,
             reservedRefundAmountMinor: existing.reservedRefundAmountMinor || 0,
           },
         );
       }
       throw new BadRequestError(
-        `Invalid refund amount; remaining refundable amount is ${remainingRefundable} minor units`,
+        `Invalid refund amount; remaining refundable amount is ${localRemainingRefundable} minor units`,
+      );
+    }
+
+    if (requestedAmountMinor !== null && requestedAmountMinor > localRemainingRefundable) {
+      if ((existing.reservedRefundAmountMinor || 0) > 0) {
+        throw new ConflictError(
+          `Insufficient remaining refundable balance while another refund is in progress (available: ${localRemainingRefundable} minor units)`,
+          {
+            code: "REFUND_INSUFFICIENT_BALANCE",
+            remainingRefundableMinor: localRemainingRefundable,
+            reservedRefundAmountMinor: existing.reservedRefundAmountMinor || 0,
+          },
+        );
+      }
+      throw new BadRequestError(
+        `Invalid refund amount; remaining refundable amount is ${localRemainingRefundable} minor units`,
       );
     }
 
@@ -2049,26 +2058,188 @@ export const paymentService = {
       }
     }
 
-    // Account for any unsynced provider-side refund before reserving locally.
+    // Reconcile any unsynced provider-side refunds into fresh persisted state
+    // BEFORE reserving or calling provider.refund so subsequent delta math
+    // starts from the authoritative refunded total (and full provider refunds
+    // transition the payment/registration immediately).
+    let currentPayment = existing;
     const providerRefundedMinor =
       getPositiveMinorAmount(authoritativeSnapshot?.amountRefundedMinor) ?? 0;
-    const providerAdjustedCeiling = Math.max(
-      existing.refundAmountMinor || 0,
-      providerRefundedMinor,
-    );
-    const providerRemaining = Math.max(
-      0,
-      existing.amountMinor -
-        providerAdjustedCeiling -
-        (existing.reservedRefundAmountMinor || 0),
-    );
-    if (refundMinor > providerRemaining) {
+    const providerHasUnsyncedRefund =
+      providerRefundedMinor > (existing.refundAmountMinor || 0) ||
+      (authoritativeSnapshot?.status === "refunded" &&
+        existing.status !== "refunded") ||
+      (authoritativeSnapshot?.status === "partially_refunded" &&
+        existing.status === "captured");
+
+    if (providerHasUnsyncedRefund) {
+      const preReconcileEffects = [];
+      const authoritativeCumulativeForSync =
+        getPositiveMinorAmount(authoritativeSnapshot?.amountRefundedMinor) ??
+        (authoritativeSnapshot?.status === "refunded"
+          ? existing.amountMinor
+          : null);
+      const targetSyncStatus =
+        authoritativeSnapshot?.status === "refunded" ||
+        (authoritativeCumulativeForSync !== null &&
+          authoritativeCumulativeForSync >= existing.amountMinor)
+          ? "refunded"
+          : "partially_refunded";
+
+      let providerRefunds = null;
+      if (typeof provider.fetchPaymentRefunds === "function") {
+        try {
+          const fetched = await provider.fetchPaymentRefunds(
+            existing.providerPaymentId,
+          );
+          if (Array.isArray(fetched)) {
+            providerRefunds = fetched;
+          }
+        } catch (refundLookupErr) {
+          logPaymentEvent("warn", "pre_refund_reconcile_lookup_failed", {
+            correlationId,
+            paymentId: String(existing._id),
+            error: sanitizeFailureMessage(refundLookupErr?.message),
+          });
+        }
+      }
+
+      if (Array.isArray(providerRefunds) && providerRefunds.length > 0) {
+        const processedRefunds = providerRefunds.filter((ref) =>
+          ["processed", "completed"].includes(
+            String(ref?.status || "").toLowerCase(),
+          ),
+        );
+        for (const ref of processedRefunds) {
+          const syncRes = await withTransaction(async (session) => {
+            return this.applyProviderEventToPayment({
+              provider,
+              normalizedEvent: {
+                eventType: "pre_refund.reconcile.refund",
+                provider: existing.provider,
+                providerOrderId:
+                  authoritativeSnapshot?.providerOrderId ||
+                  existing.providerOrderId,
+                providerPaymentId:
+                  ref.providerPaymentId || existing.providerPaymentId,
+                refundId: ref.refundId || null,
+                refundAttemptId:
+                  sanitizeRefundAttemptId(ref.notes?.attemptId) || null,
+                providerStatus: ref.status || "processed",
+                targetStatus: targetSyncStatus,
+                amountMinor: existing.amountMinor,
+                refundAmountMinor:
+                  authoritativeCumulativeForSync ?? ref.amountMinor,
+                refundDeltaMinor: ref.amountMinor,
+                refundCumulativeMinor: authoritativeCumulativeForSync,
+                currency: ref.currency || existing.currency,
+                notes: ref.notes || {},
+                occurredAt: ref.occurredAt || new Date(),
+                requiresAuthoritativeFetch: false,
+              },
+              authoritativeSnapshot,
+              source: "pre_refund_reconciliation",
+              performedBy: actor,
+              correlationId,
+              session,
+            });
+          });
+          if (syncRes?.payment) {
+            currentPayment = syncRes.payment;
+          }
+          if (syncRes?.emailEffect?.emailType) {
+            preReconcileEffects.push(syncRes.emailEffect);
+          }
+        }
+      }
+
+      const syncedRefundedMinor = currentPayment?.refundAmountMinor || 0;
+      const needsSnapshotSync =
+        (authoritativeCumulativeForSync !== null &&
+          authoritativeCumulativeForSync > syncedRefundedMinor) ||
+        (targetSyncStatus === "refunded" &&
+          currentPayment?.status !== "refunded");
+
+      if (needsSnapshotSync) {
+        const snapshotSyncRes = await withTransaction(async (session) => {
+          return this.applyProviderEventToPayment({
+            provider,
+            normalizedEvent: {
+              eventType: `pre_refund.reconcile.${targetSyncStatus}`,
+              provider: existing.provider,
+              providerOrderId:
+                authoritativeSnapshot?.providerOrderId ||
+                existing.providerOrderId,
+              providerPaymentId: existing.providerPaymentId,
+              providerStatus:
+                authoritativeSnapshot?.providerStatus || targetSyncStatus,
+              targetStatus: targetSyncStatus,
+              amountMinor: existing.amountMinor,
+              refundAmountMinor:
+                authoritativeCumulativeForSync ?? existing.amountMinor,
+              refundCumulativeMinor: authoritativeCumulativeForSync,
+              currency: existing.currency,
+              notes: authoritativeSnapshot?.notes || {},
+              occurredAt: new Date(),
+              requiresAuthoritativeFetch: false,
+            },
+            authoritativeSnapshot,
+            source: "pre_refund_reconciliation",
+            performedBy: actor,
+            correlationId,
+            session,
+          });
+        });
+        if (snapshotSyncRes?.payment) {
+          currentPayment = snapshotSyncRes.payment;
+        }
+        if (snapshotSyncRes?.emailEffect?.emailType) {
+          preReconcileEffects.push(snapshotSyncRes.emailEffect);
+        }
+      }
+
+      for (const effect of preReconcileEffects) {
+        await dispatchPostCommitPaymentEffects(effect);
+      }
+
+      const refreshedPayment = await Payment.findById(existing._id);
+      if (!refreshedPayment) {
+        throw new NotFoundError("Payment not found");
+      }
+      currentPayment = refreshedPayment;
+    }
+
+    if (!["captured", "partially_refunded"].includes(currentPayment.status)) {
       throw new ConflictError(
-        `Refund exceeds the remaining refundable balance on the payment gateway (available: ${providerRemaining} minor units)`,
+        `Cannot refund payment in '${currentPayment.status}' status`,
         {
           code: "REFUND_INSUFFICIENT_BALANCE",
-          remainingRefundableMinor: providerRemaining,
+          remainingRefundableMinor: 0,
           providerRefundedMinor,
+        },
+      );
+    }
+
+    const effectiveRemaining = Math.max(
+      0,
+      currentPayment.amountMinor -
+        (currentPayment.refundAmountMinor || 0) -
+        (currentPayment.reservedRefundAmountMinor || 0),
+    );
+    const refundMinor =
+      requestedAmountMinor !== null ? requestedAmountMinor : effectiveRemaining;
+
+    if (!Number.isInteger(refundMinor) || refundMinor <= 0 || refundMinor > effectiveRemaining) {
+      throw new ConflictError(
+        `Refund exceeds the remaining refundable balance on the payment gateway (available: ${effectiveRemaining} minor units)`,
+        {
+          code: "REFUND_INSUFFICIENT_BALANCE",
+          remainingRefundableMinor: effectiveRemaining,
+          reservedRefundAmountMinor: currentPayment.reservedRefundAmountMinor || 0,
+          providerRefundedMinor: Math.max(
+            providerRefundedMinor,
+            currentPayment.refundAmountMinor || 0,
+          ),
         },
       );
     }
@@ -2079,9 +2250,9 @@ export const paymentService = {
     const reserveNow = new Date();
     const reserved = await Payment.findOneAndUpdate(
       {
-        _id: existing._id,
+        _id: currentPayment._id,
         status: { $in: ["captured", "partially_refunded"] },
-        providerPaymentId: existing.providerPaymentId,
+        providerPaymentId: currentPayment.providerPaymentId,
         $expr: {
           $lte: [
             {
@@ -2112,8 +2283,8 @@ export const paymentService = {
           },
           auditHistory: {
             action: "refund_reserved",
-            fromStatus: existing.status,
-            toStatus: existing.status,
+            fromStatus: currentPayment.status,
+            toStatus: currentPayment.status,
             performedBy: actor,
             source: "admin_refund",
             note: `Reserved ${refundMinor} minor units for refund attempt ${attemptId}`,
