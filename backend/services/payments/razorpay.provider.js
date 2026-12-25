@@ -509,6 +509,43 @@ export class RazorpayProvider extends PaymentProvider {
     return items.map(normalizeRazorpayPaymentEntity).filter(Boolean);
   }
 
+  async fetchPaymentRefunds(providerPaymentId) {
+    if (!providerPaymentId) {
+      throw new BadRequestError("providerPaymentId is required");
+    }
+    const id = String(providerPaymentId).trim();
+    let data;
+    if (this._shouldUseSdk()) {
+      try {
+        data = await this._getSdkClient().payments.fetchMultipleRefund(id);
+      } catch (sdkErr) {
+        if (sdkErr instanceof AppError) throw sdkErr;
+        throw this._mapGatewayError(sdkErr);
+      }
+    } else {
+      data = await this._request(
+        "GET",
+        `/payments/${encodeURIComponent(id)}/refunds`,
+      );
+    }
+    const items = Array.isArray(data?.items) ? data.items : [];
+    return items
+      .filter((refund) => refund && refund.id)
+      .map((refund) => ({
+        provider: "razorpay",
+        refundId: refund.id,
+        providerPaymentId: refund.payment_id || id,
+        amountMinor: Number(refund.amount ?? 0),
+        currency: String(refund.currency || "INR").toUpperCase(),
+        status: refund.status || "processed",
+        notes:
+          refund.notes && typeof refund.notes === "object" ? refund.notes : {},
+        occurredAt: refund.created_at
+          ? new Date(Number(refund.created_at) * 1000)
+          : new Date(),
+      }));
+  }
+
   normalizeEvent(verifiedWebhook) {
     const payload = verifiedWebhook?.payload || {};
     const eventType = String(verifiedWebhook?.eventType || payload.event || "");

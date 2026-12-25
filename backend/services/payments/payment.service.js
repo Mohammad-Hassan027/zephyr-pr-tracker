@@ -75,31 +75,192 @@ const OPEN_REFUND_ATTEMPT_STATUSES = [
   "reconciliation_required",
 ];
 
+function isDefiniteRefundRejection(err) {
+  if (!err) return false;
+  if (
+    err.code === "RAZORPAY_AUTH_FAILED" ||
+    err.code === "VALIDATION_ERROR" ||
+    err.code === "BAD_REQUEST" ||
+    err instanceof BadRequestError
+  ) {
+    return true;
+  }
+
+  const providerHttpStatus = Number(err?.details?.statusCode);
+  if (Number.isInteger(providerHttpStatus) && providerHttpStatus >= 100) {
+    // 5xx, 408 Request Timeout, and 425 Too Early are ambiguous: the gateway
+    // may have accepted or queued the refund.
+    if (
+      providerHttpStatus >= 500 ||
+      providerHttpStatus === 408 ||
+      providerHttpStatus === 425
+    ) {
+      return false;
+    }
+    if (providerHttpStatus >= 400 && providerHttpStatus < 500) {
+      return true;
+    }
+  }
+
+  const directStatus = Number(err?.statusCode ?? err?.status);
+  if (
+    err?.code !== "PROVIDER_ERROR" &&
+    err?.code !== "RAZORPAY_NETWORK_ERROR" &&
+    Number.isInteger(directStatus) &&
+    directStatus >= 400 &&
+    directStatus < 500 &&
+    directStatus !== 408 &&
+    directStatus !== 425
+  ) {
+    return true;
+  }
+
+  // Network errors, timeouts, aborts, 5xx, and unclassified errors are treated
+  // as uncertain so a refund reservation is never prematurely released.
+  return false;
+}
+
+function findMatchingOpenRefundAttempts(
+  payment,
+  {
+    refundId = null,
+    attemptId = null,
+    refundDeltaMinor = 0,
+    newlyRefundedMinor = 0,
+  } = {},
+) {
+  if (!payment || !Array.isArray(payment.refundAttempts)) return [];
+  const openAttempts = payment.refundAttempts.filter((entry) =>
+    OPEN_REFUND_ATTEMPT_STATUSES.includes(entry.status),
+  );
+  if (openAttempts.length === 0) return [];
+
+  if (refundId) {
+    const byRefundId = openAttempts.find(
+      (entry) => entry.providerRefundId === refundId,
+    );
+    if (byRefundId) return [byRefundId];
+  }
+
+  if (attemptId) {
+    const byAttemptId = openAttempts.find(
+      (entry) => entry.attemptId === attemptId,
+    );
+    if (byAttemptId) return [byAttemptId];
+  }
+
+  const delta = Math.max(0, Number(refundDeltaMinor) || 0);
+  if (delta > 0) {
+    const candidates = openAttempts.filter(
+      (entry) =>
+        !entry.providerRefundId &&
+        Math.max(0, Number(entry.amountMinor) || 0) === delta,
+    );
+    if (candidates.length === 1) {
+      return candidates;
+    }
+  }
+
+  const observedNew = Math.max(0, Number(newlyRefundedMinor) || 0);
+  if (observedNew > 0) {
+    const unlinked = openAttempts.filter((entry) => !entry.providerRefundId);
+    const exactSingle = unlinked.filter(
+      (entry) => Math.max(0, Number(entry.amountMinor) || 0) === observedNew,
+    );
+    if (exactSingle.length === 1) {
+      return exactSingle;
+    }
+    if (unlinked.length > 0) {
+      const totalUnlinked = unlinked.reduce(
+        (sum, entry) => sum + Math.max(0, Number(entry.amountMinor) || 0),
+        0,
+      );
+      if (totalUnlinked === observedNew) {
+        return unlinked;
+      }
+    }
+  }
+
+  return [];
+}
+
 function settleMatchingRefundAttempt(
   payment,
-  { refundId = null, attemptId = null } = {},
+  {
+    refundId = null,
+    attemptId = null,
+    refundDeltaMinor = 0,
+    newlyRefundedMinor = 0,
+  } = {},
 ) {
-  if (!payment || !Array.isArray(payment.refundAttempts)) return null;
-  const attempt = payment.refundAttempts.find(
-    (entry) =>
-      OPEN_REFUND_ATTEMPT_STATUSES.includes(entry.status) &&
-      ((refundId && entry.providerRefundId === refundId) ||
-        (attemptId && entry.attemptId === attemptId)),
-  );
-  if (!attempt) return null;
+  const matched = findMatchingOpenRefundAttempts(payment, {
+    refundId,
+    attemptId,
+    refundDeltaMinor,
+    newlyRefundedMinor,
+  });
+  if (matched.length === 0) return [];
 
-  attempt.status = "applied";
-  if (refundId && !attempt.providerRefundId) {
-    attempt.providerRefundId = refundId;
+  const now = new Date();
+  let releasedAmount = 0;
+  for (const attempt of matched) {
+    attempt.status = "applied";
+    if (refundId && matched.length === 1 && !attempt.providerRefundId) {
+      attempt.providerRefundId = refundId;
+    }
+    attempt.updatedAt = now;
+    releasedAmount += Math.max(0, Number(attempt.amountMinor) || 0);
   }
-  attempt.updatedAt = new Date();
   payment.reservedRefundAmountMinor = Math.max(
     0,
-    (payment.reservedRefundAmountMinor || 0) -
-      Math.max(0, Number(attempt.amountMinor) || 0),
+    (payment.reservedRefundAmountMinor || 0) - releasedAmount,
   );
   payment.markModified("refundAttempts");
-  return attempt;
+  return matched;
+}
+
+function failMatchingOpenRefundAttempt(
+  payment,
+  {
+    refundId = null,
+    attemptId = null,
+    refundDeltaMinor = 0,
+    failureMessageSafe = null,
+  } = {},
+) {
+  if (
+    refundId &&
+    Array.isArray(payment?.refundIds) &&
+    payment.refundIds.includes(refundId)
+  ) {
+    return [];
+  }
+  const matched = findMatchingOpenRefundAttempts(payment, {
+    refundId,
+    attemptId,
+    refundDeltaMinor,
+  });
+  if (matched.length === 0) return [];
+
+  const now = new Date();
+  let releasedAmount = 0;
+  for (const attempt of matched) {
+    attempt.status = "failed";
+    if (refundId && matched.length === 1 && !attempt.providerRefundId) {
+      attempt.providerRefundId = refundId;
+    }
+    if (failureMessageSafe) {
+      attempt.failureMessageSafe = failureMessageSafe;
+    }
+    attempt.updatedAt = now;
+    releasedAmount += Math.max(0, Number(attempt.amountMinor) || 0);
+  }
+  payment.reservedRefundAmountMinor = Math.max(
+    0,
+    (payment.reservedRefundAmountMinor || 0) - releasedAmount,
+  );
+  payment.markModified("refundAttempts");
+  return matched;
 }
 
 async function releaseRefundReservation({
@@ -1114,6 +1275,18 @@ export const paymentService = {
 
     // 4. Refund failed is recorded as an audit entry without changing payment status
     if (targetStatus === "refund_failed_audit") {
+      const failureNote =
+        normalizedEvent.failureMessageSafe || "Refund failed at gateway";
+      const releasedAttempts = failMatchingOpenRefundAttempt(payment, {
+        refundId: normalizedEvent.refundId || null,
+        attemptId:
+          normalizedEvent.refundAttemptId ||
+          normalizedEvent.notes?.attemptId ||
+          null,
+        refundDeltaMinor:
+          normalizedEvent.refundDeltaMinor ?? normalizedEvent.amountMinor ?? 0,
+        failureMessageSafe: failureNote,
+      });
       payment.lastProviderSyncAt = new Date();
       payment.lastWebhookEventId = webhookEventId || payment.lastWebhookEventId;
       payment.auditHistory.push({
@@ -1122,9 +1295,16 @@ export const paymentService = {
         toStatus: payment.status,
         performedBy,
         source,
-        note: normalizedEvent.failureMessageSafe || "Refund failed at gateway",
+        note: failureNote,
         correlationId,
         providerEventId: webhookEventId,
+        metadata:
+          releasedAttempts.length > 0
+            ? {
+                releasedAttemptIds: releasedAttempts.map((a) => a.attemptId),
+                refundId: normalizedEvent.refundId || null,
+              }
+            : null,
         timestamp: new Date(),
       });
       await payment.save({ session });
@@ -1580,6 +1760,13 @@ export const paymentService = {
         timestamp: new Date(),
       });
     } else if (targetStatus === "refunded" || targetStatus === "partially_refunded") {
+      const previousRefundedMinor = payment.refundAmountMinor || 0;
+      const nextRefundedMinor =
+        refundTotals?.totalRefundedMinor ??
+        Math.max(
+          previousRefundedMinor,
+          normalizedEvent.refundAmountMinor || payment.amountMinor,
+        );
       if (
         normalizedEvent.refundId &&
         !payment.refundIds.includes(normalizedEvent.refundId)
@@ -1589,13 +1776,11 @@ export const paymentService = {
       settleMatchingRefundAttempt(payment, {
         refundId: normalizedEvent.refundId || null,
         attemptId: refundAttemptId,
+        refundDeltaMinor:
+          normalizedEvent.refundDeltaMinor ?? normalizedEvent.refundAmountMinor,
+        newlyRefundedMinor: Math.max(0, nextRefundedMinor - previousRefundedMinor),
       });
-      payment.refundAmountMinor =
-        refundTotals?.totalRefundedMinor ??
-        Math.max(
-          payment.refundAmountMinor || 0,
-          normalizedEvent.refundAmountMinor || payment.amountMinor,
-        );
+      payment.refundAmountMinor = nextRefundedMinor;
       payment.refundedAt = payment.refundedAt || new Date();
 
       if (isCurrentAttempt) {
@@ -1801,6 +1986,20 @@ export const paymentService = {
         : remainingRefundable;
 
     if (!Number.isInteger(refundMinor) || refundMinor <= 0) {
+      if (
+        (amountMinor === null || amountMinor === undefined) &&
+        remainingRefundable === 0 &&
+        (existing.reservedRefundAmountMinor || 0) > 0
+      ) {
+        throw new ConflictError(
+          `Insufficient remaining refundable balance while another refund is in progress (available: ${remainingRefundable} minor units)`,
+          {
+            code: "REFUND_INSUFFICIENT_BALANCE",
+            remainingRefundableMinor: remainingRefundable,
+            reservedRefundAmountMinor: existing.reservedRefundAmountMinor || 0,
+          },
+        );
+      }
       throw new BadRequestError(
         `Invalid refund amount; remaining refundable amount is ${remainingRefundable} minor units`,
       );
@@ -1969,15 +2168,70 @@ export const paymentService = {
         providerErr?.message,
         "Payment gateway rejected refund request",
       );
-      await releaseRefundReservation({
+      if (isDefiniteRefundRejection(providerErr)) {
+        await releaseRefundReservation({
+          paymentId: reserved._id,
+          attemptId,
+          amountMinor: refundMinor,
+          performedBy: actor,
+          correlationId,
+          failureMessageSafe: safeError,
+        });
+        throw providerErr;
+      }
+
+      // Uncertain outcome (network timeout, connection error, 5xx, 408/425, or
+      // unclassified error): keep the balance reserved until reconciliation or
+      // a webhook confirms whether the provider accepted the refund.
+      await markRefundAttemptForReconciliation({
         paymentId: reserved._id,
         attemptId,
-        amountMinor: refundMinor,
         performedBy: actor,
         correlationId,
         failureMessageSafe: safeError,
+      }).catch((reconciliationErr) => {
+        emitPaymentAlert("REFUND_ATTEMPT_RECONCILIATION_MARK_FAILED", {
+          correlationId,
+          paymentId: String(reserved._id),
+          registrationId: String(reserved.registrationId),
+          clubId: String(reserved.clubId),
+          attemptId,
+          error: sanitizeFailureMessage(reconciliationErr?.message),
+        });
       });
-      throw providerErr;
+
+      emitPaymentAlert("REFUND_OUTCOME_UNCERTAIN", {
+        correlationId,
+        paymentId: String(reserved._id),
+        registrationId: String(reserved.registrationId),
+        clubId: String(reserved.clubId),
+        attemptId,
+        amountMinor: refundMinor,
+        causeCode: providerErr?.code || null,
+        providerStatusCode: providerErr?.details?.statusCode ?? null,
+        error: safeError,
+      });
+
+      const responseStatus =
+        providerErr instanceof AppError &&
+        Number.isInteger(providerErr.statusCode) &&
+        providerErr.statusCode >= 500
+          ? providerErr.statusCode
+          : 502;
+      throw new AppError(
+        "Refund request outcome is uncertain due to a gateway timeout or error; balance remains reserved pending reconciliation",
+        responseStatus,
+        "REFUND_OUTCOME_UNCERTAIN",
+        {
+          paymentId: String(reserved._id),
+          attemptId,
+          amountMinor: refundMinor,
+          reconciliationRequired: true,
+          reservedBalanceHeld: true,
+          causeCode: providerErr?.code || null,
+          providerStatusCode: providerErr?.details?.statusCode ?? null,
+        },
+      );
     }
 
     const acceptedAt = new Date();

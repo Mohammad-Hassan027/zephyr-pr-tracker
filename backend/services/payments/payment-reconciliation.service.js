@@ -153,6 +153,158 @@ export const paymentReconciliationService = {
 
     const actor = auth ? getReviewerCode(auth) : "reconciliation_job";
 
+    const hasOpenRefundAttempts =
+      (payment.reservedRefundAmountMinor || 0) > 0 ||
+      (Array.isArray(payment.refundAttempts) &&
+        payment.refundAttempts.some((entry) =>
+          ["reserved", "provider_accepted", "reconciliation_required"].includes(
+            entry.status,
+          ),
+        ));
+
+    // When a refund attempt is open/uncertain, query the provider's refunds
+    // list if supported so we can settle by exact refund ID / attemptId.
+    let providerRefunds = null;
+    if (
+      hasOpenRefundAttempts &&
+      (paymentSnapshot?.providerPaymentId || payment.providerPaymentId) &&
+      typeof provider.fetchPaymentRefunds === "function"
+    ) {
+      try {
+        const fetched = await provider.fetchPaymentRefunds(
+          paymentSnapshot?.providerPaymentId || payment.providerPaymentId,
+        );
+        if (Array.isArray(fetched)) {
+          providerRefunds = fetched;
+        }
+      } catch (refundLookupErr) {
+        logPaymentEvent("warn", "reconciliation_refund_lookup_failed", {
+          correlationId,
+          paymentId: String(payment._id),
+          error: sanitizeFailureMessage(refundLookupErr?.message),
+        });
+      }
+    }
+
+    const authoritativeRefundedMinor =
+      Number.isFinite(Number(paymentSnapshot?.amountRefundedMinor)) &&
+      Number(paymentSnapshot.amountRefundedMinor) > 0
+        ? Number(paymentSnapshot.amountRefundedMinor)
+        : null;
+
+    if (Array.isArray(providerRefunds) && providerRefunds.length > 0) {
+      let lastTxResult = null;
+      const recordedRefundIds = new Set(payment.refundIds || []);
+      for (const ref of providerRefunds) {
+        const refStatus = String(ref.status || "").toLowerCase();
+        const attemptId = ref.notes?.attemptId || null;
+        if (refStatus === "failed") {
+          lastTxResult = await withTransaction(async (session) => {
+            return paymentService.applyProviderEventToPayment({
+              provider,
+              normalizedEvent: {
+                eventType: "reconcile.refund.failed",
+                provider: payment.provider,
+                providerOrderId:
+                  paymentSnapshot?.providerOrderId || payment.providerOrderId,
+                providerPaymentId:
+                  ref.providerPaymentId ||
+                  paymentSnapshot?.providerPaymentId ||
+                  payment.providerPaymentId,
+                refundId: ref.refundId,
+                refundAttemptId: attemptId,
+                providerStatus: ref.status,
+                targetStatus: "refund_failed_audit",
+                amountMinor: ref.amountMinor,
+                refundDeltaMinor: ref.amountMinor,
+                currency: ref.currency || payment.currency,
+                notes: ref.notes || {},
+                failureCode: "REFUND_FAILED",
+                failureMessageSafe: "Refund failed at gateway",
+                occurredAt: ref.occurredAt || new Date(),
+                requiresAuthoritativeFetch: false,
+              },
+              authoritativeSnapshot: paymentSnapshot,
+              source,
+              performedBy: actor,
+              correlationId,
+              session,
+            });
+          });
+        } else if (refStatus === "processed" || refStatus === "completed") {
+          const isNew = !recordedRefundIds.has(ref.refundId);
+          lastTxResult = await withTransaction(async (session) => {
+            return paymentService.applyProviderEventToPayment({
+              provider,
+              normalizedEvent: {
+                eventType: "reconcile.refund.processed",
+                provider: payment.provider,
+                providerOrderId:
+                  paymentSnapshot?.providerOrderId || payment.providerOrderId,
+                providerPaymentId:
+                  ref.providerPaymentId ||
+                  paymentSnapshot?.providerPaymentId ||
+                  payment.providerPaymentId,
+                refundId: ref.refundId,
+                refundAttemptId: attemptId,
+                providerStatus: ref.status,
+                targetStatus: "partially_refunded",
+                amountMinor:
+                  paymentSnapshot?.amountMinor ?? payment.amountMinor,
+                refundAmountMinor:
+                  authoritativeRefundedMinor ?? ref.amountMinor,
+                refundDeltaMinor: ref.amountMinor,
+                refundCumulativeMinor: authoritativeRefundedMinor,
+                currency: ref.currency || payment.currency,
+                notes: ref.notes || {},
+                occurredAt: ref.occurredAt || new Date(),
+                requiresAuthoritativeFetch: false,
+              },
+              authoritativeSnapshot: paymentSnapshot,
+              source,
+              performedBy: actor,
+              correlationId,
+              session,
+            });
+          });
+          if (isNew && lastTxResult?.emailEffect?.emailType) {
+            await dispatchPostCommitPaymentEffects(lastTxResult.emailEffect);
+          }
+          recordedRefundIds.add(ref.refundId);
+        } else if (ref.refundId && attemptId) {
+          // Pending/created at the gateway: attach the providerRefundId while
+          // keeping the balance reserved until finalized.
+          await Payment.updateOne(
+            {
+              _id: payment._id,
+              refundAttempts: {
+                $elemMatch: {
+                  attemptId,
+                  status: { $in: ["reserved", "reconciliation_required"] },
+                },
+              },
+            },
+            {
+              $set: {
+                "refundAttempts.$.providerRefundId": ref.refundId,
+                "refundAttempts.$.updatedAt": new Date(),
+              },
+            },
+          );
+        }
+      }
+
+      if (lastTxResult) {
+        return {
+          ok: true,
+          outcome: lastTxResult.outcome,
+          reason: lastTxResult.reason || null,
+          payment: lastTxResult.payment || payment,
+          registration: lastTxResult.registration || null,
+        };
+      }
+    }
+
     const normalizedEvent = {
       eventType: `reconcile.${targetStatus}`,
       provider: payment.provider,
@@ -171,6 +323,7 @@ export const paymentReconciliationService = {
         orderSnapshot?.amountMinor ??
         payment.amountMinor,
       refundAmountMinor: paymentSnapshot?.amountRefundedMinor || 0,
+      refundCumulativeMinor: authoritativeRefundedMinor,
       currency:
         paymentSnapshot?.currency ||
         orderSnapshot?.currency ||
@@ -235,6 +388,15 @@ export const paymentReconciliationService = {
           status: "failed",
           updatedAt: { $gte: retryWindowCutoff },
           providerOrderId: { $ne: null },
+        },
+        {
+          refundAttempts: {
+            $elemMatch: {
+              status: {
+                $in: ["reserved", "provider_accepted", "reconciliation_required"],
+              },
+            },
+          },
         },
       ],
     };

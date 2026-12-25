@@ -137,6 +137,13 @@ function createMockGatewayState() {
       return { ok: true, status: 200, json: async () => refund };
     }
 
+    const paymentRefundsMatch = path.match(/\/payments\/([^/]+)\/refunds$/);
+    if (method === "GET" && paymentRefundsMatch) {
+      const paymentId = decodeURIComponent(paymentRefundsMatch[1]);
+      const items = [...refunds.values()].filter((r) => r.payment_id === paymentId);
+      return { ok: true, status: 200, json: async () => ({ entity: "collection", items }) };
+    }
+
     const paymentGetMatch = path.match(/\/payments\/([^/]+)$/);
     if (method === "GET" && paymentGetMatch) {
       const paymentId = decodeURIComponent(paymentGetMatch[1]);
@@ -2136,12 +2143,16 @@ test("Razorpay Payment Gateway & Webhook Reconciliation Integration Suite", asyn
         }
       }
 
-      // 23c. Failed provider refund releases reservation cleanly so retry succeeds
+      // 23c. Definite provider rejection (4xx) releases reservation cleanly so retry succeeds
       {
         const { order } = await seedCapturedPayment("refund-provider-fail@example.com", "pay_ref_fail_1", 15000);
         const origRefund = mockProvider.refund.bind(mockProvider);
         mockProvider.refund = async () => {
-          throw new Error("Simulated gateway refund rejection");
+          const { ProviderError } = await import("../utils/errors.js");
+          throw new ProviderError("Simulated gateway 400 refund rejection", {
+            statusCode: 400,
+            providerCode: "BAD_REQUEST_ERROR",
+          });
         };
 
         try {
@@ -2153,7 +2164,7 @@ test("Razorpay Payment Gateway & Webhook Reconciliation Integration Suite", asyn
                 reason: "Initial failing refund",
                 auth: adminAuth,
               }),
-            /Simulated gateway refund rejection/,
+            /Simulated gateway 400 refund rejection/,
           );
         } finally {
           mockProvider.refund = origRefund;
@@ -2168,7 +2179,7 @@ test("Razorpay Payment Gateway & Webhook Reconciliation Integration Suite", asyn
         const retryRes = await paymentService.refundPayment({
           paymentId: order.paymentId,
           amountMinor: 8000,
-          reason: "Retry refund after failure",
+          reason: "Retry refund after definite rejection",
           auth: adminAuth,
         });
         assert.equal(retryRes.applied, true);
@@ -2338,6 +2349,237 @@ test("Razorpay Payment Gateway & Webhook Reconciliation Integration Suite", asyn
         const finalSettled = await Payment.findById(order.paymentId).lean();
         assert.equal(finalSettled.refundAmountMinor, 9000);
         assert.equal(finalSettled.reservedRefundAmountMinor, 0);
+      }
+
+      // 23f. Timeout after possible provider acceptance holds reservation and settles via reconciliation
+      {
+        const { order } = await seedCapturedPayment("refund-timeout-accepted@example.com", "pay_ref_timeout_1", 15000);
+        const origRefund = mockProvider.refund.bind(mockProvider);
+        let acceptedRefundId = null;
+
+        mockProvider.refund = async (args) => {
+          // Simulate gateway accepting the refund before the response times out
+          const accepted = await origRefund(args);
+          acceptedRefundId = accepted.refundId;
+          const { ProviderError } = await import("../utils/errors.js");
+          throw new ProviderError("Unable to reach payment gateway: request timed out", {
+            code: "RAZORPAY_NETWORK_ERROR",
+          });
+        };
+
+        let timeoutErr = null;
+        try {
+          await paymentService.refundPayment({
+            paymentId: order.paymentId,
+            amountMinor: 15000,
+            reason: "Full refund hitting gateway timeout",
+            auth: adminAuth,
+          });
+        } catch (err) {
+          timeoutErr = err;
+        } finally {
+          mockProvider.refund = origRefund;
+        }
+
+        assert.ok(timeoutErr, "Expected timeout error to be surfaced");
+        assert.equal(timeoutErr.code, "REFUND_OUTCOME_UNCERTAIN");
+        assert.equal(timeoutErr.details?.reconciliationRequired, true);
+        assert.equal(timeoutErr.details?.reservedBalanceHeld, true);
+        assert.ok(acceptedRefundId, "Provider should have accepted refund before timeout");
+
+        const held = await Payment.findById(order.paymentId).lean();
+        assert.equal(held.status, "captured");
+        assert.equal(held.refundAmountMinor, 0);
+        assert.equal(held.reservedRefundAmountMinor, 15000);
+        assert.equal(held.refundAttempts.length, 1);
+        assert.equal(held.refundAttempts[0].status, "reconciliation_required");
+        assert.equal(held.refundAttempts[0].providerRefundId, null);
+
+        // Retry with explicit amount AND null (full balance) are both blocked with 409
+        await assert.rejects(
+          () =>
+            paymentService.refundPayment({
+              paymentId: order.paymentId,
+              amountMinor: 5000,
+              reason: "Should be blocked while prior refund is uncertain",
+              auth: adminAuth,
+            }),
+          (err) => err.statusCode === 409 && err.details?.code === "REFUND_INSUFFICIENT_BALANCE",
+        );
+        await assert.rejects(
+          () =>
+            paymentService.refundPayment({
+              paymentId: order.paymentId,
+              amountMinor: null,
+              reason: "Full retry should be blocked while prior refund is uncertain",
+              auth: adminAuth,
+            }),
+          (err) => err.statusCode === 409 && err.details?.code === "REFUND_INSUFFICIENT_BALANCE",
+        );
+
+        // Scheduled reconciliation picks up the payment even though payment.status is still "captured"
+        const summary = await paymentReconciliationService.reconcilePendingPayments({
+          clubId: clubA._id,
+          limit: 50,
+        });
+        assert.ok(summary.checked >= 1, "Scheduled reconciliation should pick up uncertain refund attempt");
+
+        const reconciled = await Payment.findById(order.paymentId).lean();
+        assert.equal(reconciled.status, "refunded");
+        assert.equal(reconciled.refundAmountMinor, 15000);
+        assert.equal(reconciled.reservedRefundAmountMinor, 0);
+        assert.ok(reconciled.refundIds.includes(acceptedRefundId));
+        assert.equal(reconciled.refundAttempts[0].status, "applied");
+        assert.equal(reconciled.refundAttempts[0].providerRefundId, acceptedRefundId);
+
+        // Repeated webhook delivery after reconciliation is strictly idempotent
+        const webhookReplay = await paymentService.applyProviderEventToPayment({
+          provider: mockProvider,
+          normalizedEvent: {
+            eventType: "refund.processed",
+            provider: "razorpay",
+            providerOrderId: order.orderId,
+            providerPaymentId: "pay_ref_timeout_1",
+            refundId: acceptedRefundId,
+            targetStatus: "refunded",
+            amountMinor: 15000,
+            refundDeltaMinor: 15000,
+            refundCumulativeMinor: 15000,
+            currency: "INR",
+          },
+          source: "webhook",
+          performedBy: "webhook",
+        });
+        assert.equal(webhookReplay.outcome, "already_refunded");
+        const afterReplay = await Payment.findById(order.paymentId).lean();
+        assert.equal(afterReplay.refundAmountMinor, 15000);
+        assert.equal(afterReplay.reservedRefundAmountMinor, 0);
+      }
+
+      // 23g. Ambiguous 5xx response keeps reservation held; refund.failed webhook releases it idempotently
+      {
+        const { order } = await seedCapturedPayment("refund-503-uncertain@example.com", "pay_ref_503_1", 15000);
+        const origRefund = mockProvider.refund.bind(mockProvider);
+        mockProvider.refund = async () => {
+          const { ProviderError } = await import("../utils/errors.js");
+          throw new ProviderError("Razorpay API rejected request (SERVER_ERROR): Gateway overloaded", {
+            statusCode: 503,
+            providerCode: "SERVER_ERROR",
+          });
+        };
+
+        let err503 = null;
+        try {
+          await paymentService.refundPayment({
+            paymentId: order.paymentId,
+            amountMinor: 6000,
+            reason: "Refund hitting 503",
+            auth: adminAuth,
+          });
+        } catch (err) {
+          err503 = err;
+        } finally {
+          mockProvider.refund = origRefund;
+        }
+
+        assert.equal(err503?.code, "REFUND_OUTCOME_UNCERTAIN");
+        assert.equal(err503?.details?.providerStatusCode, 503);
+        const attemptId = err503.details.attemptId;
+
+        const held503 = await Payment.findById(order.paymentId).lean();
+        assert.equal(held503.reservedRefundAmountMinor, 6000);
+        assert.equal(held503.refundAttempts[0].status, "reconciliation_required");
+
+        // Trying to refund 10000 exceeds remaining 9000 while 6000 is uncertain
+        await assert.rejects(
+          () =>
+            paymentService.refundPayment({
+              paymentId: order.paymentId,
+              amountMinor: 10000,
+              reason: "Cannot spend uncertain balance",
+              auth: adminAuth,
+            }),
+          (err) => err.statusCode === 409 && err.details?.code === "REFUND_INSUFFICIENT_BALANCE",
+        );
+
+        // refund.failed webhook releases the reservation cleanly and replay is idempotent
+        const failEvent = {
+          eventType: "refund.failed",
+          provider: "razorpay",
+          providerOrderId: order.orderId,
+          providerPaymentId: "pay_ref_503_1",
+          refundId: "rfnd_503_failed_1",
+          targetStatus: "refund_failed_audit",
+          amountMinor: 6000,
+          currency: "INR",
+          notes: { attemptId },
+          failureMessageSafe: "Refund failed at gateway",
+        };
+        await paymentService.applyProviderEventToPayment({
+          provider: mockProvider,
+          normalizedEvent: failEvent,
+          source: "webhook",
+          performedBy: "webhook",
+        });
+        await paymentService.applyProviderEventToPayment({
+          provider: mockProvider,
+          normalizedEvent: failEvent,
+          source: "webhook",
+          performedBy: "webhook",
+        });
+
+        const released = await Payment.findById(order.paymentId).lean();
+        assert.equal(released.reservedRefundAmountMinor, 0);
+        assert.equal(released.refundAttempts[0].status, "failed");
+        assert.equal(released.refundAttempts[0].providerRefundId, "rfnd_503_failed_1");
+      }
+
+      // 23h. Authoritative fetchPayment fallback settles uncertain attempt without fetchPaymentRefunds
+      {
+        const { order } = await seedCapturedPayment("refund-fetch-fallback@example.com", "pay_ref_fallback_1", 15000);
+        const origRefund = mockProvider.refund.bind(mockProvider);
+        const origFetchRefunds = mockProvider.fetchPaymentRefunds;
+        mockProvider.refund = async (args) => {
+          await origRefund(args);
+          const { ProviderError } = await import("../utils/errors.js");
+          throw new ProviderError("Connection reset by peer", {
+            code: "RAZORPAY_NETWORK_ERROR",
+          });
+        };
+
+        try {
+          await assert.rejects(
+            () =>
+              paymentService.refundPayment({
+                paymentId: order.paymentId,
+                amountMinor: 7500,
+                reason: "Refund hitting connection reset",
+                auth: adminAuth,
+              }),
+            (err) => err.code === "REFUND_OUTCOME_UNCERTAIN",
+          );
+        } finally {
+          mockProvider.refund = origRefund;
+        }
+
+        // Disable fetchPaymentRefunds to verify payment-snapshot-only reconciliation
+        mockProvider.fetchPaymentRefunds = undefined;
+        try {
+          const recResult = await paymentReconciliationService.reconcilePayment({
+            paymentId: order.paymentId,
+            reason: "Reconcile uncertain refund via fetchPayment snapshot",
+            auth: adminAuth,
+          });
+          assert.equal(recResult.outcome, "processed");
+        } finally {
+          mockProvider.fetchPaymentRefunds = origFetchRefunds;
+        }
+
+        const settledFallback = await Payment.findById(order.paymentId).lean();
+        assert.equal(settledFallback.status, "partially_refunded");
+        assert.equal(settledFallback.refundAmountMinor, 7500);
+        assert.equal(settledFallback.reservedRefundAmountMinor, 0);
+        assert.equal(settledFallback.refundAttempts[0].status, "applied");
       }
     });
   } finally {
