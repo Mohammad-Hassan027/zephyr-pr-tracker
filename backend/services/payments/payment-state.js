@@ -205,6 +205,24 @@ export function sanitizeFailureMessage(rawMessage, fallback = "Payment could not
   return cleaned.slice(0, 240);
 }
 
+export const MAX_REFUND_ATTEMPT_ID_LENGTH = 64;
+
+/**
+ * Validates and bounds a refund attempt correlation identifier before sending
+ * it to a payment gateway or persisting it in redacted webhook payloads.
+ *
+ * @param {unknown} value
+ * @returns {string|null}
+ */
+export function sanitizeRefundAttemptId(value) {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  if (/rzp_(?:test|live)_/i.test(trimmed)) return null;
+  if (!/^[A-Za-z0-9._:-]+$/.test(trimmed)) return null;
+  return trimmed.slice(0, MAX_REFUND_ATTEMPT_ID_LENGTH);
+}
+
 export function timingSafeHexEqual(receivedHex, expectedHex) {
   if (typeof receivedHex !== "string" || typeof expectedHex !== "string") {
     return false;
@@ -241,5 +259,6 @@ export default {
   toMinorUnits,
   fromMinorUnits,
   sanitizeFailureMessage,
+  sanitizeRefundAttemptId,
   timingSafeHexEqual,
 };

@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { sanitizeRefundAttemptId } from "./payment-state.js";
 
 const REDACTED_KEYS = [
   "signature",
@@ -66,12 +67,14 @@ export function redactWebhookPayload(payload) {
 
   const safeNotes = (notes) => {
     if (!notes || typeof notes !== "object") return undefined;
+    const sanitizedAttemptId = sanitizeRefundAttemptId(notes.attemptId);
     return {
       registrationId: notes.registrationId || null,
       eventId: notes.eventId || null,
       clubId: notes.clubId || null,
       registrationPublicId: notes.registrationPublicId || null,
       schemaVersion: notes.schemaVersion || null,
+      ...(sanitizedAttemptId ? { attemptId: sanitizedAttemptId } : {}),
     };
   };
 

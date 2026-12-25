@@ -2581,6 +2581,152 @@ test("Razorpay Payment Gateway & Webhook Reconciliation Integration Suite", asyn
         assert.equal(settledFallback.reservedRefundAmountMinor, 0);
         assert.equal(settledFallback.refundAttempts[0].status, "applied");
       }
+
+      // 23i. Gateway accepts refund, local persistence of providerRefundId fails,
+      // and a later webhook settles the matching reservation via attemptId without double-counting
+      {
+        const { order } = await seedCapturedPayment("refund-attempt-corr-whk@example.com", "pay_ref_corr_whk_1", 15000);
+        const origUpdateOne = Payment.updateOne.bind(Payment);
+        let interceptedAcceptUpdate = false;
+
+        Payment.updateOne = async (filter, update, options) => {
+          if (
+            filter &&
+            String(filter._id || "") === String(order.paymentId) &&
+            update?.$set?.["refundAttempts.$.status"] === "provider_accepted"
+          ) {
+            interceptedAcceptUpdate = true;
+            throw new Error("Simulated failure persisting providerRefundId");
+          }
+          return origUpdateOne(filter, update, options);
+        };
+
+        let persistErr = null;
+        try {
+          await paymentService.refundPayment({
+            paymentId: order.paymentId,
+            amountMinor: 5000,
+            reason: "Partial refund losing providerRefundId persistence",
+            auth: adminAuth,
+          });
+        } catch (err) {
+          persistErr = err;
+        } finally {
+          Payment.updateOne = origUpdateOne;
+        }
+
+        assert.equal(interceptedAcceptUpdate, true);
+        assert.equal(persistErr?.code, "REFUND_PERSISTENCE_FAILED");
+        const lostAttemptId = persistErr.details?.attemptId;
+        const acceptedRefundId = persistErr.details?.providerRefundId;
+        assert.ok(lostAttemptId);
+        assert.ok(acceptedRefundId);
+
+        // Verify the gateway received the exact attemptId in refund notes
+        const gatewayRefund = gateway.refunds.get(acceptedRefundId);
+        assert.equal(gatewayRefund?.notes?.attemptId, lostAttemptId);
+
+        // Add a second concurrent reservation of the SAME amount (5000) to prove
+        // correlation settles only the matching attempt, not by amount guessing.
+        await Payment.updateOne(
+          { _id: order.paymentId },
+          {
+            $inc: { reservedRefundAmountMinor: 5000 },
+            $push: {
+              refundAttempts: {
+                attemptId: "refatt_other_same_amount",
+                amountMinor: 5000,
+                status: "reserved",
+                providerRefundId: null,
+                reason: "Unrelated reservation of identical amount",
+                performedBy: "ADMIN",
+              },
+            },
+          },
+        );
+
+        const heldBeforeWebhook = await Payment.findById(order.paymentId).lean();
+        assert.equal(heldBeforeWebhook.refundAmountMinor, 0);
+        assert.equal(heldBeforeWebhook.reservedRefundAmountMinor, 10000);
+        const lostAttemptBefore = heldBeforeWebhook.refundAttempts.find(
+          (a) => a.attemptId === lostAttemptId,
+        );
+        assert.equal(lostAttemptBefore?.status, "reserved");
+        assert.equal(lostAttemptBefore?.providerRefundId, null);
+
+        // Deliver real signed webhook carrying refund.notes.attemptId
+        const webhookPayload = {
+          event: "refund.processed",
+          created_at: Math.floor(Date.now() / 1000),
+          payload: {
+            refund: {
+              entity: {
+                id: acceptedRefundId,
+                payment_id: "pay_ref_corr_whk_1",
+                amount: 5000,
+                currency: "INR",
+                status: "processed",
+                notes: {
+                  reason: "Partial refund losing providerRefundId persistence",
+                  attemptId: lostAttemptId,
+                },
+              },
+            },
+            payment: {
+              entity: {
+                id: "pay_ref_corr_whk_1",
+                order_id: order.orderId,
+                amount: 15000,
+                amount_refunded: 5000,
+                currency: "INR",
+                status: "captured",
+              },
+            },
+          },
+        };
+
+        await postWebhook(webhookPayload, "evt_ref_corr_whk_1");
+        await webhookWorker.drain();
+
+        const storedWebhook = await WebhookEvent.findOne({
+          providerEventId: "evt_ref_corr_whk_1",
+        }).lean();
+        assert.equal(storedWebhook?.status, "processed");
+        assert.equal(
+          storedWebhook?.payloadRedacted?.refund?.notes?.attemptId,
+          lostAttemptId,
+        );
+
+        const settledAfterWebhook = await Payment.findById(order.paymentId).lean();
+        assert.equal(settledAfterWebhook.status, "partially_refunded");
+        assert.equal(settledAfterWebhook.refundAmountMinor, 5000);
+        assert.equal(settledAfterWebhook.reservedRefundAmountMinor, 5000);
+        assert.deepEqual(settledAfterWebhook.refundIds, [acceptedRefundId]);
+        const settledLost = settledAfterWebhook.refundAttempts.find(
+          (a) => a.attemptId === lostAttemptId,
+        );
+        const untouchedOther = settledAfterWebhook.refundAttempts.find(
+          (a) => a.attemptId === "refatt_other_same_amount",
+        );
+        assert.equal(settledLost?.status, "applied");
+        assert.equal(settledLost?.providerRefundId, acceptedRefundId);
+        assert.equal(untouchedOther?.status, "reserved");
+        assert.equal(untouchedOther?.providerRefundId, null);
+
+        // Second distinct webhook event for the same refund must NOT double-count
+        // or release the unrelated reservation.
+        await postWebhook(webhookPayload, "evt_ref_corr_whk_2");
+        await webhookWorker.drain();
+
+        const afterSecondWebhook = await Payment.findById(order.paymentId).lean();
+        assert.equal(afterSecondWebhook.refundAmountMinor, 5000);
+        assert.equal(afterSecondWebhook.reservedRefundAmountMinor, 5000);
+        assert.deepEqual(afterSecondWebhook.refundIds, [acceptedRefundId]);
+        assert.equal(
+          afterSecondWebhook.refundAttempts.find((a) => a.attemptId === "refatt_other_same_amount")?.status,
+          "reserved",
+        );
+      }
     });
   } finally {
     paymentReconciliationService.stopScheduler();

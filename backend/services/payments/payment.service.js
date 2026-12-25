@@ -37,6 +37,7 @@ import {
   isDowngradeIgnored,
   isPaymentSettledStatus,
   sanitizeFailureMessage,
+  sanitizeRefundAttemptId,
   toMinorUnits,
 } from "./payment-state.js";
 import {
@@ -1462,7 +1463,9 @@ export const paymentService = {
 
     let refundTotals = null;
     const refundAttemptId =
-      normalizedEvent.refundAttemptId || normalizedEvent.notes?.attemptId || null;
+      sanitizeRefundAttemptId(normalizedEvent.refundAttemptId) ||
+      sanitizeRefundAttemptId(normalizedEvent.notes?.attemptId) ||
+      null;
     if (targetStatus === "refunded" || targetStatus === "partially_refunded") {
       const refundAlreadyRecorded = Boolean(
         normalizedEvent.refundId &&

@@ -2,7 +2,11 @@ import crypto from "node:crypto";
 import Razorpay from "razorpay";
 import { PaymentProvider } from "./payment.provider.js";
 import { AppError, BadRequestError, ProviderError } from "../../utils/errors.js";
-import { sanitizeFailureMessage, timingSafeHexEqual } from "./payment-state.js";
+import {
+  sanitizeFailureMessage,
+  sanitizeRefundAttemptId,
+  timingSafeHexEqual,
+} from "./payment-state.js";
 
 function readHeader(headers, name) {
   if (!headers) return "";
@@ -660,6 +664,10 @@ export class RazorpayProvider extends PaymentProvider {
         const totalRefunded = cumulativeRefundedMinor ?? refundAmountMinor;
         const isPartial =
           totalPaymentAmount > 0 && totalRefunded > 0 && totalRefunded < totalPaymentAmount;
+        const refundAttemptId =
+          sanitizeRefundAttemptId(refundEntity?.notes?.attemptId) ||
+          sanitizeRefundAttemptId(paymentEntity?.notes?.attemptId) ||
+          null;
         return [
           {
             eventType,
@@ -668,6 +676,7 @@ export class RazorpayProvider extends PaymentProvider {
             providerOrderId: paymentEntity?.order_id || null,
             providerPaymentId: refundEntity?.payment_id || paymentEntity?.id || null,
             refundId: refundEntity?.id || null,
+            refundAttemptId,
             providerStatus: refundEntity?.status || "processed",
             targetStatus: isPartial ? "partially_refunded" : "refunded",
             amountMinor: totalPaymentAmount || refundAmountMinor,
@@ -685,6 +694,10 @@ export class RazorpayProvider extends PaymentProvider {
       }
       case "refund.failed": {
         if (!refundEntity && !paymentEntity) return [];
+        const refundAttemptId =
+          sanitizeRefundAttemptId(refundEntity?.notes?.attemptId) ||
+          sanitizeRefundAttemptId(paymentEntity?.notes?.attemptId) ||
+          null;
         return [
           {
             eventType,
@@ -693,6 +706,7 @@ export class RazorpayProvider extends PaymentProvider {
             providerOrderId: paymentEntity?.order_id || null,
             providerPaymentId: refundEntity?.payment_id || paymentEntity?.id || null,
             refundId: refundEntity?.id || null,
+            refundAttemptId,
             providerStatus: refundEntity?.status || "failed",
             targetStatus: "refund_failed_audit",
             amountMinor: Number(refundEntity?.amount ?? paymentEntity?.amount ?? 0),
@@ -810,9 +824,11 @@ export class RazorpayProvider extends PaymentProvider {
       body.amount = numeric;
     }
     if (notes && typeof notes === "object") {
+      const attemptId = sanitizeRefundAttemptId(notes.attemptId);
       body.notes = {
         reason: String(notes.reason || "").slice(0, 200),
         performedBy: String(notes.performedBy || ""),
+        ...(attemptId ? { attemptId } : {}),
       };
     }
 

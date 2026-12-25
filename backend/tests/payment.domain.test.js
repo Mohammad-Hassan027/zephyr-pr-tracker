@@ -13,7 +13,9 @@ import {
   computeRefundTotals,
   deriveRegistrationPaymentState,
   isDowngradeIgnored,
+  MAX_REFUND_ATTEMPT_ID_LENGTH,
   sanitizeFailureMessage,
+  sanitizeRefundAttemptId,
   timingSafeHexEqual,
   toMinorUnits,
   fromMinorUnits,
@@ -301,6 +303,133 @@ test("Payment Domain Unit Tests", async (t) => {
       }),
       { totalRefundedMinor: 5000, isFullRefund: false },
     );
+  });
+
+  await t.test("preserves safe bounded attemptId across refund notes, redaction, and normalization", async () => {
+    assert.equal(sanitizeRefundAttemptId("refatt_abc-123:1"), "refatt_abc-123:1");
+    assert.equal(
+      sanitizeRefundAttemptId("a".repeat(120)).length,
+      MAX_REFUND_ATTEMPT_ID_LENGTH,
+    );
+    assert.equal(sanitizeRefundAttemptId("rzp_live_secretvalue"), null);
+    assert.equal(sanitizeRefundAttemptId("bad\nattempt id"), null);
+    assert.equal(sanitizeRefundAttemptId("   "), null);
+
+    let capturedBody = null;
+    const provider = new RazorpayProvider({
+      keyId: "rzp_test_key",
+      keySecret: "rzp_test_sec",
+      webhookSecret: "whsec_test",
+      fetchImpl: async (_url, init) => {
+        capturedBody = JSON.parse(init.body);
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            id: "rfnd_corr_1",
+            payment_id: "pay_corr_1",
+            amount: 5000,
+            currency: "INR",
+            status: "processed",
+            notes: capturedBody.notes,
+          }),
+        };
+      },
+    });
+
+    const overlongId = `refatt_${"x".repeat(100)}`;
+    await provider.refund({
+      providerPaymentId: "pay_corr_1",
+      amountMinor: 5000,
+      notes: {
+        reason: "Correlation check",
+        performedBy: "ADMIN",
+        attemptId: overlongId,
+      },
+    });
+    assert.equal(
+      capturedBody.notes.attemptId,
+      overlongId.slice(0, MAX_REFUND_ATTEMPT_ID_LENGTH),
+    );
+
+    const payload = {
+      event: "refund.processed",
+      created_at: 1700000000,
+      payload: {
+        refund: {
+          entity: {
+            id: "rfnd_corr_1",
+            payment_id: "pay_corr_1",
+            amount: 5000,
+            currency: "INR",
+            status: "processed",
+            notes: {
+              reason: "should be dropped by redaction",
+              attemptId: "refatt_valid_001",
+            },
+          },
+        },
+        payment: {
+          entity: {
+            id: "pay_corr_1",
+            order_id: "order_corr_1",
+            amount: 15000,
+            amount_refunded: 5000,
+            currency: "INR",
+            status: "captured",
+          },
+        },
+      },
+    };
+
+    const redacted = redactWebhookPayload(payload);
+    assert.equal(redacted.refund.notes.attemptId, "refatt_valid_001");
+    assert.equal(redacted.refund.notes.reason, undefined);
+
+    const unsafeRedacted = redactWebhookPayload({
+      event: "refund.processed",
+      payload: {
+        refund: {
+          entity: {
+            id: "rfnd_corr_bad",
+            payment_id: "pay_corr_1",
+            amount: 5000,
+            currency: "INR",
+            status: "processed",
+            notes: { attemptId: "rzp_live_should_not_leak" },
+          },
+        },
+      },
+    });
+    assert.equal(unsafeRedacted.refund.notes.attemptId, undefined);
+
+    const [normalized] = provider.normalizeEvent({
+      provider: "razorpay",
+      providerEventId: "evt_corr_1",
+      eventType: "refund.processed",
+      payload: {
+        event: "refund.processed",
+        payload: {
+          refund: { entity: redacted.refund },
+          payment: { entity: redacted.payment },
+        },
+      },
+    });
+    assert.equal(normalized.refundAttemptId, "refatt_valid_001");
+
+    const [normalizedFailed] = provider.normalizeEvent({
+      provider: "razorpay",
+      providerEventId: "evt_corr_fail_1",
+      eventType: "refund.failed",
+      payload: {
+        event: "refund.failed",
+        payload: {
+          refund: { entity: redacted.refund },
+          payment: { entity: redacted.payment },
+        },
+      },
+    });
+    assert.equal(normalizedFailed.refundAttemptId, "refatt_valid_001");
   });
 
   await t.test("enforces 100 paise minimum order amount and maps 401 auth errors", async () => {    const provider = new RazorpayProvider({
