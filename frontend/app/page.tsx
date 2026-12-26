@@ -183,11 +183,6 @@ export default async function HomePage() {
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="pill-accent">{config.hero.eyebrow}</span>
                   <span className="pill-chip">{config.edition.editionLabel}</span>
-                  {config.edition.confirmationStatus === "pending_2027" && (
-                    <span className="rounded-md border border-amber-400 bg-amber-50 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-amber-900">
-                      {config.edition.year} Schedule Preview · Editable in Platform Console
-                    </span>
-                  )}
                 </div>
 
                 <div className="flex items-center gap-4">
@@ -285,7 +280,7 @@ export default async function HomePage() {
                         Prize Pool
                       </span>
                       <span className="font-mono text-base font-bold text-brand-300">
-                        {config.stats.find((s) => s.id === "prize-pool")?.value || "TBA"}
+                        {config.stats.find((s) => s.id === "prize-pool")?.value || "To be announced"}
                       </span>
                     </div>
                   </div>
@@ -416,11 +411,6 @@ export default async function HomePage() {
                       <span className="font-mono text-[11px] font-bold uppercase tracking-wider text-zinc-500">
                         {stat.label}
                       </span>
-                      {stat.confirmationStatus === "pending_2027" && (
-                        <span className="rounded bg-amber-100 px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase text-amber-900">
-                          TBA
-                        </span>
-                      )}
                     </div>
                     <p className="mt-2 font-display text-3xl font-extrabold text-ink sm:text-4xl">
                       {stat.value}
@@ -496,7 +486,7 @@ export default async function HomePage() {
                       )}
                       <span className="inline-flex items-center gap-1 font-bold text-ink">
                         <Calendar size={12} aria-hidden="true" />
-                        <span>{ev.formattedDate || "2027 Date TBA"}</span>
+                        <span>{ev.formattedDate || "Date to be announced"}</span>
                       </span>
                       {ev.prizeLabel && (
                         <span className="inline-flex items-center gap-1 font-bold text-accent">

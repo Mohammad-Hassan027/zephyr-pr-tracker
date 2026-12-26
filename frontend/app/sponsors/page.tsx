@@ -158,10 +158,10 @@ export default async function SponsorsPage() {
             <div className="brutal-card bg-sand/75 p-8 text-center">
               <Award size={28} className="mx-auto text-accent" aria-hidden="true" />
               <h3 className="mt-3 font-display text-xl font-bold text-ink">
-                {config.edition.year} Official Sponsors Pending Confirmation
+                {config.edition.year} Sponsor Announcements Coming Soon
               </h3>
               <p className="mx-auto mt-2 max-w-xl text-sm text-zinc-700">
-                No company is listed as a confirmed {config.edition.year} sponsor until signed off by the TSDW sponsorship committee. Historical partners from previous editions are showcased below for reference.
+                We’re finalizing partnerships for this edition. Interested in supporting Zephyr? Contact the sponsorship team to discuss opportunities.
               </p>
               <a
                 href={`mailto:${config.sponsorInquiryEmail}?subject=Zephyr%20${config.edition.year}%20Sponsorship`}

@@ -36,7 +36,7 @@ export default async function ContactPage() {
             Zephyr {config.edition.year} Contact Directory
           </h1>
           <p className="page-subtitle">
-            Direct tap-to-call and email desks for technical support, registration verification, outreach delegations, venue help, and participating chapters. Super admins can update coordinator numbers live from the Platform Console.
+            Direct tap-to-call and email desks for technical support, registration verification, outreach delegations, venue help, and participating chapters.
           </p>
         </section>
 

@@ -345,7 +345,10 @@ function toDiscoveryEvent(event, now = new Date()) {
   const formattedTime = resolveEventTime(event);
   const formattedDate = formatShortDate(detail.isoDate);
   const venueText = cleanOptionalText(event?.venue);
-  const prizeLabel = cleanOptionalText(event?.prize);
+  const rawPrizeLabel = cleanOptionalText(event?.prize);
+  const prizeLabel = rawPrizeLabel && /\bTBA\b/i.test(rawPrizeLabel)
+    ? "Prize details to be announced"
+    : rawPrizeLabel;
   const teamSizeLabel = cleanOptionalText(event?.teamSize);
   const expectationsText = cleanOptionalText(event?.expectations);
   const rulesText = cleanOptionalText(event?.rules);

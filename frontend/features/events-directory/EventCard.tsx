@@ -28,7 +28,7 @@ export function EventCard({
       : event.formattedDate
     : previewMode
       ? ""
-      : "Date TBA";
+      : "Date to be announced";
 
   const feeText = event.isFree ? "Free entry" : `${event.feeLabel} entry`;
   const displayName = event.name || (previewMode ? "Untitled event" : "");

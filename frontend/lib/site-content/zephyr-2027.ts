@@ -9,10 +9,10 @@ export const DEFAULT_ZEPHYR_2027_CONFIG: SiteConfig = {
     tagline:
       "Thakur College of Engineering & Technology's flagship annual technical & innovation festival, organized by TSDW.",
     copyrightRange: "2004–2027",
-    datesSummary: "2027 Schedule TBA (Dates Pending Official Confirmation)",
+    datesSummary: "Festival dates to be announced",
     registrationWindowSummary:
       "Chapter-wise registrations open progressively as 2027 schedules are published.",
-    prizePoolHeadline: "₹5L+ (2026 Reference Baseline · 2027 TBA)",
+    prizePoolHeadline: "Prize pool to be announced",
     eventCountLabel: "Published Events",
     chapterCountLabel: "Student Chapters & Committees",
     confirmationStatus: "pending_2027",
@@ -24,7 +24,7 @@ export const DEFAULT_ZEPHYR_2027_CONFIG: SiteConfig = {
       "The annual national-level technical symposium uniting student engineers, builders, researchers, gamers, and creators across specialized chapters at Thakur College of Engineering & Technology, Mumbai.",
     logoText: "ZEPHYR '27",
     logoAssetUrl: "",
-    logoAlt: "Official Zephyr 2027 Festival Emblem Placeholder",
+    logoAlt: "Zephyr 2027 festival emblem",
     heroImageUrl: "",
     heroImageAlt: "Zephyr 2027 Technical Festival Visual",
     primaryCtaLabel: "Explore Events",
@@ -34,14 +34,14 @@ export const DEFAULT_ZEPHYR_2027_CONFIG: SiteConfig = {
   },
   theme: {
     year: 2027,
-    name: "Spectrum of Innovation — 2027 Edition (Editable)",
+    name: "Spectrum of Innovation",
     subtitle: "Where Applied Engineering, Creative Systems, and Student Chapters Converge",
     shortDescription:
-      "A multidisciplinary technical canvas spanning software, cybersecurity, robotics, CAD engineering, data science, esports, and campus culture. Organizers can update the official 2027 theme title and visual from the Admin CMS.",
+      "A festival theme connecting engineering, technology, design, data science, esports, and campus culture.",
     longDescription:
-      "Building on the 2026 Spectrum of Innovation foundation, Zephyr 2027 invites student innovators to move beyond isolated silos—pairing hardware with machine intelligence, competitive cybersecurity with civic systems, and creative media with engineering craft. Every field in this theme chapter is editable by TSDW organizers ahead of the 2027 launch.",
+      "Zephyr 2027 brings students together to connect engineering with creativity. Participants pair hardware with machine intelligence, apply cybersecurity to real challenges, and turn new ideas into practical solutions across the festival.",
     visualUrl: "",
-    visualAlt: "Zephyr 2027 Theme Visual Placeholder",
+    visualAlt: "Zephyr 2027 festival theme artwork",
     relatedCategories: [
       "Technology",
       "Gaming",
@@ -51,15 +51,13 @@ export const DEFAULT_ZEPHYR_2027_CONFIG: SiteConfig = {
       "Culture",
     ],
     confirmationStatus: "pending_2027",
-    legacyReferenceNote:
-      "Theme baseline migrated from the 2026 'Spectrum of Innovation' edition. Confirm or customize for Zephyr 2027 in Admin → Festival Content.",
   },
   countdown: {
     enabled: true,
     label: "Zephyr 2027 Launch & Registration Window",
     targetIso: "", // Left empty until organizers confirm exact 2027 opening date
     fallbackMessage:
-      "2027 official dates are awaiting organizer confirmation. Browse the published event catalogue or register for live open events now.",
+      "Festival dates will be announced soon. Browse the event catalogue for current registrations.",
     ctaLabel: "Browse Catalogue",
     ctaHref: "/events",
   },
@@ -143,9 +141,9 @@ export const DEFAULT_ZEPHYR_2027_CONFIG: SiteConfig = {
     },
     {
       id: "prize-pool",
-      label: "Prize Pool Baseline",
-      value: "₹5L+",
-      helper: "2026 reference · 2027 confirmation pending",
+      label: "Prize Pool",
+      value: "To be announced",
+      helper: "Prize details will be announced soon.",
       confirmationStatus: "pending_2027",
       visible: true,
     },
@@ -181,7 +179,7 @@ export const DEFAULT_ZEPHYR_2027_CONFIG: SiteConfig = {
       "Carry a valid college photo ID and your verified Zephyr digital Entry Pass QR for campus gate and auditorium check-in.",
     mapLink:
       "https://maps.google.com/?q=Thakur+College+of+Engineering+and+Technology+Kandivali+East+Mumbai+400101",
-    hoursNote: "Festival Desk Hours: 9:00 AM – 6:00 PM IST (2027 dates TBA)",
+    hoursNote: "Festival desk hours will be announced closer to the event.",
   },
   socialLinks: [
     {
@@ -215,7 +213,6 @@ export const DEFAULT_ZEPHYR_2027_CONFIG: SiteConfig = {
       description:
         "Flagship software engineering, competitive coding, full-stack hackathons, and UI/UX system sprints.",
       institution: "Thakur College of Engineering and Technology, Mumbai",
-      contactName: "CSI Chapter Lead (2027 TBA)",
       contactRole: "Chapter Chairperson",
       contactEmail: "csi@zephyr-tech.in",
       registrationRules:
@@ -231,7 +228,6 @@ export const DEFAULT_ZEPHYR_2027_CONFIG: SiteConfig = {
       description:
         "Algorithmic problem solving, ICPC-style coding contests, systems debugging, and developer workshops.",
       institution: "Thakur College of Engineering and Technology, Mumbai",
-      contactName: "ACM Chapter Lead (2027 TBA)",
       contactRole: "Chapter Lead",
       contactEmail: "acm@zephyr-tech.in",
       registrationRules:
@@ -247,7 +243,6 @@ export const DEFAULT_ZEPHYR_2027_CONFIG: SiteConfig = {
       description:
         "Cybersecurity Capture The Flag (CTF), vulnerability hunting, defensive security labs, and OSINT challenges.",
       institution: "Thakur College of Engineering and Technology, Mumbai",
-      contactName: "OWASP Lead (2027 TBA)",
       contactRole: "Security Lead",
       contactEmail: "owasp@zephyr-tech.in",
       registrationRules:
@@ -263,7 +258,6 @@ export const DEFAULT_ZEPHYR_2027_CONFIG: SiteConfig = {
       description:
         "Generative AI hack-nights, prompt engineering challenges, computer vision labs, and applied AI workshops.",
       institution: "Thakur College of Engineering and Technology, Mumbai",
-      contactName: "SIGAI Lead (2027 TBA)",
       contactRole: "AI Chapter Coordinator",
       contactEmail: "sigai@zephyr-tech.in",
       registrationRules: "Bring personal laptops with Python 3.10+ for hands-on sessions.",
@@ -278,7 +272,6 @@ export const DEFAULT_ZEPHYR_2027_CONFIG: SiteConfig = {
       description:
         "Data modeling sprints, predictive analytics datathons, visualization showcases, and SQL duels.",
       institution: "Thakur College of Engineering and Technology, Mumbai",
-      contactName: "S4DS Lead (2027 TBA)",
       contactRole: "Chapter Coordinator",
       contactEmail: "s4ds@zephyr-tech.in",
       registrationRules: "Datasets are distributed at check-in; internet access rules vary by round.",
@@ -293,7 +286,6 @@ export const DEFAULT_ZEPHYR_2027_CONFIG: SiteConfig = {
       description:
         "Agentic AI prototypes, reinforcement learning arenas, research paper symposiums, and AI ethics debates.",
       institution: "Thakur College of Engineering and Technology, Mumbai",
-      contactName: "AAAI Lead (2027 TBA)",
       contactRole: "Chapter Coordinator",
       contactEmail: "aaai@zephyr-tech.in",
       published: true,
@@ -307,7 +299,6 @@ export const DEFAULT_ZEPHYR_2027_CONFIG: SiteConfig = {
       description:
         "Embedded electronics, IoT prototyping, technical paper presentations, and circuit debugging.",
       institution: "Thakur College of Engineering and Technology, Mumbai",
-      contactName: "IEEE Branch Lead (2027 TBA)",
       contactRole: "Student Branch Chair",
       contactEmail: "ieee@zephyr-tech.in",
       published: true,
@@ -321,7 +312,6 @@ export const DEFAULT_ZEPHYR_2027_CONFIG: SiteConfig = {
       description:
         "Telecom systems, PCB soldering sprints, signal processing challenges, and hardware treasure trails.",
       institution: "Thakur College of Engineering and Technology, Mumbai",
-      contactName: "IETE Forum Lead (2027 TBA)",
       contactRole: "Forum Chairperson",
       contactEmail: "iete@zephyr-tech.in",
       published: true,
@@ -335,7 +325,6 @@ export const DEFAULT_ZEPHYR_2027_CONFIG: SiteConfig = {
       description:
         "Autonomous line followers, combat bots, maze solvers, and drone/rover engineering trials.",
       institution: "Thakur College of Engineering and Technology, Mumbai",
-      contactName: "TRS Captain (2027 TBA)",
       contactRole: "Robotics Coordinator",
       contactEmail: "trs@zephyr-tech.in",
       registrationRules: "All bots must pass pre-match weight, dimension, and battery safety inspection.",
@@ -350,7 +339,6 @@ export const DEFAULT_ZEPHYR_2027_CONFIG: SiteConfig = {
       description:
         "CAD modeling challenges, 3D printing labs, mechanical mechanisms, and structural endurance builds.",
       institution: "Thakur College of Engineering and Technology, Mumbai",
-      contactName: "ASME Lead (2027 TBA)",
       contactRole: "Section Chair",
       contactEmail: "asme@zephyr-tech.in",
       published: true,
@@ -364,7 +352,6 @@ export const DEFAULT_ZEPHYR_2027_CONFIG: SiteConfig = {
       description:
         "Bridge load-testing, AutoCAD drafting battles, sustainable urban design, and structural trivia.",
       institution: "Thakur College of Engineering and Technology, Mumbai",
-      contactName: "ASCE Lead (2027 TBA)",
       contactRole: "Chapter President",
       contactEmail: "asce@zephyr-tech.in",
       published: true,
@@ -378,7 +365,6 @@ export const DEFAULT_ZEPHYR_2027_CONFIG: SiteConfig = {
       description:
         "Cross-disciplinary engineering problem solving, industrial case studies, and technical quizzes.",
       institution: "Thakur College of Engineering and Technology, Mumbai",
-      contactName: "IEI Coordinator (2027 TBA)",
       contactRole: "Student Coordinator",
       contactEmail: "iei@zephyr-tech.in",
       published: true,
@@ -392,7 +378,6 @@ export const DEFAULT_ZEPHYR_2027_CONFIG: SiteConfig = {
       description:
         "Mock stock markets, founder pitch decks, brand strategy wars, and corporate crisis simulations.",
       institution: "Thakur College of Engineering and Technology, Mumbai",
-      contactName: "BBA Lead (2027 TBA)",
       contactRole: "Cell Head",
       contactEmail: "bba@zephyr-tech.in",
       published: true,
@@ -406,7 +391,6 @@ export const DEFAULT_ZEPHYR_2027_CONFIG: SiteConfig = {
       description:
         "Esports tournaments (Valorant, BGMI, CODM, Free Fire), box cricket, rink football, and arena challenges.",
       institution: "Thakur College of Engineering and Technology, Mumbai",
-      contactName: "RC Esports Lead (2027 TBA)",
       contactRole: "Committee Coordinator",
       contactEmail: "rc@zephyr-tech.in",
       published: true,
@@ -420,7 +404,6 @@ export const DEFAULT_ZEPHYR_2027_CONFIG: SiteConfig = {
       description:
         "Collaborative engineering arenas, RC combat challenges, and high-energy creative campus showcases.",
       institution: "Thakur College of Engineering and Technology, Mumbai",
-      contactName: "Maverics Lead (2027 TBA)",
       contactRole: "Collective Lead",
       contactEmail: "maverics@zephyr-tech.in",
       published: true,
@@ -434,7 +417,6 @@ export const DEFAULT_ZEPHYR_2027_CONFIG: SiteConfig = {
       description:
         "Formula student engineering, Robot Car in a Cage, RC drift trials, and automotive pit-stop challenges.",
       institution: "Thakur College of Engineering and Technology, Mumbai",
-      contactName: "Eclipse Captain (2027 TBA)",
       contactRole: "Team Captain",
       contactEmail: "eclipse@zephyr-tech.in",
       published: true,
@@ -451,7 +433,7 @@ export const DEFAULT_ZEPHYR_2027_CONFIG: SiteConfig = {
       teamOrCommittee: "Technical Team · TSDW",
       phone: "",
       email: "tech@zephyr-tech.in",
-      availability: "Mon–Sat · 10:00 AM – 7:00 PM IST (2027 helpline phone pending)",
+      availability: "Mon–Sat · 10:00 AM – 7:00 PM IST",
       visible: true,
       confirmationStatus: "pending_2027",
     },
@@ -476,7 +458,7 @@ export const DEFAULT_ZEPHYR_2027_CONFIG: SiteConfig = {
       teamOrCommittee: "Esports Desk · RC",
       phone: "",
       email: "esports@zephyr-tech.in",
-      availability: "Match days · 9:00 AM – 8:00 PM IST (2027 number pending)",
+      availability: "Match days · 9:00 AM – 8:00 PM IST",
       visible: true,
       confirmationStatus: "pending_2027",
     },
@@ -489,7 +471,7 @@ export const DEFAULT_ZEPHYR_2027_CONFIG: SiteConfig = {
       teamOrCommittee: "TSDW Outreach Wing",
       phone: "",
       email: "outreach@zephyr-tech.in",
-      availability: "10:00 AM – 6:00 PM IST (Update 2027 coordinator contact in Admin)",
+      availability: "10:00 AM – 6:00 PM IST",
       visible: true,
       confirmationStatus: "pending_2027",
     },
@@ -548,7 +530,7 @@ export const DEFAULT_ZEPHYR_2027_CONFIG: SiteConfig = {
       teamOrCommittee: item.team,
       phone: "",
       email: item.email,
-      availability: "2027 coordinator phone awaiting verification",
+      availability: "",
       visible: true,
       confirmationStatus: "pending_2027" as const,
     })),

@@ -11,6 +11,29 @@ export { formatFestivalCount } from "./festival-totals";
 export * from "./schema";
 export { DEFAULT_ZEPHYR_2027_CONFIG } from "./zephyr-2027";
 
+function cleanThemeCopy(value: string): string {
+  return value
+    .replace(/\s*[—-]\s*\d{4}\s+Edition\b/gi, "")
+    .replace(/\s*\(Editable\)/gi, "")
+    .replace(
+      /\s*Organizers can update the official \d{4} theme title and visual from the Admin CMS\./gi,
+      "",
+    )
+    .replace(
+      /\s*Every field in this theme chapter is editable by TSDW organizers ahead of the \d{4} launch\./gi,
+      "",
+    )
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function cleanContactAvailability(value: string): string {
+  return value
+    .replace(/\s*\([^)]*(?:pending|awaiting verification|update .*admin)[^)]*\)/gi, "")
+    .replace(/^\d{4} coordinator phone awaiting verification$/i, "")
+    .trim();
+}
+
 export function mergeSiteConfig(partial?: Partial<SiteConfig> | null): SiteConfig {
   if (!partial || typeof partial !== "object") {
     return DEFAULT_ZEPHYR_2027_CONFIG;
@@ -21,22 +44,40 @@ export function mergeSiteConfig(partial?: Partial<SiteConfig> | null): SiteConfi
       ([key]) => key !== "eventCountHeadline" && key !== "chapterCountHeadline",
     ),
   ) as Partial<SiteConfig["edition"]>;
+  const mergedEdition = {
+    ...DEFAULT_ZEPHYR_2027_CONFIG.edition,
+    ...edition,
+  };
+  if (/^\d{4} Schedule TBA \(Dates Pending Official Confirmation\)$/i.test(mergedEdition.datesSummary)) {
+    mergedEdition.datesSummary = "Festival dates to be announced";
+  }
+  const theme = {
+    ...DEFAULT_ZEPHYR_2027_CONFIG.theme,
+    ...(partial.theme || {}),
+    relatedCategories: Array.isArray(partial.theme?.relatedCategories)
+      ? partial.theme.relatedCategories
+      : DEFAULT_ZEPHYR_2027_CONFIG.theme.relatedCategories,
+  };
+  const venue = {
+    ...DEFAULT_ZEPHYR_2027_CONFIG.venue,
+    ...(partial.venue || {}),
+  };
+  if (/\(\d{4} dates TBA\)/i.test(venue.hoursNote)) {
+    venue.hoursNote = "Festival desk hours will be announced closer to the event.";
+  }
 
   return {
-    edition: {
-      ...DEFAULT_ZEPHYR_2027_CONFIG.edition,
-      ...edition,
-    },
+    edition: mergedEdition,
     hero: {
       ...DEFAULT_ZEPHYR_2027_CONFIG.hero,
       ...(partial.hero || {}),
     },
     theme: {
-      ...DEFAULT_ZEPHYR_2027_CONFIG.theme,
-      ...(partial.theme || {}),
-      relatedCategories: Array.isArray(partial.theme?.relatedCategories)
-        ? partial.theme.relatedCategories
-        : DEFAULT_ZEPHYR_2027_CONFIG.theme.relatedCategories,
+      ...theme,
+      name: cleanThemeCopy(theme.name),
+      shortDescription: cleanThemeCopy(theme.shortDescription),
+      longDescription: cleanThemeCopy(theme.longDescription),
+      legacyReferenceNote: undefined,
     },
     countdown: {
       ...DEFAULT_ZEPHYR_2027_CONFIG.countdown,
@@ -68,6 +109,14 @@ export function mergeSiteConfig(partial?: Partial<SiteConfig> | null): SiteConfi
         ? partial.stats
         : DEFAULT_ZEPHYR_2027_CONFIG.stats
     ).map((stat) => {
+      if (stat.id === "prize-pool" && stat.confirmationStatus === "pending_2027") {
+        return {
+          ...stat,
+          label: "Prize Pool",
+          value: "To be announced",
+          helper: "Prize details will be announced soon.",
+        };
+      }
       if (stat.id === "events-count") {
         return { ...stat, value: "", helper: "Live published events" };
       }
@@ -80,10 +129,7 @@ export function mergeSiteConfig(partial?: Partial<SiteConfig> | null): SiteConfi
       ...DEFAULT_ZEPHYR_2027_CONFIG.institution,
       ...(partial.institution || {}),
     },
-    venue: {
-      ...DEFAULT_ZEPHYR_2027_CONFIG.venue,
-      ...(partial.venue || {}),
-    },
+    venue,
     socialLinks:
       Array.isArray(partial.socialLinks) && partial.socialLinks.length > 0
         ? partial.socialLinks
@@ -92,10 +138,14 @@ export function mergeSiteConfig(partial?: Partial<SiteConfig> | null): SiteConfi
       Array.isArray(partial.chapters) && partial.chapters.length > 0
         ? partial.chapters
         : DEFAULT_ZEPHYR_2027_CONFIG.chapters,
-    contacts:
+    contacts: (
       Array.isArray(partial.contacts) && partial.contacts.length > 0
         ? partial.contacts
-        : DEFAULT_ZEPHYR_2027_CONFIG.contacts,
+        : DEFAULT_ZEPHYR_2027_CONFIG.contacts
+    ).map((contact) => ({
+      ...contact,
+      availability: cleanContactAvailability(contact.availability),
+    })),
     sponsors:
       Array.isArray(partial.sponsors) && partial.sponsors.length > 0
         ? partial.sponsors
@@ -109,6 +159,12 @@ export function mergeSiteConfig(partial?: Partial<SiteConfig> | null): SiteConfi
         ? partial.sponsorInquiryNote
         : DEFAULT_ZEPHYR_2027_CONFIG.sponsorInquiryNote,
   };
+}
+
+function confirmedContactName(value?: string): string | undefined {
+  const name = typeof value === "string" ? value.trim() : "";
+  if (!name || /\bTBA\b|to be announced/i.test(name)) return undefined;
+  return name;
 }
 
 export function withFestivalTotals(
@@ -156,7 +212,10 @@ export function mergeChapterProfiles(
 
   for (const ch of chapters) {
     if (!ch || ch.published === false) continue;
-    map.set(ch.slug.toLowerCase(), ch);
+    map.set(ch.slug.toLowerCase(), {
+      ...ch,
+      contactName: confirmedContactName(ch.contactName),
+    });
   }
 
   for (const club of Array.isArray(liveClubs) ? liveClubs : []) {
@@ -174,7 +233,9 @@ export function mergeChapterProfiles(
         description: club.description || existing.description,
         institution: club.institution || existing.institution,
         socialLinks: club.socialLinks || existing.socialLinks,
-        contactName: club.contactName || existing.contactName,
+        contactName:
+          confirmedContactName(club.contactName) ||
+          confirmedContactName(existing.contactName),
         contactRole: club.contactRole || existing.contactRole,
         contactPhone: club.contactPhone || existing.contactPhone,
         contactEmail: club.contactEmail || existing.contactEmail,
@@ -195,7 +256,7 @@ export function mergeChapterProfiles(
           "Thakur College of Engineering and Technology, Mumbai",
         logoUrl: club.logoUrl,
         socialLinks: club.socialLinks,
-        contactName: club.contactName,
+        contactName: confirmedContactName(club.contactName),
         contactRole: club.contactRole,
         contactPhone: club.contactPhone,
         contactEmail: club.contactEmail,

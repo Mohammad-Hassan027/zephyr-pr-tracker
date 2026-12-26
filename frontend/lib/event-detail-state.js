@@ -118,7 +118,10 @@ function getEventDetailState({
     typeof event.venue === "string" && event.venue.trim(),
   );
   const cleanOpt = (v) => (typeof v === "string" && v.trim() ? v.trim() : null);
-  const prizeLabel = cleanOpt(event.prize);
+  const rawPrizeLabel = cleanOpt(event.prize);
+  const prizeLabel = rawPrizeLabel && /\bTBA\b/i.test(rawPrizeLabel)
+    ? "Prize details to be announced"
+    : rawPrizeLabel;
   const teamSizeLabel = cleanOpt(event.teamSize);
   const expectationsText = cleanOpt(event.expectations);
   const rulesText = cleanOpt(event.rules);

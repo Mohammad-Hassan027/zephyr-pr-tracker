@@ -188,11 +188,6 @@ export function ContactDirectoryClient({
                         <div className="space-y-2.5">
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <span className="pill-chip">{contact.teamOrCommittee}</span>
-                            {contact.confirmationStatus === "pending_2027" && (
-                              <span className="rounded border border-amber-300 bg-amber-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-900">
-                                Verify 2027
-                              </span>
-                            )}
                           </div>
 
                           <div>
@@ -220,11 +215,6 @@ export function ContactDirectoryClient({
                               <Phone size={13} aria-hidden="true" />
                               <span>{contact.phone}</span>
                             </a>
-                          ) : (
-                            <span className="inline-flex min-h-9 flex-1 items-center justify-center gap-1.5 rounded-lg border border-dashed border-zinc-300 bg-zinc-50 px-3 py-2 font-mono text-[11px] text-zinc-500">
-                              <Phone size={12} aria-hidden="true" />
-                              <span>Phone pending 2027</span>
-                            </span>
                           )}
 
                           {hasEmail && (
