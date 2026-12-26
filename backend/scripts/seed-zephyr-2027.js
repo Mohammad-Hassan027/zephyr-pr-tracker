@@ -429,40 +429,17 @@ export async function seedZephyr2027({
   }
 
   // 3. Seed Initial SiteConfig (only if not yet stored/published in DB)
-  const now = new Date();
   let existingSiteConfig = await SiteConfig.findOne({ key: "zephyr-active" });
   if (!existingSiteConfig) {
     await SiteConfig.create({
       key: "zephyr-active",
       published: siteConfig,
       draft: siteConfig,
-      publishedAt: now,
-      publishedBy: "seed-zephyr-2027",
-      updatedBy: "seed-zephyr-2027",
-      auditLog: [
-        {
-          action: "published",
-          editor: "seed-zephyr-2027",
-          editorRole: "system",
-          summary: "Initial Zephyr 2027 baseline configuration seeded into MongoDB",
-          timestamp: now,
-        },
-      ],
     });
     stats.siteConfig.created++;
   } else if (!existingSiteConfig.published) {
     existingSiteConfig.published = siteConfig;
     existingSiteConfig.draft = existingSiteConfig.draft || siteConfig;
-    existingSiteConfig.publishedAt = now;
-    existingSiteConfig.publishedBy = "seed-zephyr-2027";
-    existingSiteConfig.updatedBy = "seed-zephyr-2027";
-    existingSiteConfig.auditLog.push({
-      action: "published",
-      editor: "seed-zephyr-2027",
-      editorRole: "system",
-      summary: "Backfilled published Zephyr 2027 baseline configuration",
-      timestamp: now,
-    });
     await existingSiteConfig.save();
     stats.siteConfig.updated++;
   } else {

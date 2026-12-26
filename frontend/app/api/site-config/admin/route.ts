@@ -37,11 +37,6 @@ export async function GET() {
       draft: mergeSiteConfig(data?.draft || data?.published),
       hasCustomPublished: Boolean(data?.published),
       hasCustomDraft: Boolean(data?.draft),
-      publishedAt: data?.publishedAt || null,
-      publishedBy: data?.publishedBy || null,
-      updatedBy: data?.updatedBy || null,
-      updatedAt: data?.updatedAt || null,
-      auditLog: data?.auditLog || [],
       defaults: DEFAULT_ZEPHYR_2027_CONFIG,
     });
   } catch {

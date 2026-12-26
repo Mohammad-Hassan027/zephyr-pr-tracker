@@ -27,7 +27,6 @@ export async function getPublishedSiteConfig(): Promise<{
   config: SiteConfig;
   festivalTotals: FestivalTotals;
   source: "database" | "default";
-  publishedAt: string | null;
 }> {
   try {
     const res = await fetch(backendUrl("/site-config"), {
@@ -39,7 +38,6 @@ export async function getPublishedSiteConfig(): Promise<{
         config: withFestivalTotals(DEFAULT_ZEPHYR_2027_CONFIG, festivalTotals),
         festivalTotals,
         source: "default",
-        publishedAt: null,
       };
     }
     const payload = await res.json().catch(() => null);
@@ -50,7 +48,6 @@ export async function getPublishedSiteConfig(): Promise<{
         config: withFestivalTotals(DEFAULT_ZEPHYR_2027_CONFIG, festivalTotals),
         festivalTotals,
         source: "default",
-        publishedAt: null,
       };
     }
     const config = mergeSiteConfig(payload.config);
@@ -61,7 +58,6 @@ export async function getPublishedSiteConfig(): Promise<{
       config: withFestivalTotals(config, festivalTotals),
       festivalTotals,
       source: payload.source === "database" ? "database" : "default",
-      publishedAt: payload.publishedAt || null,
     };
   } catch {
     const festivalTotals = unavailableTotals(DEFAULT_ZEPHYR_2027_CONFIG.edition.year);
@@ -69,7 +65,6 @@ export async function getPublishedSiteConfig(): Promise<{
       config: withFestivalTotals(DEFAULT_ZEPHYR_2027_CONFIG, festivalTotals),
       festivalTotals,
       source: "default",
-      publishedAt: null,
     };
   }
 }

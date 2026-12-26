@@ -23,7 +23,6 @@ export async function GET() {
         source: "default",
         config: withFestivalTotals(DEFAULT_ZEPHYR_2027_CONFIG, festivalTotals),
         festivalTotals,
-        publishedAt: null,
       });
     }
     const payload = await res.json().catch(() => null);
@@ -38,7 +37,6 @@ export async function GET() {
       source: payload?.source || "default",
       config: withFestivalTotals(config, festivalTotals),
       festivalTotals,
-      publishedAt: payload?.publishedAt || null,
     });
   } catch {
     const festivalTotals: FestivalTotals = {
@@ -51,7 +49,6 @@ export async function GET() {
       source: "default",
       config: withFestivalTotals(DEFAULT_ZEPHYR_2027_CONFIG, festivalTotals),
       festivalTotals,
-      publishedAt: null,
     });
   }
 }
