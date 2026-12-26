@@ -207,7 +207,7 @@ export function ContactDirectoryClient({
                         </div>
 
                         <div className="mt-4 flex flex-wrap gap-2 border-t border-ink/10 pt-3">
-                          {hasPhone ? (
+                          {hasPhone && (
                             <a
                               href={`tel:${sanitizeTel(contact.phone)}`}
                               className="btn-primary flex-1 px-3 py-2 text-xs"
