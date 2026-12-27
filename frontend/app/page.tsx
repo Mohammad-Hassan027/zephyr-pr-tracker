@@ -116,12 +116,7 @@ export default async function HomePage() {
       liveClubSlugs.has(chapter.slug.toLowerCase()),
     ),
   );
-  const confirmed2027Sponsors = config.sponsors.filter(
-    (s) => s.visible && s.confirmationStatus === "confirmed_2027",
-  );
-  const historicalSponsorsCount = config.sponsors.filter(
-    (s) => s.visible && s.confirmationStatus === "historical_2026",
-  ).length;
+  const visibleSponsors = config.sponsors.filter((s) => s.visible);
 
   const eventOrgJsonLd = {
     "@context": "https://schema.org",
@@ -572,7 +567,7 @@ export default async function HomePage() {
           <div className="brutal-card flex flex-col justify-between bg-card p-6 lg:col-span-7">
             <div className="space-y-3">
               <div className="flex items-center justify-between gap-2">
-                <span className="pill-chip">Partners &amp; Backers</span>
+                <span className="pill-chip">Festival Partners</span>
                 <Link
                   href="/sponsors"
                   className="font-mono text-xs font-bold text-accent hover:underline"
@@ -581,13 +576,13 @@ export default async function HomePage() {
                 </Link>
               </div>
               <h2 className="font-display text-2xl font-extrabold uppercase tracking-tight text-ink">
-                {confirmed2027Sponsors.length > 0
-                  ? `${config.edition.year} Confirmed Sponsors`
+                {visibleSponsors.length > 0
+                  ? "Festival Partners"
                   : `${config.edition.year} Sponsorships Open`}
               </h2>
-              {confirmed2027Sponsors.length > 0 ? (
+              {visibleSponsors.length > 0 ? (
                 <div className="grid grid-cols-2 gap-3 pt-2 sm:grid-cols-3">
-                  {confirmed2027Sponsors.slice(0, 6).map((sponsor) => (
+                  {visibleSponsors.map((sponsor) => (
                     <div
                       key={sponsor.id}
                       className="flex min-h-16 items-center justify-center rounded-lg border border-ink/20 bg-canvas p-3 text-center"
@@ -609,28 +604,23 @@ export default async function HomePage() {
                 </div>
               ) : (
                 <p className="text-sm leading-relaxed text-zinc-600">
-                  {config.sponsorInquiryNote}{" "}
-                  {historicalSponsorsCount > 0 && (
-                    <span className="font-mono text-xs text-zinc-500">
-                      ({historicalSponsorsCount} past festival partners archived for reference.)
-                    </span>
-                  )}
+                  {config.sponsorInquiryNote || "Sponsorship details will be available soon."}
                 </p>
               )}
             </div>
 
             <div className="mt-5 flex flex-wrap gap-2.5 border-t border-ink/15 pt-4">
               <Link href="/sponsors" className="btn-secondary px-4 py-2 text-xs">
-                {confirmed2027Sponsors.length > 0
-                  ? "View All Sponsors"
-                  : "View Past Sponsors & Deck"}
+                View All Sponsors
               </Link>
-              <a
-                href={`mailto:${config.sponsorInquiryEmail}?subject=Zephyr%20${config.edition.year}%20Sponsorship%20Inquiry`}
-                className="btn-primary px-4 py-2 text-xs"
-              >
-                Partner With Zephyr {config.edition.year}
-              </a>
+              {config.sponsorInquiryEmail && (
+                <a
+                  href={`mailto:${config.sponsorInquiryEmail}?subject=Zephyr%20${config.edition.year}%20Sponsorship%20Inquiry`}
+                  className="btn-primary px-4 py-2 text-xs"
+                >
+                  Partner With Zephyr
+                </a>
+              )}
             </div>
           </div>
 

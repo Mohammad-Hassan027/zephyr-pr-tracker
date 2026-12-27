@@ -146,10 +146,9 @@ export function mergeSiteConfig(partial?: Partial<SiteConfig> | null): SiteConfi
       ...contact,
       availability: cleanContactAvailability(contact.availability),
     })),
-    sponsors:
-      Array.isArray(partial.sponsors) && partial.sponsors.length > 0
-        ? partial.sponsors
-        : DEFAULT_ZEPHYR_2027_CONFIG.sponsors,
+    sponsors: Array.isArray(partial.sponsors)
+      ? partial.sponsors
+      : DEFAULT_ZEPHYR_2027_CONFIG.sponsors,
     sponsorInquiryEmail:
       typeof partial.sponsorInquiryEmail === "string"
         ? partial.sponsorInquiryEmail

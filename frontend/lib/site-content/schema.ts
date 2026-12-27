@@ -173,6 +173,7 @@ export type ContactRecord = {
 };
 
 export type SponsorTier =
+  | "partner"
   | "title"
   | "powered_by"
   | "associate"

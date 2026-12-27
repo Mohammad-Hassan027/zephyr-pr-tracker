@@ -500,6 +500,7 @@ export function FestivalContentPanel() {
                   }}
                   className="field-input text-xs"
                 >
+                  <option value="partner">Festival Partner</option>
                   <option value="title">Title</option>
                   <option value="powered_by">Powered By</option>
                   <option value="associate">Associate</option>

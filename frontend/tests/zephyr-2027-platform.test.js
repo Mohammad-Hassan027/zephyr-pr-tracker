@@ -87,12 +87,18 @@ async function runTests() {
     "Events directory supports Hybrid delivery format",
   );
 
-  // 3. Year-aware 2027 config & sponsor separation
+  // 3. Year-aware config & current partner defaults
   console.log("\n[Test 3] 2027 SiteConfig schema & non-stale defaults");
   const configSrc = fs.readFileSync(
     path.join(rootDir, "lib/site-content/zephyr-2027.ts"),
     "utf8",
   );
+  const sponsorSeed = JSON.parse(
+    fs.readFileSync(
+      path.join(rootDir, "../backend/data/zephyr-2027-seed-data.json"),
+      "utf8",
+    ),
+  ).siteConfig.sponsors;
   check(
     configSrc.includes("year: 2027") &&
       configSrc.includes('editionNumber: "22nd"') &&
@@ -100,11 +106,17 @@ async function runTests() {
     "Edition config defaults to 2027 (22nd edition, 2004–2027)",
   );
   check(
-    configSrc.includes('confirmationStatus: "historical_2026"') &&
-      configSrc.includes("Indian Bank") &&
-      configSrc.includes("Lenovo") &&
-      configSrc.includes("CADD Centre"),
-    "2026 sponsors are cleanly flagged as historical_2026 migration records",
+    configSrc.includes("sponsors: [],") &&
+      configSrc.includes('sponsorInquiryEmail: "",') &&
+      sponsorSeed.length === 10 &&
+      sponsorSeed.every(
+        (sponsor) =>
+          sponsor.tier === "partner" &&
+          sponsor.editionYear === 2027 &&
+          sponsor.confirmationStatus === "confirmed_2027" &&
+          !sponsor.categoryLabel.includes("2026 Reference"),
+      ),
+    "Sponsor records come from the current backend seed, not frontend defaults",
   );
   check(
     configSrc.includes("Thakur College of Engineering & Technology") &&
