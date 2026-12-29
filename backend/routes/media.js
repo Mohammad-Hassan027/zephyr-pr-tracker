@@ -8,6 +8,7 @@ const router = Router();
 const UPLOAD_FOLDERS = {
   "event-banner": "zephyr/events/banners",
   "sponsor-logo": "zephyr/sponsors/logos",
+  "club-logo": "zephyr/clubs/logos",
 };
 
 router.post("/sign", authenticate, (req, res, next) => {

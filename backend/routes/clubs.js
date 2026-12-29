@@ -239,6 +239,71 @@ router.get("/me", requireClub, async (req, res, next) => {
   }
 });
 
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function normalizeOptionalString(value, maxLength, fieldLabel) {
+  const trimmed = String(value ?? "").trim();
+  if (trimmed.length > maxLength) {
+    throw new BadRequestError(`${fieldLabel} must be ${maxLength} characters or fewer`);
+  }
+  return trimmed;
+}
+
+function normalizeOptionalUrl(value, fieldLabel) {
+  const trimmed = String(value ?? "").trim();
+  if (!trimmed) return "";
+  if (trimmed.length > 500) {
+    throw new BadRequestError(`${fieldLabel} must be 500 characters or fewer`);
+  }
+  let parsed;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new BadRequestError(`${fieldLabel} must be a valid http:// or https:// URL`);
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new BadRequestError(`${fieldLabel} must use http:// or https://`);
+  }
+  return parsed.toString();
+}
+
+function normalizeOptionalEmail(value, fieldLabel) {
+  const trimmed = String(value ?? "").trim();
+  if (!trimmed) return "";
+  if (trimmed.length > 254 || !EMAIL_PATTERN.test(trimmed)) {
+    throw new BadRequestError(`${fieldLabel} must be a valid email address`);
+  }
+  return trimmed;
+}
+
+function serializeClubProfile(club) {
+  return {
+    _id: club._id,
+    name: club.name,
+    slug: club.slug,
+    email: club.email,
+    status: club.status,
+    shortName: club.shortName || "",
+    logoUrl: club.logoUrl || "",
+    description: club.description || "",
+    category: club.category || "",
+    institution: club.institution || "",
+    socialLinks: {
+      instagram: club.socialLinks?.instagram || "",
+      linkedin: club.socialLinks?.linkedin || "",
+      website: club.socialLinks?.website || "",
+    },
+    contactName: club.contactName || "",
+    contactRole: club.contactRole || "",
+    contactPhone: club.contactPhone || "",
+    contactEmail: club.contactEmail || "",
+    registrationRules: club.registrationRules || "",
+    published: club.published !== false,
+    updatedAt: club.updatedAt,
+    createdAt: club.createdAt,
+  };
+}
+
 // PATCH /api/clubs/me
 router.patch("/me", requireClub, async (req, res, next) => {
   try {
@@ -262,25 +327,62 @@ router.patch("/me", requireClub, async (req, res, next) => {
     const club = await Club.findById(req.auth.clubId);
     if (!club) throw new NotFoundError("Club not found");
 
-    if (name) club.name = name;
-    if (shortName !== undefined) club.shortName = String(shortName).trim();
-    if (logoUrl !== undefined) club.logoUrl = String(logoUrl).trim();
-    if (description !== undefined) club.description = String(description).trim();
-    if (category !== undefined) club.category = String(category).trim();
-    if (institution !== undefined) club.institution = String(institution).trim();
+    if (name !== undefined) {
+      const normalizedName = normalizeOptionalString(name, 160, "Club name");
+      if (!normalizedName) {
+        throw new BadRequestError("Club name cannot be empty");
+      }
+      club.name = normalizedName;
+    }
+    if (shortName !== undefined) {
+      club.shortName = normalizeOptionalString(shortName, 40, "Short name");
+    }
+    if (logoUrl !== undefined) {
+      club.logoUrl = normalizeOptionalUrl(logoUrl, "Logo URL");
+    }
+    if (description !== undefined) {
+      club.description = normalizeOptionalString(description, 2000, "Description");
+    }
+    if (category !== undefined) {
+      club.category = normalizeOptionalString(category, 80, "Category");
+    }
+    if (institution !== undefined) {
+      club.institution = normalizeOptionalString(institution, 200, "Institution");
+    }
     if (socialLinks && typeof socialLinks === "object") {
       club.socialLinks = {
-        instagram: String(socialLinks.instagram ?? club.socialLinks?.instagram ?? "").trim(),
-        linkedin: String(socialLinks.linkedin ?? club.socialLinks?.linkedin ?? "").trim(),
-        website: String(socialLinks.website ?? club.socialLinks?.website ?? "").trim(),
+        instagram:
+          socialLinks.instagram !== undefined
+            ? normalizeOptionalUrl(socialLinks.instagram, "Instagram URL")
+            : club.socialLinks?.instagram || "",
+        linkedin:
+          socialLinks.linkedin !== undefined
+            ? normalizeOptionalUrl(socialLinks.linkedin, "LinkedIn URL")
+            : club.socialLinks?.linkedin || "",
+        website:
+          socialLinks.website !== undefined
+            ? normalizeOptionalUrl(socialLinks.website, "Website URL")
+            : club.socialLinks?.website || "",
       };
     }
-    if (contactName !== undefined) club.contactName = String(contactName).trim();
-    if (contactRole !== undefined) club.contactRole = String(contactRole).trim();
-    if (contactPhone !== undefined) club.contactPhone = String(contactPhone).trim();
-    if (contactEmail !== undefined) club.contactEmail = String(contactEmail).trim();
+    if (contactName !== undefined) {
+      club.contactName = normalizeOptionalString(contactName, 120, "Coordinator name");
+    }
+    if (contactRole !== undefined) {
+      club.contactRole = normalizeOptionalString(contactRole, 120, "Coordinator role");
+    }
+    if (contactPhone !== undefined) {
+      club.contactPhone = normalizeOptionalString(contactPhone, 40, "Contact phone");
+    }
+    if (contactEmail !== undefined) {
+      club.contactEmail = normalizeOptionalEmail(contactEmail, "Contact email");
+    }
     if (registrationRules !== undefined) {
-      club.registrationRules = String(registrationRules).trim();
+      club.registrationRules = normalizeOptionalString(
+        registrationRules,
+        2000,
+        "Participation guidelines",
+      );
     }
     if (published !== undefined) club.published = Boolean(published);
 
@@ -293,7 +395,11 @@ router.patch("/me", requireClub, async (req, res, next) => {
       club.tokenVersion = (club.tokenVersion || 1) + 1;
     }
     await club.save();
-    res.json({ ok: true, message: "Profile updated successfully" });
+    res.json({
+      ok: true,
+      message: "Profile updated successfully",
+      club: serializeClubProfile(club),
+    });
   } catch (err) {
     next(err);
   }
@@ -323,12 +429,14 @@ router.get("/", async (_req, res, next) => {
 router.get("/public/:slug", async (req, res, next) => {
   try {
     const slug = String(req.params.slug).trim().toLowerCase();
+    if (!slug || slug === "t" || /^presentation-/i.test(slug)) {
+      throw new NotFoundError("Club not found");
+    }
     const club = await Club.findOne({
       slug,
       status: "approved",
       published: { $ne: false },
       archived: { $ne: true },
-      slug: { $ne: "t", $not: /^presentation-/i },
     }).select(PUBLIC_CLUB_PROJECTION);
     if (!club) throw new NotFoundError("Club not found");
     res.json(club);
