@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Settings, Download, Ticket } from "@/lib/icons";
+import { Building2, Settings, Download, Ticket } from "@/lib/icons";
 import type { ClubInfo } from "./admin-dashboard.types";
 import type { AdminTabKey } from "./AdminTabBar";
 
@@ -109,6 +109,14 @@ export function AdminStatsPanel({
               Export
             </button>
           )}
+          <Link
+            href="/admin/profile"
+            className="btn-secondary px-3 py-2 text-xs"
+            title="Edit Public Club Profile"
+          >
+            <Building2 size={13} className="shrink-0" aria-hidden="true" />
+            Profile
+          </Link>
           <button
             type="button"
             onClick={onOpenSettings}

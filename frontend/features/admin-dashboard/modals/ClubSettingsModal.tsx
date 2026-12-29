@@ -1,6 +1,7 @@
 "use client";
 
-import { Settings } from "@/lib/icons";
+import Link from "next/link";
+import { ArrowRight, Settings } from "@/lib/icons";
 import { AdminModalFrame } from "./AdminModalFrame";
 
 export type SettingsFormState = {
@@ -106,6 +107,20 @@ export function ClubSettingsModal({
             {settingsMsg.text}
           </div>
         )}
+
+        <div className="flex items-center justify-between gap-2 rounded-lg border border-zinc-200 bg-sand/40 px-3 py-2.5 text-xs">
+          <span className="text-zinc-600">
+            Update logo, description, contacts, and socials:
+          </span>
+          <Link
+            href="/admin/profile"
+            onClick={onClose}
+            className="inline-flex shrink-0 items-center gap-1 font-semibold text-accent hover:underline"
+          >
+            <span>Club Profile</span>
+            <ArrowRight size={12} aria-hidden="true" />
+          </Link>
+        </div>
 
         <div className="flex flex-col-reverse gap-2 border-t border-zinc-100 pt-2 min-[400px]:flex-row min-[400px]:justify-end">
           <button

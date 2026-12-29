@@ -1,4 +1,9 @@
 import type { EventItem, PublicClub } from "@/lib/api/types";
+import {
+  mergeSocialLinks,
+  normalizeSafeExternalUrl,
+  resolveChapterCategory,
+} from "@/lib/club-profile";
 import type { FestivalTotals, SiteConfig, ChapterProfile } from "./schema";
 import { DEFAULT_ZEPHYR_2027_CONFIG } from "./zephyr-2027";
 import {
@@ -228,10 +233,13 @@ export function mergeChapterProfiles(
         ...existing,
         name: club.name || existing.name,
         shortName: club.shortName || existing.shortName,
-        logoUrl: club.logoUrl || existing.logoUrl,
+        category: club.category
+          ? resolveChapterCategory(club.category, existing.category)
+          : existing.category,
+        logoUrl: normalizeSafeExternalUrl(club.logoUrl) || normalizeSafeExternalUrl(existing.logoUrl) || undefined,
         description: club.description || existing.description,
         institution: club.institution || existing.institution,
-        socialLinks: club.socialLinks || existing.socialLinks,
+        socialLinks: mergeSocialLinks(club.socialLinks, existing.socialLinks),
         contactName:
           confirmedContactName(club.contactName) ||
           confirmedContactName(existing.contactName),
@@ -246,15 +254,15 @@ export function mergeChapterProfiles(
         slug: club.slug,
         shortName: club.shortName || club.name.slice(0, 14),
         name: club.name,
-        category: "Computing & Security",
+        category: resolveChapterCategory(club.category, "Computing & Security"),
         description:
           club.description ||
           "Approved Zephyr chapter accepting registrations on the platform.",
         institution:
           club.institution ||
           "Thakur College of Engineering and Technology, Mumbai",
-        logoUrl: club.logoUrl,
-        socialLinks: club.socialLinks,
+        logoUrl: normalizeSafeExternalUrl(club.logoUrl) || undefined,
+        socialLinks: mergeSocialLinks(club.socialLinks, undefined),
         contactName: confirmedContactName(club.contactName),
         contactRole: club.contactRole,
         contactPhone: club.contactPhone,

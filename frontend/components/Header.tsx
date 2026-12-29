@@ -73,6 +73,7 @@ export default function Header({
         { href: "/dashboard", label: "Participation" },
         { href: "/dashboard/leaderboard", label: "Leaderboard" },
         { href: "/admin", label: "Admin" },
+        { href: "/admin/profile", label: "Profile" },
         { href: "/admin/check-in", label: "Check-in" },
         { href: "/admin/audit", label: "Audit" },
       ]
@@ -117,6 +118,7 @@ export default function Header({
     { title: "My Registrations & Entry Pass", href: "/my-registrations", category: "Student" },
     { title: "Club Admin Sign In", href: "/login", category: "Organizer" },
     { title: "Organizer Dashboard & CMS", href: "/admin", category: "Organizer" },
+    { title: "Edit Public Club Profile", href: "/admin/profile", category: "Organizer" },
     { title: "Register New Club / Chapter", href: "/signup", category: "Organizer" },
     { title: "PR Member Portal Login", href: "/pr", category: "PR Portal" },
     { title: "Platform Super Admin", href: "/platform/clubs", category: "Platform" },

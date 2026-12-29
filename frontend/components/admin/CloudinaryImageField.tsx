@@ -2,7 +2,7 @@
 
 import { useId, useRef, useState } from "react";
 
-type ImageAssetType = "event-banner" | "sponsor-logo";
+type ImageAssetType = "event-banner" | "sponsor-logo" | "club-logo";
 
 interface CloudinaryImageFieldProps {
   assetType: ImageAssetType;
