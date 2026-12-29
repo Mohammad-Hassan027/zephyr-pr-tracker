@@ -69,6 +69,9 @@ export function EditEventModal({
         onSubmit={handleSubmit}
         className="space-y-4"
       >
+        <p className="rounded-lg border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 text-xs leading-relaxed text-zinc-700">
+          Update the event details and review the preview before saving changes.
+        </p>
         <EventFormBody
           form={editEventForm}
           onChange={onEditEventFormChange}
@@ -87,7 +90,7 @@ export function EditEventModal({
             {errorMsg}
           </div>
         )}
-        <div className="flex flex-col-reverse gap-2 border-t border-zinc-100 pt-3 min-[400px]:flex-row min-[400px]:justify-end">
+        <div className="sticky bottom-0 z-10 -mx-4 -mb-4 flex flex-col-reverse gap-2 border-t border-zinc-200 bg-card/95 px-4 py-3 backdrop-blur min-[400px]:flex-row min-[400px]:justify-end sm:-mx-6 sm:-mb-6 sm:px-6">
           <button
             type="button"
             onClick={onClose}

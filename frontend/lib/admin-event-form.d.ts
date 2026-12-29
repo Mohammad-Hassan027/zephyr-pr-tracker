@@ -7,9 +7,11 @@ export type EventFormStatus = "draft" | "open" | "closed" | "completed";
 
 export type EventFormState = {
   name: string;
+  shortTitle: string;
   slug: string;
   description: string;
   venue: string;
+  mapLink: string;
   fee: string;
   date: string;
   time: string;
@@ -23,6 +25,14 @@ export type EventFormState = {
   eventType: string;
   category: string;
   format: string;
+  chapters: string;
+  eligibility: string;
+  requiredMaterials: string;
+  rulesUrl: string;
+  bannerUrl: string;
+  bannerAlt: string;
+  featured: boolean;
+  editionYear: string;
   prize: string;
   teamSize: string;
   expectations: string;
@@ -39,10 +49,18 @@ export type EventFormInput = Partial<EventFormState> & {
 
 export type EventFormPayload = Omit<
   EventFormState,
-  "time" | "registrationOpensAtTime" | "registrationDeadlineTime" | "fee" | "capacity"
+  | "time"
+  | "registrationOpensAtTime"
+  | "registrationDeadlineTime"
+  | "fee"
+  | "capacity"
+  | "chapters"
+  | "editionYear"
 > & {
   fee: number;
   capacity: number | null;
+  chapters: string[];
+  editionYear: number;
   date: string | null;
   registrationOpensAt: string | null;
   registrationDeadline: string | null;
@@ -50,7 +68,13 @@ export type EventFormPayload = Omit<
 
 export type EventFormEvent = Omit<
   Partial<EventFormState>,
-  "fee" | "capacity" | "date" | "registrationOpensAt" | "registrationDeadline"
+  | "fee"
+  | "capacity"
+  | "date"
+  | "registrationOpensAt"
+  | "registrationDeadline"
+  | "chapters"
+  | "editionYear"
 > & {
   _id?: string;
   fee?: number | null;
@@ -58,6 +82,8 @@ export type EventFormEvent = Omit<
   date?: string | Date | null;
   registrationOpensAt?: string | Date | null;
   registrationDeadline?: string | Date | null;
+  chapters?: string[] | string;
+  editionYear?: number | string;
 };
 
 export type EventFormValidationOptions<

@@ -125,9 +125,11 @@ function combineDateAndTime(dateStr, timeStr = "") {
 function createEmptyEventForm(status = "open") {
   return {
     name: "",
+    shortTitle: "",
     slug: "",
     description: "",
     venue: "",
+    mapLink: "",
     fee: "",
     date: "",
     time: "",
@@ -141,6 +143,14 @@ function createEmptyEventForm(status = "open") {
     eventType: "",
     category: "",
     format: "",
+    chapters: "",
+    eligibility: "",
+    requiredMaterials: "",
+    rulesUrl: "",
+    bannerUrl: "",
+    bannerAlt: "",
+    featured: false,
+    editionYear: "2027",
     prize: "",
     teamSize: "",
     expectations: "",
@@ -158,9 +168,11 @@ function eventToFormState(event = {}) {
   return {
     ...form,
     name: String(event.name ?? ""),
+    shortTitle: String(event.shortTitle ?? ""),
     slug: String(event.slug ?? ""),
     description: String(event.description ?? ""),
     venue: String(event.venue ?? ""),
+    mapLink: String(event.mapLink ?? ""),
     fee:
       event.fee === null || event.fee === undefined ? "0" : String(event.fee),
     date: eventDate.date,
@@ -177,6 +189,16 @@ function eventToFormState(event = {}) {
     eventType: String(event.eventType ?? ""),
     category: String(event.category ?? ""),
     format: String(event.format ?? ""),
+    chapters: Array.isArray(event.chapters)
+      ? event.chapters.join(", ")
+      : String(event.chapters ?? ""),
+    eligibility: String(event.eligibility ?? ""),
+    requiredMaterials: String(event.requiredMaterials ?? ""),
+    rulesUrl: String(event.rulesUrl ?? ""),
+    bannerUrl: String(event.bannerUrl ?? ""),
+    bannerAlt: String(event.bannerAlt ?? ""),
+    featured: Boolean(event.featured),
+    editionYear: String(event.editionYear ?? 2027),
     prize: String(event.prize ?? ""),
     teamSize: String(event.teamSize ?? ""),
     expectations: String(event.expectations ?? ""),
@@ -189,9 +211,11 @@ function eventToFormState(event = {}) {
 function formStateToPayload(form) {
   return {
     name: String(form.name ?? "").trim(),
+    shortTitle: String(form.shortTitle ?? "").trim(),
     slug: String(form.slug ?? "").trim(),
     description: String(form.description ?? ""),
     venue: String(form.venue ?? ""),
+    mapLink: String(form.mapLink ?? "").trim(),
     fee: form.fee === "" ? 0 : Number(form.fee),
     date: combineDateAndTime(form.date, form.time) || null,
     registrationOpensAt:
@@ -210,6 +234,21 @@ function formStateToPayload(form) {
     eventType: String(form.eventType ?? ""),
     category: String(form.category ?? ""),
     format: String(form.format ?? ""),
+    chapters: String(form.chapters ?? "")
+      .split(/[\n,]/)
+      .map((chapter) => chapter.trim())
+      .filter(Boolean),
+    eligibility: String(form.eligibility ?? ""),
+    requiredMaterials: String(form.requiredMaterials ?? ""),
+    rulesUrl: String(form.rulesUrl ?? "").trim(),
+    bannerUrl: String(form.bannerUrl ?? "").trim(),
+    bannerAlt: String(form.bannerAlt ?? "").trim(),
+    featured: Boolean(form.featured),
+    editionYear:
+      String(form.editionYear ?? "").trim() !== "" &&
+      Number.isFinite(Number(form.editionYear))
+      ? Number(form.editionYear)
+      : 2027,
     prize: String(form.prize ?? ""),
     teamSize: String(form.teamSize ?? ""),
     expectations: String(form.expectations ?? ""),

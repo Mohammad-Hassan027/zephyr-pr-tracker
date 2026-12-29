@@ -12,6 +12,7 @@ import {
   validateEventFormInput,
 } from "@/lib/admin-event-form";
 import type { EventFormState, EventFormStatus } from "@/lib/admin-event-form";
+import { CloudinaryImageField } from "@/components/admin/CloudinaryImageField";
 import type { ClubInfo, EventItem } from "../admin-dashboard.types";
 import { EventCard } from "../../events-directory/EventCard";
 
@@ -43,15 +44,40 @@ const SECTIONS: {
   {
     id: "essentials",
     label: "Essentials & Schedule",
-    fields: ["name", "slug", "date", "registrationOpensAt", "registrationDeadline"],
+    fields: [
+      "name",
+      "shortTitle",
+      "slug",
+      "date",
+      "registrationOpensAt",
+      "registrationDeadline",
+      "editionYear",
+    ],
   },
   {
     id: "discovery",
     label: "Discovery & Format",
-    fields: ["eventType", "category", "format"],
+    fields: [
+      "eventType",
+      "category",
+      "format",
+      "mapLink",
+      "chapters",
+      "featured",
+    ],
   },
   { id: "pricing", label: "Pricing & Capacity", fields: ["fee", "capacity"] },
-  { id: "details", label: "Details & Rewards", fields: [] },
+  {
+    id: "details",
+    label: "Details & Rewards",
+    fields: [
+      "bannerUrl",
+      "bannerAlt",
+      "eligibility",
+      "requiredMaterials",
+      "rulesUrl",
+    ],
+  },
   { id: "preview", label: "Preview", fields: [] },
 ];
 
@@ -71,6 +97,9 @@ export function EventFormBody({
   const [slugManuallyEdited, setSlugManuallyEdited] = useState(false);
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const idPrefix = `event-${mode}`;
+  const activeSectionIndex = SECTIONS.findIndex(
+    (section) => section.id === activeSection,
+  );
   const validation = validateEventFormInput(
     { ...form, status: validationStatus ?? form.status },
     {
@@ -108,7 +137,7 @@ export function EventFormBody({
   function renderField(
     field: EventFormField,
     label: string,
-    type: "text" | "number" | "date" | "time" = "text",
+    type: "text" | "number" | "date" | "time" | "url" = "text",
     options: { required?: boolean; min?: number; placeholder?: string } = {},
   ) {
     const id = `${idPrefix}-${field}`;
@@ -117,7 +146,7 @@ export function EventFormBody({
       <div>
         <label
           htmlFor={id}
-          className="mb-1 block font-mono text-[10px] uppercase text-zinc-500"
+          className="mb-1 block text-xs font-semibold text-zinc-700"
         >
           {label}
           {options.required ? " *" : ""}
@@ -153,7 +182,7 @@ export function EventFormBody({
       <div>
         <label
           htmlFor={id}
-          className="mb-1 block font-mono text-[10px] uppercase text-zinc-500"
+          className="mb-1 block text-xs font-semibold text-zinc-700"
         >
           {label}
         </label>
@@ -193,7 +222,7 @@ export function EventFormBody({
       <div
         role="tablist"
         aria-label="Event form sections"
-        className="flex gap-1 overflow-x-auto border-b border-zinc-200 pb-2"
+        className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5"
       >
         {SECTIONS.map((section, index) => {
           const errorCount = sectionErrorCount(section.id);
@@ -212,13 +241,19 @@ export function EventFormBody({
               tabIndex={selected ? 0 : -1}
               onClick={() => setActiveSection(section.id)}
               onKeyDown={(event) => handleTabKeyDown(event, index)}
-              className={`shrink-0 rounded px-2.5 py-2 text-left text-[11px] font-medium focus:outline-none focus:ring-2 focus:ring-brand-500/30 ${selected ? "border-b-2 border-brand-600 text-brand-800" : "text-zinc-600 hover:bg-zinc-100"}`}
+              className={`flex min-w-0 items-center gap-2 rounded-lg border px-2.5 py-2.5 text-left text-xs font-medium transition focus:outline-none focus:ring-2 focus:ring-brand-500/30 ${selected ? "border-brand-300 bg-brand-50 text-brand-900 shadow-sm" : "border-zinc-200 bg-white text-zinc-600 hover:border-zinc-300 hover:bg-zinc-50"}`}
             >
-              <span>{section.label}</span>
+              <span
+                className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full font-mono text-[10px] font-bold ${selected ? "bg-brand-600 text-white" : "bg-zinc-100 text-zinc-500"}`}
+                aria-hidden="true"
+              >
+                {String(index + 1).padStart(2, "0")}
+              </span>
+              <span className="min-w-0 flex-1 leading-tight">{section.label}</span>
               {errorCount > 0 && (
                 <span
                   aria-label={`${errorCount} validation errors`}
-                  className="ml-1.5 rounded-full bg-rose-100 px-1.5 py-0.5 font-mono text-[10px] text-rose-700"
+                  className="shrink-0 rounded-full bg-rose-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-rose-700"
                 >
                   {errorCount}
                 </span>
@@ -255,7 +290,7 @@ export function EventFormBody({
           <div>
             <label
               htmlFor={`${idPrefix}-name`}
-              className="mb-1 block font-mono text-[10px] uppercase text-zinc-500"
+              className="mb-1 block text-xs font-semibold text-zinc-700"
             >
               Event Title *
             </label>
@@ -294,7 +329,7 @@ export function EventFormBody({
             <div>
               <label
                 htmlFor={`${idPrefix}-slug`}
-                className="mb-1 block font-mono text-[10px] uppercase text-zinc-500"
+                className="mb-1 block text-xs font-semibold text-zinc-700"
               >
                 URL Slug *
               </label>
@@ -333,7 +368,7 @@ export function EventFormBody({
             </div>
           ) : (
             <div>
-              <span className="mb-1 block font-mono text-[10px] uppercase text-zinc-500">
+              <span className="mb-1 block text-xs font-semibold text-zinc-700">
                 URL Slug
               </span>
               <span className="inline-flex min-h-10 items-center rounded border border-zinc-200 bg-zinc-50 px-3 font-mono text-xs text-zinc-700">
@@ -348,11 +383,20 @@ export function EventFormBody({
           )}
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
+          {renderField("shortTitle", "Short title (optional)", "text", {
+            placeholder: "Shorter title for event cards",
+          })}
+          {renderField("editionYear", "Edition year", "number", {
+            min: 2000,
+            placeholder: "2027",
+          })}
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
           {mode === "edit" && (
             <div>
               <label
                 htmlFor={`${idPrefix}-status`}
-                className="mb-1 block font-mono text-[10px] uppercase text-zinc-500"
+                className="mb-1 block text-xs font-semibold text-zinc-700"
               >
                 Status
               </label>
@@ -405,7 +449,7 @@ export function EventFormBody({
           <div>
             <label
               htmlFor={`${idPrefix}-eventType`}
-              className="mb-1 block font-mono text-[10px] uppercase text-zinc-500"
+              className="mb-1 block text-xs font-semibold text-zinc-700"
             >
               Event Type
             </label>
@@ -426,7 +470,7 @@ export function EventFormBody({
           <div>
             <label
               htmlFor={`${idPrefix}-category`}
-              className="mb-1 block font-mono text-[10px] uppercase text-zinc-500"
+              className="mb-1 block text-xs font-semibold text-zinc-700"
             >
               Category
             </label>
@@ -446,7 +490,7 @@ export function EventFormBody({
           </div>
         </div>
         <fieldset>
-          <legend className="mb-1 block font-mono text-[10px] uppercase text-zinc-500">
+          <legend className="mb-1 block text-xs font-semibold text-zinc-700">
             Format
           </legend>
           <div
@@ -482,6 +526,31 @@ export function EventFormBody({
                 : "e.g. Main auditorium",
           },
         )}
+        <div className="grid gap-3 sm:grid-cols-2">
+          {renderField("mapLink", "Venue map URL (optional)", "url", {
+            placeholder: "https://maps.google.com/…",
+          })}
+          {renderField("chapters", "Host chapters (comma-separated)", "text", {
+            placeholder: "CSI, ACM",
+          })}
+        </div>
+        <p className="-mt-2 text-[11px] text-zinc-500">
+          Host chapter names are split on commas or new lines.
+        </p>
+        <div className="rounded-lg border border-zinc-200 bg-zinc-50/70 px-3 py-2.5">
+          <label className="flex min-h-10 cursor-pointer items-center gap-2 text-xs font-medium text-zinc-700">
+            <input
+              type="checkbox"
+              checked={form.featured}
+              onChange={(event) => update("featured", event.target.checked)}
+              className="h-4 w-4 accent-brand-600"
+            />
+            Feature this event in discovery
+          </label>
+          <p className="ml-6 text-[11px] text-zinc-500">
+            Featured events receive a boost in the recommended event list.
+          </p>
+        </div>
       </section>
 
       <section
@@ -529,8 +598,50 @@ export function EventFormBody({
         role="tabpanel"
         aria-labelledby={`${idPrefix}-tab-details`}
         hidden={activeSection !== "details"}
-        className="grid gap-3 sm:grid-cols-2"
+        className={
+          activeSection === "details" ? "grid gap-3 sm:grid-cols-2" : "hidden"
+        }
       >
+        <div className="space-y-3 rounded-xl border border-zinc-200 bg-zinc-50/70 p-3 sm:col-span-2 sm:p-4">
+          <div>
+            <h3 className="text-xs font-semibold text-zinc-800">Event banner</h3>
+            <p className="mt-1 text-[11px] leading-relaxed text-zinc-500">
+              Upload a banner or paste an image URL. The banner appears at the
+              top of the public event page.
+            </p>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <CloudinaryImageField
+              assetType="event-banner"
+              label="Banner image"
+              value={form.bannerUrl}
+              onChange={(value) => update("bannerUrl", value)}
+              placeholder="Paste an image URL"
+            />
+            {renderField("bannerAlt", "Banner alt text", "text", {
+              placeholder: "Describe the image for screen readers",
+            })}
+          </div>
+          {form.bannerUrl.trim() && (
+            <div className="overflow-hidden rounded-lg border border-zinc-200 bg-white p-2">
+              <span className="mb-2 block font-mono text-[10px] font-semibold uppercase text-zinc-500">
+                Banner preview
+              </span>
+              <img
+                src={form.bannerUrl}
+                alt={form.bannerAlt || `${form.name || "Event"} banner preview`}
+                className="max-h-52 w-full rounded object-contain"
+              />
+            </div>
+          )}
+        </div>
+        <div className="grid gap-3 sm:col-span-2 sm:grid-cols-2">
+          {renderTextarea("eligibility", "Eligibility", 2)}
+          {renderTextarea("requiredMaterials", "Required Materials", 2)}
+          {renderField("rulesUrl", "Rules document URL (optional)", "url", {
+            placeholder: "https://example.com/event-rules.pdf",
+          })}
+        </div>
         {renderTextarea("description", "Description", 3)}
         {renderTextarea("prize", "Prize / Rewards", 2)}
         {renderTextarea("teamSize", "Team Size", 2)}
@@ -553,6 +664,39 @@ export function EventFormBody({
           previewFields={previewFields}
         />
       </section>
+
+      <div className="flex items-center justify-between gap-3 border-t border-zinc-200 pt-3">
+        <button
+          type="button"
+          disabled={activeSectionIndex <= 0}
+          onClick={() => {
+            const previousSection = SECTIONS[activeSectionIndex - 1];
+            if (previousSection) setActiveSection(previousSection.id);
+          }}
+          className="btn-secondary px-3 py-1.5 text-xs disabled:opacity-40"
+        >
+          Previous
+        </button>
+        <span className="font-mono text-[11px] font-medium text-zinc-500">
+          Step {activeSectionIndex + 1} of {SECTIONS.length}
+        </span>
+        {activeSectionIndex < SECTIONS.length - 1 ? (
+          <button
+            type="button"
+            onClick={() => {
+              const nextSection = SECTIONS[activeSectionIndex + 1];
+              if (nextSection) setActiveSection(nextSection.id);
+            }}
+            className="btn-primary px-3.5 py-1.5 text-xs"
+          >
+            Next
+          </button>
+        ) : (
+          <span className="text-right text-[11px] font-medium text-emerald-700">
+            Preview ready
+          </span>
+        )}
+      </div>
     </div>
   );
 }

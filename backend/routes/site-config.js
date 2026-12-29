@@ -78,7 +78,7 @@ router.put("/", requirePlatformAdmin, async (req, res, next) => {
       {
         $set: updateDoc,
       },
-      { upsert: true, new: true, setDefaultsOnInsert: true },
+      { upsert: true, returnDocument: "after", setDefaultsOnInsert: true },
     ).lean();
 
     return res.json({

@@ -20,6 +20,7 @@ import paymentRoutes from "./routes/payment.routes.js";
 import paymentWebhookRoutes from "./routes/payment-webhooks.js";
 import notificationRoutes from "./routes/notification.routes.js";
 import siteConfigRoutes from "./routes/site-config.js";
+import mediaRoutes from "./routes/media.js";
 import paymentReconciliationService from "./services/payments/payment-reconciliation.service.js";
 import { webhookWorker } from "./services/payments/payment-webhook-worker.service.js";
 import { notificationOutboxWorker } from "./services/email/notification-outbox.service.js";
@@ -153,6 +154,7 @@ app.use("/api/events", eventRoutes);
 app.use("/api/members", memberRoutes);
 app.use("/api/registrations", registrationRoutes);
 app.use("/api/site-config", siteConfigRoutes);
+app.use("/api/media", mediaRoutes);
 app.use("/api", paymentRoutes);
 app.use("/api", notificationRoutes);
 

@@ -87,6 +87,7 @@ const nextConfig = {
       "https://api.razorpay.com",
       "https://checkout.razorpay.com",
       "https://lumberjack.razorpay.com",
+      "https://api.cloudinary.com",
       backendOrigin,
       "wss://ws-us3.pusher.com",
       "wss://*.pusher.com",
@@ -124,7 +125,7 @@ const nextConfig = {
             value: [
               "default-src 'self'",
               // vercel.live + vercel.com required for Vercel Toolbar avatars/images (per Vercel docs)
-              "img-src 'self' picsum.photos placehold.co data: blob: https://vercel.live https://vercel.com",
+              "img-src 'self' https: data: blob: https://vercel.live https://vercel.com",
               // vercel.live required for Vercel Toolbar styles
               "style-src 'self' 'unsafe-inline' https://vercel.live",
               // 'unsafe-inline' is required for Next.js inline hydration scripts.

@@ -7,6 +7,7 @@ import {
   RefreshCw,
   Trash2,
 } from "@/lib/icons";
+import { CloudinaryImageField } from "@/components/admin/CloudinaryImageField";
 import {
   DEFAULT_ZEPHYR_2027_CONFIG,
   mergeSiteConfig,
@@ -610,20 +611,18 @@ export function FestivalContentPanel() {
                       <option value="historical_2026">Historical (2026 Archive)</option>
                     </select>
                   </label>
-                  <label className="block min-w-0 space-y-1">
-                    <span className="text-[11px] font-semibold text-zinc-600">Logo URL</span>
-                    <input
-                      type="url"
-                      value={sp.logoUrl}
-                      placeholder="https://… (optional)"
-                      onChange={(e) => {
-                        const next = [...draft.sponsors];
-                        next[idx] = { ...next[idx], logoUrl: e.target.value };
-                        setDraft((p) => ({ ...p, sponsors: next }));
-                      }}
-                      className="field-input text-xs"
-                    />
-                  </label>
+                  <CloudinaryImageField
+                    assetType="sponsor-logo"
+                    label="Partner logo"
+                    value={sp.logoUrl}
+                    previewAlt={sp.logoAlt || `${sp.name || "Partner"} logo`}
+                    showPreview
+                    onChange={(value) => {
+                      const next = [...draft.sponsors];
+                      next[idx] = { ...next[idx], logoUrl: value };
+                      setDraft((p) => ({ ...p, sponsors: next }));
+                    }}
+                  />
                   <label className="block min-w-0 space-y-1">
                     <span className="text-[11px] font-semibold text-zinc-600">Logo alt text</span>
                     <input
