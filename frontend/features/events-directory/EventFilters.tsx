@@ -20,6 +20,7 @@ interface EventFiltersProps {
   onClear: () => void;
   idPrefix?: string;
   chapterOptions: string[];
+  layout?: "stacked" | "grid";
 }
 
 const FEE_OPTIONS: Array<{ value: FeeFilterOption; label: string }> = [
@@ -53,6 +54,7 @@ export function EventFilters({
   onClear,
   idPrefix = "sidebar",
   chapterOptions,
+  layout = "stacked",
 }: EventFiltersProps) {
   function handleTypeToggle(type: EventTypeOption) {
     onChange({
@@ -89,11 +91,13 @@ export function EventFilters({
     });
   }
 
+  const isGrid = layout === "grid";
+
   return (
     <div className="space-y-5">
       <div className="flex items-center justify-between gap-2 border-b border-ink/15 pb-3">
         <h2 className="font-mono text-xs font-bold uppercase tracking-wider text-ink">
-          Filters
+          {isGrid ? "Additional Filters" : "Filters"}
           {activeFilterCount > 0 && (
             <span className="ml-1.5 inline-flex items-center justify-center rounded-full bg-ink px-1.5 py-0.5 font-mono text-[10px] font-semibold text-white">
               {activeFilterCount}
@@ -111,6 +115,13 @@ export function EventFilters({
         )}
       </div>
 
+      <div
+        className={
+          isGrid
+            ? "grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4"
+            : "space-y-5"
+        }
+      >
       {/* Registration Status */}
       <fieldset className="space-y-2">
         <legend className="text-xs font-bold text-ink">
@@ -142,7 +153,8 @@ export function EventFilters({
         </div>
       </fieldset>
 
-      {/* Chapter / Committee */}
+      {/* Chapter / Committee (shown in stacked/mobile mode; desktop has top dropdown + chips) */}
+      {!isGrid && (
       <fieldset className="space-y-2 border-t border-ink/10 pt-4">
         <legend className="text-xs font-bold text-ink">
           Chapter / Committee
@@ -172,9 +184,10 @@ export function EventFilters({
           })}
         </div>
       </fieldset>
+      )}
 
       {/* Event Type */}
-      <fieldset className="space-y-2 border-t border-ink/10 pt-4">
+      <fieldset className={isGrid ? "space-y-2" : "space-y-2 border-t border-ink/10 pt-4"}>
         <legend className="text-xs font-bold text-ink">Event type</legend>
         <div className="space-y-1.5 pt-1">
           {EVENT_TYPES.map((type) => {
@@ -202,7 +215,8 @@ export function EventFilters({
         </div>
       </fieldset>
 
-      {/* Category */}
+      {/* Category (shown in stacked/mobile mode; desktop has top dropdown) */}
+      {!isGrid && (
       <fieldset className="space-y-2 border-t border-ink/10 pt-4">
         <legend className="text-xs font-bold text-ink">Category</legend>
         <div className="space-y-1.5 pt-1">
@@ -230,9 +244,10 @@ export function EventFilters({
           })}
         </div>
       </fieldset>
+      )}
 
       {/* Format */}
-      <fieldset className="space-y-2 border-t border-ink/10 pt-4">
+      <fieldset className={isGrid ? "space-y-2" : "space-y-2 border-t border-ink/10 pt-4"}>
         <legend className="text-xs font-bold text-ink">Format</legend>
         <div className="grid grid-cols-3 gap-1.5 pt-1">
           {EVENT_FORMATS.map((format) => {
@@ -256,7 +271,8 @@ export function EventFilters({
         </div>
       </fieldset>
 
-      {/* Fee */}
+      {/* Fee (shown in stacked/mobile mode; desktop has top dropdown) */}
+      {!isGrid && (
       <fieldset className="space-y-2 border-t border-ink/10 pt-4">
         <legend className="text-xs font-bold text-ink">Fee</legend>
         <div className="grid grid-cols-3 gap-1.5 pt-1">
@@ -280,9 +296,10 @@ export function EventFilters({
           })}
         </div>
       </fieldset>
+      )}
 
       {/* Date */}
-      <fieldset className="space-y-2 border-t border-ink/10 pt-4">
+      <fieldset className={isGrid ? "space-y-2" : "space-y-2 border-t border-ink/10 pt-4"}>
         <legend className="text-xs font-bold text-ink">Date</legend>
         <div className="space-y-1.5 pt-1">
           {DATE_OPTIONS.map((option) => {
@@ -312,6 +329,7 @@ export function EventFilters({
           })}
         </div>
       </fieldset>
+      </div>
     </div>
   );
 }

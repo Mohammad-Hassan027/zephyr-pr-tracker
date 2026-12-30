@@ -30,14 +30,14 @@ export function EventSort({
         aria-label="Sort events"
         value={value}
         onChange={(e) => onChange(e.target.value as SortOption)}
-        className="min-h-10 rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs font-medium text-zinc-800 shadow-subtle outline-none transition hover:border-zinc-300 focus:border-brand-600 focus:ring-2 focus:ring-brand-500/15"
+        className="min-h-9 rounded-lg border border-zinc-900/20 bg-white px-3 py-1.5 text-xs font-medium text-ink shadow-subtle outline-none transition hover:border-ink focus:border-ink focus:ring-2 focus:ring-accent/20"
       >
         <option value="recommended">Recommended</option>
         <option value="soonest">Soonest</option>
-        <option value="price_asc">Price: low to high</option>
+        <option value="price_asc">Price: Low to High</option>
         <option value="newest">Newest / Priority</option>
         {showPopularitySort && (
-          <option value="most_popular">Most popular</option>
+          <option value="most_popular">Most Popular</option>
         )}
       </select>
     </div>

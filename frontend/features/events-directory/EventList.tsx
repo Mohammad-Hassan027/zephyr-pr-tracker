@@ -9,7 +9,7 @@ interface EventListProps {
   pageSize?: number;
 }
 
-export function EventList({ events, pageSize = 18 }: EventListProps) {
+export function EventList({ events, pageSize = 24 }: EventListProps) {
   const [visibleCount, setVisibleCount] = useState(pageSize);
 
   useEffect(() => {
@@ -20,15 +20,15 @@ export function EventList({ events, pageSize = 18 }: EventListProps) {
   const remaining = Math.max(0, events.length - visibleEvents.length);
 
   return (
-    <div className="space-y-5">
-      <div className="space-y-4">
+    <div className="space-y-8">
+      <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
         {visibleEvents.map((event) => (
           <EventCard key={event.id || event.slug} event={event} />
         ))}
       </div>
 
       {remaining > 0 && (
-        <div className="flex flex-col items-center justify-between gap-3 rounded-xl border-2 border-ink bg-card p-4 sm:flex-row">
+        <div className="brutal-card flex flex-col items-center justify-between gap-3 bg-card p-4 sm:flex-row">
           <p className="font-mono text-xs text-zinc-600">
             Showing {visibleEvents.length} of {events.length} events
           </p>

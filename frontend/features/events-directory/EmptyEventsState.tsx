@@ -13,18 +13,18 @@ export function EmptyEventsState({
   onClearAll,
 }: EmptyEventsStateProps) {
   return (
-    <div className="surface-card p-8 text-center sm:p-12">
-      <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl border border-zinc-200 bg-zinc-50 text-zinc-500">
+    <div className="brutal-card bg-card p-8 text-center sm:p-12">
+      <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl border border-ink/20 bg-sand text-ink">
         <Search size={18} aria-hidden="true" />
       </div>
 
-      <h2 className="mt-4 text-base font-semibold text-zinc-900">
+      <h2 className="mt-4 text-base font-bold text-ink">
         {hasActiveSearchOrFilters
           ? "No matching events found"
           : "No upcoming events available right now"}
       </h2>
 
-      <p className="mx-auto mt-1.5 max-w-md text-xs leading-relaxed text-zinc-500 sm:text-sm">
+      <p className="mx-auto mt-1.5 max-w-md text-xs leading-relaxed text-zinc-600 sm:text-sm">
         {hasActiveSearchOrFilters
           ? searchQuery.trim()
             ? `No events matched "${searchQuery.trim()}" with your selected filters. Try adjusting or clearing your filters.`
