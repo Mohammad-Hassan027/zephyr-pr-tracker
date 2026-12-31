@@ -815,7 +815,10 @@
       "confirmationStatus": "pending_2027",
       "club": {
         "slug": "csi"
-      }
+      },
+      "date": "2027-09-15T00:00:00.000Z",
+      "registrationOpensAt": "2026-12-27T00:00:00.000Z",
+      "registrationDeadline": "2027-09-15T00:00:00.000Z"
     },
     {
       "name": "WebCraft UI & Frontend Sprint",
@@ -843,7 +846,10 @@
       "confirmationStatus": "pending_2027",
       "club": {
         "slug": "csi"
-      }
+      },
+      "date": "2027-09-15T00:00:00.000Z",
+      "registrationOpensAt": "2026-12-27T00:00:00.000Z",
+      "registrationDeadline": "2027-09-15T00:00:00.000Z"
     },
     {
       "name": "Code Debug & Refactor Blitz",
@@ -871,7 +877,10 @@
       "confirmationStatus": "pending_2027",
       "club": {
         "slug": "csi"
-      }
+      },
+      "date": "2027-09-15T00:00:00.000Z",
+      "registrationOpensAt": "2026-12-27T00:00:00.000Z",
+      "registrationDeadline": "2027-09-15T00:00:00.000Z"
     },
     {
       "name": "Product Design & Figma Jam",
@@ -899,7 +908,10 @@
       "confirmationStatus": "pending_2027",
       "club": {
         "slug": "csi"
-      }
+      },
+      "date": "2027-09-15T00:00:00.000Z",
+      "registrationOpensAt": "2026-12-27T00:00:00.000Z",
+      "registrationDeadline": "2027-09-15T00:00:00.000Z"
     },
     {
       "name": "ACM CodeSprint Championship",
@@ -927,7 +939,10 @@
       "confirmationStatus": "pending_2027",
       "club": {
         "slug": "acm"
-      }
+      },
+      "date": "2027-09-15T00:00:00.000Z",
+      "registrationOpensAt": "2026-12-27T00:00:00.000Z",
+      "registrationDeadline": "2027-09-15T00:00:00.000Z"
     },
     {
       "name": "Blind Coding Showdown",
@@ -955,7 +970,10 @@
       "confirmationStatus": "pending_2027",
       "club": {
         "slug": "acm"
-      }
+      },
+      "date": "2027-09-15T00:00:00.000Z",
+      "registrationOpensAt": "2026-12-27T00:00:00.000Z",
+      "registrationDeadline": "2027-09-15T00:00:00.000Z"
     },
     {
       "name": "Linux Kernel & Git Internals Workshop",
@@ -983,7 +1001,10 @@
       "confirmationStatus": "pending_2027",
       "club": {
         "slug": "acm"
-      }
+      },
+      "date": "2027-09-15T00:00:00.000Z",
+      "registrationOpensAt": "2026-12-27T00:00:00.000Z",
+      "registrationDeadline": "2027-09-15T00:00:00.000Z"
     },
     {
       "name": "ACM Computing Trivia Bowl",
@@ -1011,7 +1032,10 @@
       "confirmationStatus": "pending_2027",
       "club": {
         "slug": "acm"
-      }
+      },
+      "date": "2027-09-15T00:00:00.000Z",
+      "registrationOpensAt": "2026-12-27T00:00:00.000Z",
+      "registrationDeadline": "2027-09-15T00:00:00.000Z"
     },
     {
       "name": "Zephyr Capture The Flag (CTF)",
@@ -1039,7 +1063,10 @@
       "confirmationStatus": "pending_2027",
       "club": {
         "slug": "owasp"
-      }
+      },
+      "date": "2027-09-15T00:00:00.000Z",
+      "registrationOpensAt": "2026-12-27T00:00:00.000Z",
+      "registrationDeadline": "2027-09-15T00:00:00.000Z"
     },
     {
       "name": "OWASP Top 10 Hands-On AppSec Lab",
@@ -1067,7 +1094,10 @@
       "confirmationStatus": "pending_2027",
       "club": {
         "slug": "owasp"
-      }
+      },
+      "date": "2027-09-15T00:00:00.000Z",
+      "registrationOpensAt": "2026-12-27T00:00:00.000Z",
+      "registrationDeadline": "2027-09-15T00:00:00.000Z"
     },
     {
       "name": "OSINT Digital Investigation Trail",
@@ -1095,7 +1125,10 @@
       "confirmationStatus": "pending_2027",
       "club": {
         "slug": "owasp"
-      }
+      },
+      "date": "2027-09-15T00:00:00.000Z",
+      "registrationOpensAt": "2026-12-27T00:00:00.000Z",
+      "registrationDeadline": "2027-09-15T00:00:00.000Z"
     },
     {
       "name": "Crypto & Cipher Break",
@@ -1123,7 +1156,10 @@
       "confirmationStatus": "pending_2027",
       "club": {
         "slug": "owasp"
-      }
+      },
+      "date": "2027-09-15T00:00:00.000Z",
+      "registrationOpensAt": "2026-12-27T00:00:00.000Z",
+      "registrationDeadline": "2027-09-15T00:00:00.000Z"
     },
     {
       "name": "GenAI Agentic Buildathon",
@@ -1151,7 +1187,10 @@
       "confirmationStatus": "pending_2027",
       "club": {
         "slug": "sigai"
-      }
+      },
+      "date": "2027-09-15T00:00:00.000Z",
+      "registrationOpensAt": "2026-12-27T00:00:00.000Z",
+      "registrationDeadline": "2027-09-15T00:00:00.000Z"
     },
     {
       "name": "Generative AI & RAG Systems Workshop",
@@ -1179,7 +1218,10 @@
       "confirmationStatus": "pending_2027",
       "club": {
         "slug": "sigai"
-      }
+      },
+      "date": "2027-09-15T00:00:00.000Z",
+      "registrationOpensAt": "2026-12-27T00:00:00.000Z",
+      "registrationDeadline": "2027-09-15T00:00:00.000Z"
     },
     {
       "name": "Prompt Engineering & Red-Team Arena",
@@ -1207,7 +1249,10 @@
       "confirmationStatus": "pending_2027",
       "club": {
         "slug": "sigai"
-      }
+      },
+      "date": "2027-09-15T00:00:00.000Z",
+      "registrationOpensAt": "2026-12-27T00:00:00.000Z",
+      "registrationDeadline": "2027-09-15T00:00:00.000Z"
     },
     {
       "name": "Computer Vision Edge Challenge",
@@ -1235,7 +1280,10 @@
       "confirmationStatus": "pending_2027",
       "club": {
         "slug": "sigai"
-      }
+      },
+      "date": "2027-09-15T00:00:00.000Z",
+      "registrationOpensAt": "2026-12-27T00:00:00.000Z",
+      "registrationDeadline": "2027-09-15T00:00:00.000Z"
     },
     {
       "name": "S4DS Predictive Datathon",
@@ -1263,7 +1311,10 @@
       "confirmationStatus": "pending_2027",
       "club": {
         "slug": "s4ds"
-      }
+      },
+      "date": "2027-09-15T00:00:00.000Z",
+      "registrationOpensAt": "2026-12-27T00:00:00.000Z",
+      "registrationDeadline": "2027-09-15T00:00:00.000Z"
     },
     {
       "name": "SQL Murder Mystery & Query Duel",
@@ -1291,7 +1342,10 @@
       "confirmationStatus": "pending_2027",
       "club": {
         "slug": "s4ds"
-      }
+      },
+      "date": "2027-09-15T00:00:00.000Z",
+      "registrationOpensAt": "2026-12-27T00:00:00.000Z",
+      "registrationDeadline": "2027-09-15T00:00:00.000Z"
     },
     {
       "name": "Data Storytelling & Dashboard Craft",
@@ -1319,7 +1373,10 @@
       "confirmationStatus": "pending_2027",
       "club": {
         "slug": "s4ds"
-      }
+      },
+      "date": "2027-09-15T00:00:00.000Z",
+      "registrationOpensAt": "2026-12-27T00:00:00.000Z",
+      "registrationDeadline": "2027-09-15T00:00:00.000Z"
     },
     {
       "name": "MLOps & Feature Engineering Clinic",
@@ -1347,7 +1404,10 @@
       "confirmationStatus": "pending_2027",
       "club": {
         "slug": "s4ds"
-      }
+      },
+      "date": "2027-09-15T00:00:00.000Z",
+      "registrationOpensAt": "2026-12-27T00:00:00.000Z",
+      "registrationDeadline": "2027-09-15T00:00:00.000Z"
     },
     {
       "name": "AI Research Paper & Poster Symposium",
@@ -1375,7 +1435,10 @@
       "confirmationStatus": "pending_2027",
       "club": {
         "slug": "aaai"
-      }
+      },
+      "date": "2027-09-15T00:00:00.000Z",
+      "registrationOpensAt": "2026-12-27T00:00:00.000Z",
+      "registrationDeadline": "2027-09-15T00:00:00.000Z"
     },
     {
       "name": "Reinforcement Learning Bot Arena",
@@ -1403,7 +1466,10 @@
       "confirmationStatus": "pending_2027",
       "club": {
         "slug": "aaai"
-      }
+      },
+      "date": "2027-09-15T00:00:00.000Z",
+      "registrationOpensAt": "2026-12-27T00:00:00.000Z",
+      "registrationDeadline": "2027-09-15T00:00:00.000Z"
     },
     {
       "name": "AI Policy & Governance Debate",
@@ -1431,7 +1497,10 @@
       "confirmationStatus": "pending_2027",
       "club": {
         "slug": "aaai"
-      }
+      },
+      "date": "2027-09-15T00:00:00.000Z",
+      "registrationOpensAt": "2026-12-27T00:00:00.000Z",
+      "registrationDeadline": "2027-09-15T00:00:00.000Z"
     },
     {
       "name": "RoboWars Combat Championship",
@@ -1459,7 +1528,10 @@
       "confirmationStatus": "pending_2027",
       "club": {
         "slug": "trs"
-      }
+      },
+      "date": "2027-09-15T00:00:00.000Z",
+      "registrationOpensAt": "2026-12-27T00:00:00.000Z",
+      "registrationDeadline": "2027-09-15T00:00:00.000Z"
     },
     {
       "name": "Autonomous Line Follower GP",
@@ -1487,7 +1559,10 @@
       "confirmationStatus": "pending_2027",
       "club": {
         "slug": "trs"
-      }
+      },
+      "date": "2027-09-15T00:00:00.000Z",
+      "registrationOpensAt": "2026-12-27T00:00:00.000Z",
+      "registrationDeadline": "2027-09-15T00:00:00.000Z"
     },
     {
       "name": "Micromouse Maze Solver",
@@ -1515,7 +1590,10 @@
       "confirmationStatus": "pending_2027",
       "club": {
         "slug": "trs"
-      }
+      },
+      "date": "2027-09-15T00:00:00.000Z",
+      "registrationOpensAt": "2026-12-27T00:00:00.000Z",
+      "registrationDeadline": "2027-09-15T00:00:00.000Z"
     },
     {
       "name": "ROS2 & Embedded Navigation Workshop",
@@ -1543,7 +1621,10 @@
       "confirmationStatus": "pending_2027",
       "club": {
         "slug": "trs"
-      }
+      },
+      "date": "2027-09-15T00:00:00.000Z",
+      "registrationOpensAt": "2026-12-27T00:00:00.000Z",
+      "registrationDeadline": "2027-09-15T00:00:00.000Z"
     },
     {
       "name": "IEEE Smart Campus IoT Makeathon",
@@ -1571,7 +1652,10 @@
       "confirmationStatus": "pending_2027",
       "club": {
         "slug": "ieee"
-      }
+      },
+      "date": "2027-09-15T00:00:00.000Z",
+      "registrationOpensAt": "2026-12-27T00:00:00.000Z",
+      "registrationDeadline": "2027-09-15T00:00:00.000Z"
     },
     {
       "name": "Circuit Debugging & Breadboard Sprint",
@@ -1599,7 +1683,10 @@
       "confirmationStatus": "pending_2027",
       "club": {
         "slug": "ieee"
-      }
+      },
+      "date": "2027-09-15T00:00:00.000Z",
+      "registrationOpensAt": "2026-12-27T00:00:00.000Z",
+      "registrationDeadline": "2027-09-15T00:00:00.000Z"
     },
     {
       "name": "IEEE Technical Paper Presentation",
@@ -1627,7 +1714,10 @@
       "confirmationStatus": "pending_2027",
       "club": {
         "slug": "ieee"
-      }
+      },
+      "date": "2027-09-15T00:00:00.000Z",
+      "registrationOpensAt": "2026-12-27T00:00:00.000Z",
+      "registrationDeadline": "2027-09-15T00:00:00.000Z"
     },
     {
       "name": "Verilog & FPGA Synthesis Primer",
@@ -1655,7 +1745,10 @@
       "confirmationStatus": "pending_2027",
       "club": {
         "slug": "ieee"
-      }
+      },
+      "date": "2027-09-15T00:00:00.000Z",
+      "registrationOpensAt": "2026-12-27T00:00:00.000Z",
+      "registrationDeadline": "2027-09-15T00:00:00.000Z"
     },
     {
       "name": "PCB Design & Soldering Sprint",
@@ -1683,7 +1776,10 @@
       "confirmationStatus": "pending_2027",
       "club": {
         "slug": "iete"
-      }
+      },
+      "date": "2027-09-15T00:00:00.000Z",
+      "registrationOpensAt": "2026-12-27T00:00:00.000Z",
+      "registrationDeadline": "2027-09-15T00:00:00.000Z"
     },
     {
       "name": "Campus Tech & Signal Treasure Hunt",
@@ -1711,7 +1807,10 @@
       "confirmationStatus": "pending_2027",
       "club": {
         "slug": "iete"
-      }
+      },
+      "date": "2027-09-15T00:00:00.000Z",
+      "registrationOpensAt": "2026-12-27T00:00:00.000Z",
+      "registrationDeadline": "2027-09-15T00:00:00.000Z"
     },
     {
       "name": "Embedded C & Microcontrollers Duel",
@@ -1739,7 +1838,10 @@
       "confirmationStatus": "pending_2027",
       "club": {
         "slug": "iete"
-      }
+      },
+      "date": "2027-09-15T00:00:00.000Z",
+      "registrationOpensAt": "2026-12-27T00:00:00.000Z",
+      "registrationDeadline": "2027-09-15T00:00:00.000Z"
     },
     {
       "name": "5G & SDR Signal Lab",
@@ -1767,7 +1869,10 @@
       "confirmationStatus": "pending_2027",
       "club": {
         "slug": "iete"
-      }
+      },
+      "date": "2027-09-15T00:00:00.000Z",
+      "registrationOpensAt": "2026-12-27T00:00:00.000Z",
+      "registrationDeadline": "2027-09-15T00:00:00.000Z"
     },
     {
       "name": "CAD Modeling & Assembly Championship",
@@ -1795,7 +1900,10 @@
       "confirmationStatus": "pending_2027",
       "club": {
         "slug": "asme"
-      }
+      },
+      "date": "2027-09-15T00:00:00.000Z",
+      "registrationOpensAt": "2026-12-27T00:00:00.000Z",
+      "registrationDeadline": "2027-09-15T00:00:00.000Z"
     },
     {
       "name": "Additive Manufacturing & 3D Printing Lab",
@@ -1823,7 +1931,10 @@
       "confirmationStatus": "pending_2027",
       "club": {
         "slug": "asme"
-      }
+      },
+      "date": "2027-09-15T00:00:00.000Z",
+      "registrationOpensAt": "2026-12-27T00:00:00.000Z",
+      "registrationDeadline": "2027-09-15T00:00:00.000Z"
     },
     {
       "name": "Hydraulic Gripper Challenge",
@@ -1851,7 +1962,10 @@
       "confirmationStatus": "pending_2027",
       "club": {
         "slug": "asme"
-      }
+      },
+      "date": "2027-09-15T00:00:00.000Z",
+      "registrationOpensAt": "2026-12-27T00:00:00.000Z",
+      "registrationDeadline": "2027-09-15T00:00:00.000Z"
     },
     {
       "name": "Kinetic Impact Lander",
@@ -1879,7 +1993,10 @@
       "confirmationStatus": "pending_2027",
       "club": {
         "slug": "asme"
-      }
+      },
+      "date": "2027-09-15T00:00:00.000Z",
+      "registrationOpensAt": "2026-12-27T00:00:00.000Z",
+      "registrationDeadline": "2027-09-15T00:00:00.000Z"
     },
     {
       "name": "Popsicle Truss Bridge Load Test",
@@ -1907,7 +2024,10 @@
       "confirmationStatus": "pending_2027",
       "club": {
         "slug": "asce"
-      }
+      },
+      "date": "2027-09-15T00:00:00.000Z",
+      "registrationOpensAt": "2026-12-27T00:00:00.000Z",
+      "registrationDeadline": "2027-09-15T00:00:00.000Z"
     },
     {
       "name": "AutoCAD Architectural Drafting Battle",
@@ -1935,7 +2055,10 @@
       "confirmationStatus": "pending_2027",
       "club": {
         "slug": "asce"
-      }
+      },
+      "date": "2027-09-15T00:00:00.000Z",
+      "registrationOpensAt": "2026-12-27T00:00:00.000Z",
+      "registrationDeadline": "2027-09-15T00:00:00.000Z"
     },
     {
       "name": "Resilient Urban Transit Case Study",
@@ -1963,7 +2086,10 @@
       "confirmationStatus": "pending_2027",
       "club": {
         "slug": "asce"
-      }
+      },
+      "date": "2027-09-15T00:00:00.000Z",
+      "registrationOpensAt": "2026-12-27T00:00:00.000Z",
+      "registrationDeadline": "2027-09-15T00:00:00.000Z"
     },
     {
       "name": "Sustainable Mix Design Challenge",
@@ -1991,7 +2117,10 @@
       "confirmationStatus": "pending_2027",
       "club": {
         "slug": "asce"
-      }
+      },
+      "date": "2027-09-15T00:00:00.000Z",
+      "registrationOpensAt": "2026-12-27T00:00:00.000Z",
+      "registrationDeadline": "2027-09-15T00:00:00.000Z"
     },
     {
       "name": "IEI Cross-Domain Engineering Olympiad",
@@ -2019,7 +2148,10 @@
       "confirmationStatus": "pending_2027",
       "club": {
         "slug": "iei"
-      }
+      },
+      "date": "2027-09-15T00:00:00.000Z",
+      "registrationOpensAt": "2026-12-27T00:00:00.000Z",
+      "registrationDeadline": "2027-09-15T00:00:00.000Z"
     },
     {
       "name": "Operations & Supply Chain Simulation",
@@ -2047,7 +2179,10 @@
       "confirmationStatus": "pending_2027",
       "club": {
         "slug": "iei"
-      }
+      },
+      "date": "2027-09-15T00:00:00.000Z",
+      "registrationOpensAt": "2026-12-27T00:00:00.000Z",
+      "registrationDeadline": "2027-09-15T00:00:00.000Z"
     },
     {
       "name": "Clean Tech Prototype Showcase",
@@ -2075,7 +2210,10 @@
       "confirmationStatus": "pending_2027",
       "club": {
         "slug": "iei"
-      }
+      },
+      "date": "2027-09-15T00:00:00.000Z",
+      "registrationOpensAt": "2026-12-27T00:00:00.000Z",
+      "registrationDeadline": "2027-09-15T00:00:00.000Z"
     },
     {
       "name": "Zephyr Shark Tank & Founder Pitch",
@@ -2103,7 +2241,10 @@
       "confirmationStatus": "pending_2027",
       "club": {
         "slug": "bba"
-      }
+      },
+      "date": "2027-09-15T00:00:00.000Z",
+      "registrationOpensAt": "2026-12-27T00:00:00.000Z",
+      "registrationDeadline": "2027-09-15T00:00:00.000Z"
     },
     {
       "name": "Dalal Street Mock Stock Exchange",
@@ -2131,7 +2272,10 @@
       "confirmationStatus": "pending_2027",
       "club": {
         "slug": "bba"
-      }
+      },
+      "date": "2027-09-15T00:00:00.000Z",
+      "registrationOpensAt": "2026-12-27T00:00:00.000Z",
+      "registrationDeadline": "2027-09-15T00:00:00.000Z"
     },
     {
       "name": "AdMad & Brand Crisis War",
@@ -2159,7 +2303,10 @@
       "confirmationStatus": "pending_2027",
       "club": {
         "slug": "bba"
-      }
+      },
+      "date": "2027-09-15T00:00:00.000Z",
+      "registrationOpensAt": "2026-12-27T00:00:00.000Z",
+      "registrationDeadline": "2027-09-15T00:00:00.000Z"
     },
     {
       "name": "Strategic Cricket Franchise Auction",
@@ -2188,7 +2335,10 @@
       "confirmationStatus": "pending_2027",
       "club": {
         "slug": "bba"
-      }
+      },
+      "date": "2027-09-15T00:00:00.000Z",
+      "registrationOpensAt": "2026-12-27T00:00:00.000Z",
+      "registrationDeadline": "2027-09-15T00:00:00.000Z"
     },
     {
       "name": "Zephyr Valorant Masters",
@@ -2216,7 +2366,10 @@
       "confirmationStatus": "pending_2027",
       "club": {
         "slug": "rc"
-      }
+      },
+      "date": "2027-09-15T00:00:00.000Z",
+      "registrationOpensAt": "2026-12-27T00:00:00.000Z",
+      "registrationDeadline": "2027-09-15T00:00:00.000Z"
     },
     {
       "name": "BGMI Campus Battleground",
@@ -2244,7 +2397,10 @@
       "confirmationStatus": "pending_2027",
       "club": {
         "slug": "rc"
-      }
+      },
+      "date": "2027-09-15T00:00:00.000Z",
+      "registrationOpensAt": "2026-12-27T00:00:00.000Z",
+      "registrationDeadline": "2027-09-15T00:00:00.000Z"
     },
     {
       "name": "CODM Search & Destroy Cup",
@@ -2272,7 +2428,10 @@
       "confirmationStatus": "pending_2027",
       "club": {
         "slug": "rc"
-      }
+      },
+      "date": "2027-09-15T00:00:00.000Z",
+      "registrationOpensAt": "2026-12-27T00:00:00.000Z",
+      "registrationDeadline": "2027-09-15T00:00:00.000Z"
     },
     {
       "name": "Free Fire TDM Knockout",
@@ -2300,7 +2459,10 @@
       "confirmationStatus": "pending_2027",
       "club": {
         "slug": "rc"
-      }
+      },
+      "date": "2027-09-15T00:00:00.000Z",
+      "registrationOpensAt": "2026-12-27T00:00:00.000Z",
+      "registrationDeadline": "2027-09-15T00:00:00.000Z"
     },
     {
       "name": "Zephyr Rink Football Cup",
@@ -2328,7 +2490,10 @@
       "confirmationStatus": "pending_2027",
       "club": {
         "slug": "rc"
-      }
+      },
+      "date": "2027-09-15T00:00:00.000Z",
+      "registrationOpensAt": "2026-12-27T00:00:00.000Z",
+      "registrationDeadline": "2027-09-15T00:00:00.000Z"
     },
     {
       "name": "Neon Box Cricket League",
@@ -2356,7 +2521,10 @@
       "confirmationStatus": "pending_2027",
       "club": {
         "slug": "rc"
-      }
+      },
+      "date": "2027-09-15T00:00:00.000Z",
+      "registrationOpensAt": "2026-12-27T00:00:00.000Z",
+      "registrationDeadline": "2027-09-15T00:00:00.000Z"
     },
     {
       "name": "Director's Cut Short-Film Festival",
@@ -2384,7 +2552,10 @@
       "confirmationStatus": "pending_2027",
       "club": {
         "slug": "maverics"
-      }
+      },
+      "date": "2027-09-15T00:00:00.000Z",
+      "registrationOpensAt": "2026-12-27T00:00:00.000Z",
+      "registrationDeadline": "2027-09-15T00:00:00.000Z"
     },
     {
       "name": "Campus Survival Arena (Squid Game Edition)",
@@ -2412,7 +2583,10 @@
       "confirmationStatus": "pending_2027",
       "club": {
         "slug": "maverics"
-      }
+      },
+      "date": "2027-09-15T00:00:00.000Z",
+      "registrationOpensAt": "2026-12-27T00:00:00.000Z",
+      "registrationDeadline": "2027-09-15T00:00:00.000Z"
     },
     {
       "name": "Zephyr Iron Grip Arm Wrestling",
@@ -2440,7 +2614,10 @@
       "confirmationStatus": "pending_2027",
       "club": {
         "slug": "maverics"
-      }
+      },
+      "date": "2027-09-15T00:00:00.000Z",
+      "registrationOpensAt": "2026-12-27T00:00:00.000Z",
+      "registrationDeadline": "2027-09-15T00:00:00.000Z"
     },
     {
       "name": "Rhythm & Cultural Dance Workshop",
@@ -2468,7 +2645,10 @@
       "confirmationStatus": "pending_2027",
       "club": {
         "slug": "maverics"
-      }
+      },
+      "date": "2027-09-15T00:00:00.000Z",
+      "registrationOpensAt": "2026-12-27T00:00:00.000Z",
+      "registrationDeadline": "2027-09-15T00:00:00.000Z"
     },
     {
       "name": "Robot Car in a Cage",
@@ -2497,7 +2677,10 @@
       "confirmationStatus": "pending_2027",
       "club": {
         "slug": "eclipse-racing"
-      }
+      },
+      "date": "2027-09-15T00:00:00.000Z",
+      "registrationOpensAt": "2026-12-27T00:00:00.000Z",
+      "registrationDeadline": "2027-09-15T00:00:00.000Z"
     },
     {
       "name": "RC Drift & Time-Attack Trials",
@@ -2525,7 +2708,10 @@
       "confirmationStatus": "pending_2027",
       "club": {
         "slug": "eclipse-racing"
-      }
+      },
+      "date": "2027-09-15T00:00:00.000Z",
+      "registrationOpensAt": "2026-12-27T00:00:00.000Z",
+      "registrationDeadline": "2027-09-15T00:00:00.000Z"
     },
     {
       "name": "Formula Pit-Stop & Telemetry Challenge",
@@ -2553,7 +2739,10 @@
       "confirmationStatus": "pending_2027",
       "club": {
         "slug": "eclipse-racing"
-      }
+      },
+      "date": "2027-09-15T00:00:00.000Z",
+      "registrationOpensAt": "2026-12-27T00:00:00.000Z",
+      "registrationDeadline": "2027-09-15T00:00:00.000Z"
     },
     {
       "name": "Formula Student Chassis & Aero Talk",
@@ -2581,7 +2770,10 @@
       "confirmationStatus": "pending_2027",
       "club": {
         "slug": "eclipse-racing"
-      }
+      },
+      "date": "2027-09-15T00:00:00.000Z",
+      "registrationOpensAt": "2026-12-27T00:00:00.000Z",
+      "registrationDeadline": "2027-09-15T00:00:00.000Z"
     },
     {
       "name": "Digital Poster & Creative Systems",
@@ -2609,7 +2801,10 @@
       "confirmationStatus": "pending_2027",
       "club": {
         "slug": "csi"
-      }
+      },
+      "date": "2027-09-15T00:00:00.000Z",
+      "registrationOpensAt": "2026-12-27T00:00:00.000Z",
+      "registrationDeadline": "2027-09-15T00:00:00.000Z"
     },
     {
       "name": "Reverse Engineering Output Puzzle",
@@ -2637,7 +2832,10 @@
       "confirmationStatus": "pending_2027",
       "club": {
         "slug": "acm"
-      }
+      },
+      "date": "2027-09-15T00:00:00.000Z",
+      "registrationOpensAt": "2026-12-27T00:00:00.000Z",
+      "registrationDeadline": "2027-09-15T00:00:00.000Z"
     },
     {
       "name": "Zephyr Rapid Chess Open",
@@ -2665,7 +2863,10 @@
       "confirmationStatus": "pending_2027",
       "club": {
         "slug": "rc"
-      }
+      },
+      "date": "2027-09-15T00:00:00.000Z",
+      "registrationOpensAt": "2026-12-27T00:00:00.000Z",
+      "registrationDeadline": "2027-09-15T00:00:00.000Z"
     },
     {
       "name": "EA FC Console Knockout Cup",
@@ -2693,7 +2894,10 @@
       "confirmationStatus": "pending_2027",
       "club": {
         "slug": "rc"
-      }
+      },
+      "date": "2027-09-15T00:00:00.000Z",
+      "registrationOpensAt": "2026-12-27T00:00:00.000Z",
+      "registrationDeadline": "2027-09-15T00:00:00.000Z"
     },
     {
       "name": "Shutterfest Campus Photo Essay",
@@ -2721,7 +2925,10 @@
       "confirmationStatus": "pending_2027",
       "club": {
         "slug": "maverics"
-      }
+      },
+      "date": "2027-09-15T00:00:00.000Z",
+      "registrationOpensAt": "2026-12-27T00:00:00.000Z",
+      "registrationDeadline": "2027-09-15T00:00:00.000Z"
     },
     {
       "name": "Tech Policy & Crisis Committee",
@@ -2749,7 +2956,10 @@
       "confirmationStatus": "pending_2027",
       "club": {
         "slug": "bba"
-      }
+      },
+      "date": "2027-09-15T00:00:00.000Z",
+      "registrationOpensAt": "2026-12-27T00:00:00.000Z",
+      "registrationDeadline": "2027-09-15T00:00:00.000Z"
     },
     {
       "name": "Micro-Drone Obstacle Dash",
@@ -2777,7 +2987,10 @@
       "confirmationStatus": "pending_2027",
       "club": {
         "slug": "trs"
-      }
+      },
+      "date": "2027-09-15T00:00:00.000Z",
+      "registrationOpensAt": "2026-12-27T00:00:00.000Z",
+      "registrationDeadline": "2027-09-15T00:00:00.000Z"
     },
     {
       "name": "Embedded Rust & ESP32 Bootcamp",
@@ -2805,7 +3018,10 @@
       "confirmationStatus": "pending_2027",
       "club": {
         "slug": "ieee"
-      }
+      },
+      "date": "2027-09-15T00:00:00.000Z",
+      "registrationOpensAt": "2026-12-27T00:00:00.000Z",
+      "registrationDeadline": "2027-09-15T00:00:00.000Z"
     }
   ]
 }
