@@ -466,10 +466,10 @@ export default function RegisterForm({
           <div className="flex flex-col gap-2 min-[420px]:flex-row min-[420px]:items-center min-[420px]:justify-between">
             <span className="pill-chip max-w-full break-words">{club.name}</span>
             <Link
-              href="/clubs"
+              href="/events"
               className="inline-flex min-h-8 items-center self-start text-xs font-medium text-zinc-500 transition hover:text-zinc-900 focus:outline-none focus:ring-2 focus:ring-brand-500/20"
             >
-              ← Back to clubs
+              ← Back to events
             </Link>
           </div>
           <h1 className="page-title mt-2">Event Registration</h1>
